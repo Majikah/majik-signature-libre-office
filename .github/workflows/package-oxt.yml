@@ -164,7 +164,7 @@ jobs:
           }
           trap cleanup EXIT
 
-          /usr/bin/python3 tests/integration/test_extension_dispatch.py
+          /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_extension_dispatch.py"
 
       - name: Upload OXT and checksum
         uses: actions/upload-artifact@v4
