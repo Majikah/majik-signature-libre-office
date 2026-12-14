@@ -77,7 +77,6 @@ pub(crate) fn sign_document_detached(
     })?;
 
     drop(inputs);
-    drop(streaming);
 
     // The SDK consumes the reader through EOF. Detect in-place edits and path replacement
     // before any sidecar is committed.
