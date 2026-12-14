@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" oor:name="Addons" oor:package="org.openoffice.Office">
   <node oor:name="AddonUI">
-    <node oor:name="AddonMenu">
+    <node oor:name="OfficeMenuBar">
       <node oor:name="org.majikah.signature" oor:op="replace">
         <prop oor:name="Title" oor:type="xs:string"><value>Majik Signature</value></prop>
         <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument,com.sun.star.sheet.SpreadsheetDocument,com.sun.star.presentation.PresentationDocument</value></prop>
