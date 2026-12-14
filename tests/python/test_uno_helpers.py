@@ -11,6 +11,7 @@ from majik_signature.uno_helpers import (
     diagnostic_log_path,
     frame_from_initialization_arguments,
     log_exception,
+    open_diagnostic_log_directory,
     stable_error_code,
     window_peer_from_frame,
 )
@@ -92,6 +93,19 @@ class UnoFrameHelpersTests(unittest.TestCase):
             self.assertIn("test.failure", content)
             self.assertIn("RuntimeError", content)
             self.assertIn("synthetic diagnostic failure", content)
+
+    def test_log_folder_opener_uses_an_argument_array_without_a_shell(self):
+        expected_directory = tempfile.gettempdir()
+        with patch("majik_signature.uno_helpers.sys.platform", "linux"), \
+             patch("majik_signature.uno_helpers.shutil.which", return_value="/usr/bin/xdg-open"), \
+             patch("majik_signature.uno_helpers.subprocess.Popen") as popen:
+            opened = open_diagnostic_log_directory()
+
+        self.assertEqual(opened, expected_directory)
+        args, kwargs = popen.call_args
+        self.assertEqual(args[0], ["/usr/bin/xdg-open", expected_directory])
+        self.assertTrue(kwargs["close_fds"])
+        self.assertNotIn("shell", kwargs)
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
