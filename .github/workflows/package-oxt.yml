@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: oxt-\${{ github.workflow }}-\${{ github.ref }}
+  group: oxt-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
           retention-days: 3
 
   build-oxt:
-    name: Build OXT (\${{ matrix.target }})
+    name: Build OXT (${{ matrix.target }})
     needs: resolve-dependencies
     strategy:
       fail-fast: false
@@ -68,7 +68,7 @@ jobs:
           - target: macos-aarch64
             runner: macos-26
             executable: majik-signature-office-bridge
-    runs-on: \${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -115,8 +115,8 @@ jobs:
           mkdir -p dist
           python scripts/package_oxt.py \
             --extension-root extension \
-            --bridge-binary "bridge/target/release/\${{ matrix.executable }}" \
-            --target "\${{ matrix.target }}" \
+            --bridge-binary "bridge/target/release/${{ matrix.executable }}" \
+            --target "${{ matrix.target }}" \
             --output dist
           python - <<'PY'
           from pathlib import Path
@@ -126,7 +126,7 @@ jobs:
           packages = sorted(Path("dist").glob("*.oxt"))
           if len(packages) != 1:
               raise SystemExit("Expected exactly one target OXT")
-          validate_package(packages[0], "\${{ matrix.target }}")
+          validate_package(packages[0], "${{ matrix.target }}")
           print("Validated", packages[0])
           PY
 
@@ -167,7 +167,7 @@ jobs:
       - name: Upload OXT and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: majik-signature-oxt-\${{ matrix.target }}
+          name: majik-signature-oxt-${{ matrix.target }}
           path: |
             dist/*.oxt
             dist/*.sha256
