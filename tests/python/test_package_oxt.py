@@ -51,7 +51,11 @@ class PackageOxtTests(unittest.TestCase):
             _write(self.extension / "python/majik_signature" / name, "# test module\n")
 
         self.bridge = self.root / "majik-signature-office-bridge"
-        self.bridge.write_bytes(b"X" * 2048)
+        fake_elf = bytearray(b"\\x7fELF" + b"\\x00" * 2044)
+        fake_elf[4] = 2
+        fake_elf[5] = 1
+        fake_elf[18:20] = b"\\x3e\\x00"
+        self.bridge.write_bytes(fake_elf)
         self.bridge.chmod(0o755)
         self.output = self.root / "dist"
         self.package = self.output / "majik-signature-test.oxt"
@@ -99,6 +103,13 @@ class PackageOxtTests(unittest.TestCase):
             self.skipTest("symlinks are unavailable")
         with self.assertRaises(PackageError):
             build_package(self.extension, self.bridge, "linux-x86_64", self.package)
+
+    def test_rejects_wrong_executable_architecture_before_packaging(self):
+        wrong_arch = self.root / "wrong-arch-bridge"
+        wrong_arch.write_bytes(b"X" * 2048)
+        wrong_arch.chmod(0o755)
+        with self.assertRaises(PackageError):
+            build_package(self.extension, wrong_arch, "linux-x86_64", self.package)
 
     def test_validation_rejects_wrong_target(self):
         build_package(self.extension, self.bridge, "linux-x86_64", self.package)
