@@ -4,6 +4,7 @@
 //! strip existing embedded envelopes or rewrite the original document.
 
 use std::{
+    collections::HashSet,
     ffi::OsString,
     fs::{self, File, Metadata},
     io::{Read, Seek, SeekFrom, Write},
@@ -13,8 +14,14 @@ use std::{
 
 use majik_key::MajikKey;
 use majik_signature::{
-    core::hash::streaming::StreamingHashOptions,
-    protocol::v2::{ExpectedSignerV2, MajikSignatureEnvelopeV2},
+    core::hash::{
+        streaming::{hash_reader_with_algorithm, StreamingHashOptions},
+        HashAlgorithmId, MajikHash,
+    },
+    protocol::v2::{
+        find_signature_revision_index, ExpectedSignerV2, MajikSignatureEnvelopeV2,
+        MajikSignatureRecordV2,
+    },
     BatchSignModeV2, BatchSignOptionsV2, BatchSignResultV2, BatchStreamingOptionsV2,
     MajikSignature, StreamingBatchFileInputV2,
 };
@@ -26,6 +33,10 @@ use crate::BridgeError;
 /// Maximum accepted source document size. The SDK reads the file incrementally.
 pub(crate) const MAX_DOCUMENT_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 const HASH_CHUNK_BYTES: usize = 1024 * 1024;
+/// Maximum aggregate bytes read from user-supplied historical revision files.
+const MAX_REVISION_ARCHIVE_BYTES: u64 = MAX_DOCUMENT_BYTES;
+/// A valid chain contains at most 128 versions, so at most 127 archived predecessors.
+const MAX_REVISION_ARCHIVE_FILES: usize = 127;
 
 /// Sign one absolute local document path and atomically create a filename-suffixed MJKSIG sidecar.
 pub(crate) fn sign_document_detached(
@@ -365,8 +376,39 @@ const MAX_SIGNATURE_RECORDS: usize = 32;
 /// The selected local Majik Key is an independent trust source only for records whose
 /// signer fingerprint matches it. Other signature records are checked against the public
 /// keys carried by those records and are explicitly labeled as embedded/untrusted.
+/// Earlier revisions are checked as signed commitments unless their original bytes are
+/// supplied through the archive-assisted workflow.
 pub(crate) fn verify_document_detached(
     source_path: &str,
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> Result<Value, BridgeError> {
+    verify_document_detached_with_history_files(source_path, &[], trusted_key, trusted_signers)
+}
+
+/// Verify a detached sidecar using caller-supplied historical files as a streaming archive.
+///
+/// Each supplied file is matched to the revision chain by its algorithm-tagged content
+/// digest. No historical file is loaded fully into memory and filenames/order are not used
+/// as evidence of a match.
+pub(crate) fn verify_document_revision_history(
+    source_path: &str,
+    revision_paths: &[String],
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> Result<Value, BridgeError> {
+    if revision_paths.is_empty() {
+        return Err(BridgeError::new(
+            "revision_files_missing",
+            "Select at least one retained historical document file to verify revision history.",
+        ));
+    }
+    verify_document_detached_with_history_files(source_path, revision_paths, trusted_key, trusted_signers)
+}
+
+fn verify_document_detached_with_history_files(
+    source_path: &str,
+    revision_paths: &[String],
     trusted_key: Option<&MajikKey>,
     trusted_signers: &[ExpectedSignerV2],
 ) -> Result<Value, BridgeError> {
@@ -490,13 +532,6 @@ pub(crate) fn verify_document_detached(
         )
     })?;
 
-    if envelope.file_versions().len() > 1 {
-        return Err(BridgeError::new(
-            "revision_history_not_supported",
-            "This verification workflow does not yet verify sidecars containing multiple historical document revisions.",
-        ));
-    }
-
     let records = envelope.signatures();
     if records.is_empty() {
         return Err(BridgeError::new(
@@ -519,102 +554,365 @@ pub(crate) fn verify_document_detached(
     } else {
         None
     };
+    let versions = envelope.file_versions();
+    let latest_revision_index = versions.len().checked_sub(1);
+    let mut record_revision_indices = Vec::with_capacity(records.len());
+    for record in records {
+        let revision_index = if versions.is_empty() {
+            None
+        } else {
+            find_signature_revision_index(record, &envelope).map_err(|_| {
+                BridgeError::new(
+                    "revision_chain_invalid",
+                    "A signer record could not be matched to the detached envelope revision chain.",
+                )
+            })?
+        };
+        record_revision_indices.push(revision_index);
+    }
 
     let mut signer_results = Vec::with_capacity(records.len());
     let mut trusted_signer_count = 0usize;
     let mut caller_signer_count = 0usize;
     let mut stored_signer_count = 0usize;
     let mut cryptographic_failures = 0usize;
+    let mut revision_commitment_valid = vec![true; versions.len()];
+    let mut revision_signature_counts = vec![0usize; versions.len()];
+    let mut revision_verified_signature_counts = vec![0usize; versions.len()];
 
-    for record in records {
+    for (record_index, record) in records.iter().enumerate() {
         let signer_id = record.signer_id().to_owned();
         let algorithms = record.algorithms();
-        let caller_signer = trusted_key
-            .filter(|key| key.fingerprint() == signer_id.as_str())
-            .and_then(|key| {
-                MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms).ok()
-            });
-        let stored_signer = if caller_signer.is_none() {
-            trusted_signers
-                .iter()
-                .find(|signer| signer.signer_id == signer_id)
-                .and_then(|signer| {
-                    let mut keys = Vec::with_capacity(algorithms.len());
-                    for algorithm in &algorithms {
-                        keys.push(
-                            signer
-                                .keys
-                                .iter()
-                                .find(|key| key.id == algorithm.as_str())?
-                                .clone(),
-                        );
-                    }
-                    keys.sort_by(|left, right| left.id.cmp(&right.id));
-                    Some(ExpectedSignerV2 {
-                        signer_id: signer_id.clone(),
-                        keys,
-                    })
-                })
-        } else {
-            None
-        };
-        let (expected_signer, key_source) = if let Some(signer) = caller_signer {
-            caller_signer_count += 1;
-            trusted_signer_count += 1;
-            (signer, "caller")
-        } else if let Some(signer) = stored_signer {
-            stored_signer_count += 1;
-            trusted_signer_count += 1;
-            (signer, "trusted_store")
-        } else {
+        let (expected_signer, key_source) =
+            resolve_expected_signer(record, trusted_key, trusted_signers);
+        match key_source {
+            "caller" => {
+                caller_signer_count += 1;
+                trusted_signer_count += 1;
+            }
+            "trusted_store" => {
+                stored_signer_count += 1;
+                trusted_signer_count += 1;
+            }
+            _ => {}
+        }
+
+        let revision_index = record_revision_indices[record_index];
+        let revision_mapping_invalid = !versions.is_empty() && revision_index.is_none();
+        let commitment_only = revision_index
+            .zip(latest_revision_index)
+            .is_some_and(|(index, latest)| index < latest);
+
+        if let Some(index) = revision_index {
+            revision_signature_counts[index] += 1;
+        }
+
+        let (valid, reason, timestamp, content_type) = if revision_mapping_invalid {
             (
-                ExpectedSignerV2 {
-                    signer_id: signer_id.clone(),
-                    keys: record.to_json().keys,
-                },
-                "embedded",
-            )
-        };
-
-        source.seek(SeekFrom::Start(0)).map_err(|_| {
-            BridgeError::new(
-                "document_read_failed",
-                "The saved document could not be rewound for signature verification.",
-            )
-        })?;
-        let mut streaming = StreamingHashOptions {
-            chunk_size: HASH_CHUNK_BYTES,
-            threshold_bytes: 0,
-            max_bytes: Some(MAX_DOCUMENT_BYTES),
-            total_bytes: Some(source_before.len()),
-            cancellation: None,
-            on_progress: None,
-        };
-        let verification =
-            record.verify_reader_with_options(&mut source, &expected_signer, None, &mut streaming);
-
-        let (valid, reason, timestamp, content_type) = match verification {
-            Ok(result) => (result.valid, result.reason, result.timestamp, result.content_type),
-            Err(_) => (
                 false,
-                Some("The signature could not be evaluated using the available public keys and document bytes.".to_owned()),
+                Some("The signer record does not map to a revision in the envelope chain.".to_owned()),
                 record.timestamp().to_owned(),
                 record.to_json().content_type,
-            ),
+            )
+        } else {
+            let verification = if commitment_only {
+                record.verify_commitment(&expected_signer, None)
+            } else {
+                source.seek(SeekFrom::Start(0)).map_err(|_| {
+                    BridgeError::new(
+                        "document_read_failed",
+                        "The saved document could not be rewound for signature verification.",
+                    )
+                })?;
+                let mut streaming = StreamingHashOptions {
+                    chunk_size: HASH_CHUNK_BYTES,
+                    threshold_bytes: 0,
+                    max_bytes: Some(MAX_DOCUMENT_BYTES),
+                    total_bytes: Some(source_before.len()),
+                    cancellation: None,
+                    on_progress: None,
+                };
+                record.verify_reader_with_options(&mut source, &expected_signer, None, &mut streaming)
+            };
+
+            match verification {
+                Ok(result) => (
+                    result.valid,
+                    result.reason,
+                    result.timestamp,
+                    result.content_type,
+                ),
+                Err(_) => (
+                    false,
+                    Some("The signature could not be evaluated using the available public keys and signed content.".to_owned()),
+                    record.timestamp().to_owned(),
+                    record.to_json().content_type,
+                ),
+            }
         };
+
         if !valid {
             cryptographic_failures += 1;
+            if let Some(index) = revision_index {
+                revision_commitment_valid[index] = false;
+            }
+        } else if let Some(index) = revision_index {
+            revision_verified_signature_counts[index] += 1;
         }
+
         signer_results.push(json!({
             "signer_id": signer_id,
             "valid": valid,
             "key_source": key_source,
-            "identity_trusted": key_source == "caller" && valid,
+            "identity_trusted": key_source != "embedded" && valid,
             "algorithms": algorithms,
             "timestamp": timestamp,
             "content_type": content_type,
+            "revision_version": revision_index.map(|index| versions[index].version),
+            "commitment_only": commitment_only,
+            "revision_verification": if commitment_only { "commitment_only" } else if revision_mapping_invalid { "unmatched" } else { "current_content" },
             "reason": reason
         }));
+    }
+
+    if let Some(latest_index) = latest_revision_index {
+        if revision_signature_counts[latest_index] == 0 {
+            cryptographic_failures += 1;
+        }
+    }
+
+    let mut historical_revisions = versions
+        .iter()
+        .enumerate()
+        .take(latest_revision_index.unwrap_or(0))
+        .map(|(index, version)| {
+            let count = revision_signature_counts[index];
+            let verified_count = revision_verified_signature_counts[index];
+            let status = if !revision_integrity.valid || !version_chain_integrity.valid {
+                "chain_invalid"
+            } else if count == 0 {
+                "unmatched"
+            } else if !revision_commitment_valid[index] {
+                "signature_invalid"
+            } else {
+                "commitment_only"
+            };
+            json!({
+                "version": version.version,
+                "timestamp": version.timestamp,
+                "created_by": version.created_by,
+                "content_hash": version.content_hash,
+                "signature_count": count,
+                "verified_signature_count": verified_count,
+                "verification_status": status,
+                "content_verified": false
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let mut archive_file_results = Vec::new();
+    if !revision_paths.is_empty() {
+        let latest_index = latest_revision_index.ok_or_else(|| {
+            BridgeError::new(
+                "revision_history_missing",
+                "The detached sidecar does not contain a historical revision chain.",
+            )
+        })?;
+        if latest_index == 0 {
+            return Err(BridgeError::new(
+                "revision_history_missing",
+                "The detached sidecar does not contain any earlier revisions to verify.",
+            ));
+        }
+        if revision_paths.len() > latest_index || revision_paths.len() > MAX_REVISION_ARCHIVE_FILES {
+            return Err(BridgeError::new(
+                "revision_archive_count_exceeded",
+                "Select no more than one retained file per historical revision.",
+            ));
+        }
+
+        let expected_revision_hashes = versions
+            .iter()
+            .map(|version| MajikHash::from_json(&version.content_hash))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| {
+                BridgeError::new(
+                    "revision_hash_invalid",
+                    "A revision content hash could not be decoded safely.",
+                )
+            })?;
+        let mut hash_algorithms = Vec::<HashAlgorithmId>::new();
+        for expected_hash in expected_revision_hashes.iter().take(latest_index) {
+            let algorithm = expected_hash.alg();
+            if !hash_algorithms.contains(&algorithm) {
+                hash_algorithms.push(algorithm);
+            }
+        }
+
+        let mut seen_archive_files: Vec<Metadata> = Vec::new();
+        let mut total_archive_bytes = 0u64;
+        for revision_source_path in revision_paths {
+            let revision_path = resolve_source_path(revision_source_path)?;
+            if revision_path == path || revision_path == sidecar_path {
+                return Err(BridgeError::new(
+                    "revision_archive_duplicate",
+                    "The current document and its signature sidecar must not be selected as historical files.",
+                ));
+            }
+
+            let mut revision_file = open_source_file(&revision_path)?;
+            let revision_before = revision_file
+                .metadata()
+                .map_err(|_| document_error("document_metadata_failed"))?;
+            validate_regular_file(&revision_before)?;
+            if revision_before.len() > MAX_DOCUMENT_BYTES {
+                return Err(BridgeError::new(
+                    "revision_file_too_large",
+                    "A selected historical document exceeds the 100 GiB per-file limit.",
+                ));
+            }
+            if same_file_identity(&source_before, &revision_before)
+                || same_file_identity(&sidecar_before, &revision_before)
+                || seen_archive_files
+                    .iter()
+                    .any(|existing| same_file_identity(existing, &revision_before))
+            {
+                return Err(BridgeError::new(
+                    "revision_archive_duplicate",
+                    "The selected historical files must be distinct regular files, separate from the current document and sidecar.",
+                ));
+            }
+            total_archive_bytes = total_archive_bytes
+                .checked_add(revision_before.len())
+                .ok_or_else(|| {
+                    BridgeError::new(
+                        "revision_archive_too_large",
+                        "The selected historical files exceed the aggregate archive-verification limit.",
+                    )
+                })?;
+            if total_archive_bytes > MAX_REVISION_ARCHIVE_BYTES {
+                return Err(BridgeError::new(
+                    "revision_archive_too_large",
+                    "The selected historical files exceed the 100 GiB aggregate archive-verification limit.",
+                ));
+            }
+
+            let mut matched_versions = Vec::new();
+            if revision_integrity.valid && version_chain_integrity.valid {
+                for algorithm in &hash_algorithms {
+                    revision_file.seek(SeekFrom::Start(0)).map_err(|_| {
+                        BridgeError::new(
+                            "revision_file_read_failed",
+                            "A selected historical document could not be rewound for streaming verification.",
+                        )
+                    })?;
+                    let mut streaming = StreamingHashOptions {
+                        chunk_size: HASH_CHUNK_BYTES,
+                        threshold_bytes: 0,
+                        max_bytes: Some(MAX_DOCUMENT_BYTES),
+                        total_bytes: Some(revision_before.len()),
+                        cancellation: None,
+                        on_progress: None,
+                    };
+                    let hashed = hash_reader_with_algorithm(&mut revision_file, *algorithm, &mut streaming)
+                        .map_err(|_| {
+                            BridgeError::new(
+                                "revision_file_read_failed",
+                                "A selected historical document could not be hashed safely.",
+                            )
+                        })?;
+
+                    for (revision_index, expected_hash) in expected_revision_hashes
+                        .iter()
+                        .take(latest_index)
+                        .enumerate()
+                    {
+                        if expected_hash.alg() != *algorithm || !expected_hash.equals(&hashed.hash) {
+                            continue;
+                        }
+                        matched_versions.push(versions[revision_index].version);
+                        let mut all_signatures_valid = revision_commitment_valid[revision_index];
+                        let record_indices = record_revision_indices
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, candidate)| {
+                                (*candidate == Some(revision_index)).then_some(index)
+                            })
+                            .collect::<Vec<_>>();
+
+                        for record_index in &record_indices {
+                            let record = &records[*record_index];
+                            let (expected_signer, key_source) =
+                                resolve_expected_signer(record, trusted_key, trusted_signers);
+                            let verification =
+                                MajikSignature::verify_digest(&hashed.hash, record, &expected_signer, None);
+                            let (valid, reason) = match verification {
+                                Ok(result) => (result.valid, result.reason),
+                                Err(_) => (
+                                    false,
+                                    Some("The historical file digest could not be verified against the signer record.".to_owned()),
+                                ),
+                            };
+                            if !valid {
+                                all_signatures_valid = false;
+                            }
+                            if let Some(result) = signer_results[*record_index].as_object_mut() {
+                                result.insert("valid".to_owned(), json!(valid));
+                                result.insert("identity_trusted".to_owned(), json!(key_source != "embedded" && valid));
+                                result.insert("commitment_only".to_owned(), json!(false));
+                                result.insert(
+                                    "revision_verification".to_owned(),
+                                    json!(if valid { "archive_verified" } else { "archive_invalid" }),
+                                );
+                                result.insert("reason".to_owned(), json!(reason));
+                            }
+                        }
+
+                        let status = if record_indices.is_empty() {
+                            "missing_signature"
+                        } else if all_signatures_valid {
+                            "verified"
+                        } else {
+                            "signature_invalid"
+                        };
+                        if let Some(result) = historical_revisions[revision_index].as_object_mut() {
+                            result.insert("verification_status".to_owned(), json!(status));
+                            result.insert("content_verified".to_owned(), json!(true));
+                            result.insert(
+                                "verified_signature_count".to_owned(),
+                                json!(if all_signatures_valid { record_indices.len() } else { 0 }),
+                            );
+                            result.insert("archive_file".to_owned(), json!(revision_path.file_name().unwrap_or_default().to_string_lossy()));
+                        }
+                    }
+                }
+            }
+
+            let revision_after = revision_file
+                .metadata()
+                .map_err(|_| document_error("document_metadata_failed"))?;
+            let revision_path_check = open_source_file(&revision_path)?;
+            let revision_path_after = revision_path_check
+                .metadata()
+                .map_err(|_| document_error("document_metadata_failed"))?;
+            if !same_file_identity(&revision_before, &revision_after)
+                || !same_file_identity(&revision_before, &revision_path_after)
+                || !same_file_state(&revision_before, &revision_after)
+                || !same_file_state(&revision_before, &revision_path_after)
+            {
+                return Err(BridgeError::new(
+                    "revision_file_changed_during_verification",
+                    "A selected historical document changed while it was being verified. No history verification result was accepted.",
+                ));
+            }
+            seen_archive_files.push(revision_before);
+
+            archive_file_results.push(json!({
+                "file_name": revision_path.file_name().unwrap_or_default().to_string_lossy(),
+                "matched_versions": matched_versions,
+                "matched": !matched_versions.is_empty()
+            }));
+        }
     }
 
     let source_after = source
@@ -632,6 +930,27 @@ pub(crate) fn verify_document_detached(
         return Err(BridgeError::new(
             "document_changed_during_verification",
             "The document changed while it was being verified. No verification result was accepted.",
+        ));
+    }
+
+    let sidecar_final = open_source_file(&sidecar_path).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_changed",
+            "The .mjksig sidecar path changed during revision verification.",
+        )
+    })?;
+    let sidecar_final_metadata = sidecar_final.metadata().map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_read_failed",
+            "The .mjksig sidecar metadata could not be rechecked.",
+        )
+    })?;
+    if !same_file_identity(&sidecar_before, &sidecar_final_metadata)
+        || !same_file_state(&sidecar_before, &sidecar_final_metadata)
+    {
+        return Err(BridgeError::new(
+            "signature_sidecar_changed",
+            "The .mjksig sidecar changed during revision verification. No result was accepted.",
         ));
     }
 
@@ -672,6 +991,33 @@ pub(crate) fn verify_document_detached(
         reasons.push("Cryptographic integrity passed, but at least one signer identity was not pinned to an independent local trust source.");
     }
 
+    let historical_revision_count = historical_revisions.len();
+    let historically_verified_count = historical_revisions
+        .iter()
+        .filter(|revision| revision["verification_status"] == "verified")
+        .count();
+    let history_complete = historical_revision_count > 0
+        && historically_verified_count == historical_revision_count;
+    let history_verification_status = if historical_revision_count == 0 {
+        "not_applicable"
+    } else if history_complete {
+        "archive_verified"
+    } else if historically_verified_count > 0 {
+        "partially_archive_verified"
+    } else {
+        "commitment_only"
+    };
+    if historical_revision_count > 0 && !history_complete {
+        if revision_paths.is_empty() {
+            reasons.push("Earlier revisions were verified as signed commitments only; their original file bytes were not supplied.");
+        } else {
+            reasons.push("Some earlier revision files were not supplied or did not match the signed revision chain.");
+        }
+    }
+    if archive_file_results.iter().any(|file| file["matched"] == false) {
+        reasons.push("One or more selected historical files did not match any signed revision content hash.");
+    }
+
     Ok(json!({
         "verification_completed": true,
         "integrity_valid": integrity_valid,
@@ -681,6 +1027,13 @@ pub(crate) fn verify_document_detached(
         "source_path": path.to_string_lossy().as_ref(),
         "sidecar_path": sidecar_path.to_string_lossy().as_ref(),
         "bytes_checked": source_before.len(),
+        "revision_count": versions.len(),
+        "history_verification_status": history_verification_status,
+        "history_verification_complete": history_complete,
+        "historically_verified_revision_count": historically_verified_count,
+        "historical_revision_count": historical_revision_count,
+        "historical_revisions": historical_revisions,
+        "archive_files": archive_file_results,
         "signature_count": records.len(),
         "trusted_signer_count": trusted_signer_count,
         "trusted_store_signer_count": stored_signer_count,
@@ -699,6 +1052,61 @@ pub(crate) fn verify_document_detached(
         "reasons": reasons,
         "source_modified": false
     }))
+}
+
+/// Resolve exactly the signature algorithms declared by a record from an independent local
+/// trust source where possible. Embedded public keys are a verification input only; they do
+/// not independently establish signer identity.
+fn resolve_expected_signer(
+    record: &MajikSignatureRecordV2,
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> (ExpectedSignerV2, &'static str) {
+    let signer_id = record.signer_id().to_owned();
+    let algorithms = record.algorithms();
+    let caller_signer = trusted_key
+        .filter(|key| key.fingerprint() == signer_id.as_str())
+        .and_then(|key| {
+            MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms).ok()
+        });
+    let stored_signer = if caller_signer.is_none() {
+        trusted_signers
+            .iter()
+            .find(|signer| signer.signer_id == signer_id)
+            .and_then(|signer| {
+                let mut keys = Vec::with_capacity(algorithms.len());
+                for algorithm in &algorithms {
+                    keys.push(
+                        signer
+                            .keys
+                            .iter()
+                            .find(|key| key.id == algorithm.as_str())?
+                            .clone(),
+                    );
+                }
+                keys.sort_by(|left, right| left.id.cmp(&right.id));
+                Some(ExpectedSignerV2 {
+                    signer_id: signer_id.clone(),
+                    keys,
+                })
+            })
+    } else {
+        None
+    };
+
+    if let Some(signer) = caller_signer {
+        (signer, "caller")
+    } else if let Some(signer) = stored_signer {
+        (signer, "trusted_store")
+    } else {
+        (
+            ExpectedSignerV2 {
+                signer_id,
+                keys: record.to_json().keys,
+            },
+            "embedded",
+        )
+    }
 }
 
 #[cfg(test)]
