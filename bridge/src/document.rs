@@ -32,7 +32,9 @@ pub(crate) fn sign_document_detached(
 ) -> Result<Value, BridgeError> {
     let path = resolve_source_path(source_path)?;
     let mut source = open_source_file(&path)?;
-    let before = source.metadata().map_err(|_| document_error("document_metadata_failed"))?;
+    let before = source
+        .metadata()
+        .map_err(|_| document_error("document_metadata_failed"))?;
     validate_regular_file(&before)?;
 
     if before.len() > MAX_DOCUMENT_BYTES {
@@ -100,7 +102,10 @@ pub(crate) fn sign_document_detached(
     }
 
     let signature_blob = match signed {
-        BatchSignResultV2::Separate { mut signatures, failures } => {
+        BatchSignResultV2::Separate {
+            mut signatures,
+            failures,
+        } => {
             if !failures.is_empty() || signatures.len() != 1 {
                 return Err(BridgeError::new(
                     "document_signing_failed",
@@ -139,7 +144,10 @@ fn resolve_source_path(source_path: &str) -> Result<PathBuf, BridgeError> {
         ));
     }
     let file_name = requested.file_name().ok_or_else(|| {
-        BridgeError::new("invalid_document_path", "The signing source path is invalid.")
+        BridgeError::new(
+            "invalid_document_path",
+            "The signing source path is invalid.",
+        )
     })?;
     let parent = requested.parent().ok_or_else(|| {
         BridgeError::new("invalid_document_path", "The signing source path is invalid.")
@@ -182,20 +190,27 @@ fn open_source_file(path: &Path) -> Result<File, BridgeError> {
             )
         })?;
         let file = File::from(descriptor);
-        let metadata = file.metadata().map_err(|_| document_error("document_metadata_failed"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| document_error("document_metadata_failed"))?;
         validate_regular_file(&metadata)?;
         Ok(file)
     }
 
     #[cfg(windows)]
     {
-        use std::{fs::OpenOptions, os::windows::fs::{MetadataExt, OpenOptionsExt}};
+        use std::{
+            fs::OpenOptions,
+            os::windows::fs::{MetadataExt, OpenOptionsExt},
+        };
         use windows_sys::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
         };
 
         let mut options = OpenOptions::new();
-        options.read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        options
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
         let file = options.open(path).map_err(|_| {
             BridgeError::new(
                 "document_open_failed",
@@ -249,8 +264,12 @@ fn same_file_identity(before: &Metadata, after: &Metadata) -> bool {
     {
         use std::os::windows::fs::MetadataExt;
         before.creation_time() == after.creation_time()
-            && before.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT == 0
-            && after.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT == 0
+            && before.file_attributes()
+                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                == 0
+            && after.file_attributes()
+                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                == 0
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -276,7 +295,10 @@ fn sidecar_path_for(source: &Path) -> Result<PathBuf, BridgeError> {
     Ok(source
         .parent()
         .ok_or_else(|| {
-            BridgeError::new("invalid_document_path", "The document directory is invalid.")
+            BridgeError::new(
+                "invalid_document_path",
+                "The document directory is invalid.",
+            )
         })?
         .join(sidecar_name))
 }
@@ -293,7 +315,9 @@ fn write_sidecar_noclobber(path: &Path, bytes: &[u8]) -> Result<(), BridgeError>
         Err(_) => return Err(document_error("sidecar_write_failed")),
     }
 
-    let parent = path.parent().ok_or_else(|| document_error("sidecar_write_failed"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| document_error("sidecar_write_failed"))?;
     let mut temporary =
         NamedTempFile::new_in(parent).map_err(|_| document_error("sidecar_write_failed"))?;
     temporary
@@ -330,8 +354,8 @@ mod tests {
     use majik_signature::{EnvelopeInputV2, VerifyFileV2Options};
 
     fn ready_key() -> MajikKey {
-        let mnemonic = MajikKey::generate_mnemonic(128, MnemonicLanguage::En)
-            .expect("generate test mnemonic");
+        let mnemonic =
+            MajikKey::generate_mnemonic(128, MnemonicLanguage::En).expect("generate test mnemonic");
         MajikKey::create(
             &mnemonic,
             "test-only passphrase",
@@ -349,18 +373,17 @@ mod tests {
         fs::write(&document, original).expect("write document");
 
         let key = ready_key();
-        let result = sign_document_detached(
-            document.to_str().expect("UTF-8 test path"),
-            &key,
-        )
-        .expect("sign detached document");
-        let sidecar = PathBuf::from(
-            result["sidecar_path"].as_str().expect("sidecar path"),
-        );
+        let result = sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
+            .expect("sign detached document");
+        let sidecar = PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
 
         assert_eq!(fs::read(&document).expect("read original"), original);
         assert!(sidecar.is_file());
-        assert!(sidecar.file_name().unwrap().to_string_lossy().ends_with(".txt.mjksig"));
+        assert!(sidecar
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(".txt.mjksig"));
 
         let envelope = EnvelopeInputV2::Mjksig(fs::read(&sidecar).expect("read sidecar"));
         let trusted_signer = MajikSignature::expected_signer_from_key(&key)
@@ -372,12 +395,9 @@ mod tests {
             force_fallback: true,
             ..Default::default()
         };
-        let verification = MajikSignature::verify_file_detached(
-            original,
-            &envelope,
-            Some(&verify_options),
-        )
-        .expect("verify detached evidence");
+        let verification =
+            MajikSignature::verify_file_detached(original, &envelope, Some(&verify_options))
+                .expect("verify detached evidence");
         assert!(verification.valid, "{:?}", verification.reason);
     }
 
@@ -390,14 +410,14 @@ mod tests {
         fs::write(&sidecar, b"keep this existing file").expect("write existing sidecar");
 
         let key = ready_key();
-        let error = sign_document_detached(
-            document.to_str().expect("UTF-8 test path"),
-            &key,
-        )
-        .expect_err("existing sidecar must not be overwritten");
+        let error = sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
+            .expect_err("existing sidecar must not be overwritten");
 
         assert_eq!(error.code, "sidecar_exists");
-        assert_eq!(fs::read(sidecar).expect("read original sidecar"), b"keep this existing file");
+        assert_eq!(
+            fs::read(sidecar).expect("read original sidecar"),
+            b"keep this existing file"
+        );
     }
 
     #[cfg(unix)]
@@ -412,11 +432,8 @@ mod tests {
         symlink(&real, &alias).expect("create symlink");
 
         let key = ready_key();
-        let error = sign_document_detached(
-            alias.to_str().expect("UTF-8 test path"),
-            &key,
-        )
-        .expect_err("symlink source must be rejected");
+        let error = sign_document_detached(alias.to_str().expect("UTF-8 test path"), &key)
+            .expect_err("symlink source must be rejected");
         assert_eq!(error.code, "document_not_regular");
     }
 }
