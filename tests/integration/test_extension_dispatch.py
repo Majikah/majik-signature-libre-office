@@ -45,7 +45,14 @@ def main():
         )
         command = uno.createUnoStruct("com.sun.star.util.URL")
         command.Complete = COMMAND_URL
-        transformer.parseStrict(command)
+        # PyUNO returns updated inout parameters as tuple values; assigning the
+        # return is required to retain the parsed URL fields.
+        _, command = transformer.parseStrict(command)
+        expected_protocol = "org.majikah.majiksignature:"
+        if command.Protocol != expected_protocol:
+            raise RuntimeError(
+                "URLTransformer parsed an unexpected protocol: {!r}".format(command.Protocol)
+            )
         dispatch = frame.queryDispatch(command, "_self", 0)
         if dispatch is None:
             raise RuntimeError(
