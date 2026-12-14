@@ -254,6 +254,8 @@ def _confirm_alternate_sidecar(context, frame):
             "com.sun.star.awt.Toolkit", context
         )
         parent = window_peer_from_frame(frame)
+        if parent is None:
+            parent = toolkit.getDesktopWindow()
         box = toolkit.createMessageBox(
             parent,
             uno.getConstantByName("com.sun.star.awt.MessageBoxType.QUERY"),
