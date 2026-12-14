@@ -836,6 +836,7 @@ mod tests {
                 let tampered = verify_document_detached(
                     document.to_str().expect("UTF-8 test path"),
                     Some(&key),
+                    &[],
                 )
                 .expect("return a failed verification result");
                 assert_eq!(tampered["integrity_valid"], false);
@@ -900,7 +901,7 @@ mod tests {
         fs::write(&document, b"document bytes").expect("write source document");
         fs::write(&sidecar, b"not a MJKSIG container").expect("write malformed sidecar");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
             .expect_err("malformed sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_invalid");
@@ -919,7 +920,7 @@ mod tests {
         fs::write(&real_sidecar, b"not a real sidecar").expect("write sidecar fixture");
         symlink(&real_sidecar, &sidecar).expect("create sidecar symlink");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
             .expect_err("symlink sidecar must be rejected");
 
         assert_eq!(error.code, "signature_sidecar_not_regular");
