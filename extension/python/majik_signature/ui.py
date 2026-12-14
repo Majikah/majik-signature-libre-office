@@ -121,7 +121,7 @@ def open_home(context, frame):
     _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
         "Sign. Verify. Trust the Chain.", TextColor=INK)
     _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
-        "KEY ACCOUNT  ·  NOT CONNECTED\nRust bridge is ready; account screens are the next step.",
+        "KEY ACCOUNT  ·  NOT CONNECTED\nRust key-lifecycle bridge is implemented; UI connection is next.",
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
     actions = (
         ("manage_keys", "Manage Keys", 12, 94, 84, 19, True),
