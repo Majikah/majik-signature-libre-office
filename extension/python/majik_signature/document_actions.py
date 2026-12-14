@@ -298,7 +298,17 @@ def _choose_signature_sidecar(context, current_path):
         try:
             selected_urls = list(picker.getSelectedFiles())
         except Exception:
-            selected_urls = list(picker.getFiles())
+            # XFilePicker2 exposes full selected URLs. Older XFilePicker APIs return
+            # the current directory followed by the selected filename(s).
+            selected = list(picker.getFiles())
+            if not selected:
+                return None
+            if len(selected) == 1:
+                selected_urls = selected
+            else:
+                directory_url = picker.getDisplayDirectory()
+                base_url = (directory_url or selected[0]).rstrip("/") + "/"
+                selected_urls = [urljoin(base_url, selected[-1])]
         if not selected_urls:
             return None
 

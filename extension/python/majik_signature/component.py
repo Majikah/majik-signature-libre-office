@@ -183,7 +183,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     history_text = "Historical revisions: signed commitments and chain integrity were checked, but the original prior file bytes were not fully verified."
             details = "\n".join(signer_lines)
             recovery_text = (
-                "An alternate sidecar was selected and verified for this document."
+                "An alternate sidecar was selected for this verification attempt."
                 if result.get("sidecar_recovery_used") is True
                 else ""
             )
