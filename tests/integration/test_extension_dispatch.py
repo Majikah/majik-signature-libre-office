@@ -30,18 +30,6 @@ def connect():
     raise RuntimeError("LibreOffice UNO listener did not become available: {}".format(last_error))
 
 
-def parse_url(service_manager, complete):
-    transformer = service_manager.createInstanceWithContext(
-        "com.sun.star.util.URLTransformer", service_manager.createInstanceWithContext(
-            "com.sun.star.frame.Desktop", context
-        ).getCurrentFrame().getComponentWindow()
-    )
-    command = uno.createUnoStruct("com.sun.star.util.URL")
-    command.Complete = complete
-    _, command = transformer.parseStrict(command)
-    return command
-
-
 def main():
     context = connect()
     service_manager = context.ServiceManager
@@ -56,6 +44,8 @@ def main():
 
     try:
         frame = document.getCurrentController().getFrame()
+        if os.path.exists(DIAGNOSTIC_LOG):
+            os.remove(DIAGNOSTIC_LOG)
         transformer = service_manager.createInstanceWithContext(
             "com.sun.star.util.URLTransformer", context
         )
@@ -80,8 +70,6 @@ def main():
 
         # Resolve and execute a non-visual command to exercise the actual
         # AsyncCallback message queue and handler initialization on LibreOffice.
-        if os.path.exists(DIAGNOSTIC_LOG):
-            os.remove(DIAGNOSTIC_LOG)
         probe_url = uno.createUnoStruct("com.sun.star.util.URL")
         probe_url.Complete = DIAGNOSTIC_URL
         _, probe_url = transformer.parseStrict(probe_url)
