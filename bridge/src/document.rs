@@ -1631,14 +1631,11 @@ mod tests {
                     .expect("write document");
 
                 let key = ready_key();
-                let signed = sign_document_detached(
-                    document.to_str().expect("UTF-8 document path"),
-                    &key,
-                )
-                .expect("create adjacent sidecar");
-                let adjacent_sidecar = PathBuf::from(
-                    signed["sidecar_path"].as_str().expect("sidecar path"),
-                );
+                let signed =
+                    sign_document_detached(document.to_str().expect("UTF-8 document path"), &key)
+                        .expect("create adjacent sidecar");
+                let adjacent_sidecar =
+                    PathBuf::from(signed["sidecar_path"].as_str().expect("sidecar path"));
                 fs::rename(&adjacent_sidecar, &moved_sidecar)
                     .expect("move and rename detached sidecar");
 
@@ -1709,6 +1706,4 @@ mod tests {
         .expect_err("selected symlink sidecar must be rejected");
         assert_eq!(error.code, "signature_sidecar_not_regular");
     }
-
-
 }

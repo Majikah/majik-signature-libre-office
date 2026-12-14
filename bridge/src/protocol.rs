@@ -770,6 +770,4 @@ mod tests {
             _ => panic!("expected revision-history operation"),
         }
     }
-
-
 }
