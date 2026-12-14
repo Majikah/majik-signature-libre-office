@@ -20,7 +20,7 @@ function Invoke-Checked {
     & $Executable @Arguments
     $ExitCode = $LASTEXITCODE
     if ($ExitCode -ne 0) {
-        throw "Command failed with exit code $ExitCode: $Executable $($Arguments -join ' ')"
+        throw ("Command failed with exit code {0}: {1} {2}" -f $ExitCode, $Executable, ($Arguments -join ' '))
     }
 }
 
