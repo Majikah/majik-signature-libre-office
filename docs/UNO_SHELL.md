@@ -10,7 +10,7 @@
 
 ## Development status
 
-The UNO shell connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. The dashboard enables Sign Document only when the selected account is unlocked and contains both default hybrid signing keys. The first signing flow supports saved, local Writer documents: it stores pending edits, rejects remote/read-only/unsaved documents, and asks Rust to sign the exact source bytes into a detached `.mjksig` sidecar. Existing sidecars are not overwritten and the original file is not rewritten. Account creation, key derivation, import validation, encryption, storage, file streaming, and signature generation remain Rust operations; Python is the UI and document-state adapter only. The matching native binary is packaged at `bridge/bin/<os>-<arch>/` by the OXT build. PNG support is still explicitly rejected by the Rust bridge.
+The UNO shell connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. The dashboard enables Sign Document only when the selected account is unlocked and contains both default hybrid signing keys. The first signing flow supports saved, local Writer documents: it stores pending edits, rejects remote/read-only/unsaved documents, and asks Rust to sign the exact source bytes into a detached `.mjksig` sidecar. Existing sidecars are not overwritten and the original file is not rewritten. Verify Document is enabled for saved, unchanged local Writer documents; it does not save or modify the document and checks the adjacent sidecar through bounded-memory Rust verification. The result separates cryptographic integrity from independently pinned signer identity; embedded-only public keys are labeled untrusted. Account creation, key derivation, import validation, encryption, storage, file streaming, signature generation, and verification remain Rust operations; Python is the UI and document-state adapter only. The matching native binary is packaged at `bridge/bin/<os>-<arch>/` by the OXT build. PNG support is still explicitly rejected by the Rust bridge.
 
 ## Manual smoke test target
 
@@ -20,11 +20,12 @@ The UNO shell connects to one persistent Rust bridge process. Its native account
 4. Open Manage Keys. Verify Create Key, Enter Phrase, Import, Select, Unlock, and Lock actions behave as documented.
 5. Verify Sign Document and Verify Document remain visibly disabled in the dashboard.
 6. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original file bytes remain unchanged, and a second signing attempt does not overwrite that sidecar.
-7. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable messages.
-8. Open About and close each dialog using the button and window close control.
-9. Repeat with Fira Sans installed and unavailable; both cases must remain legible.
+7. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable messages for signing. For verification, confirm unsaved changes, remote, and non-Writer documents are rejected, while read-only saved Writer files remain verifiable.
+8. Verify a matching local signer is labeled identity-pinned; verify the same sidecar without a matching selected account is labeled integrity-only, not identity-trusted. Tamper with a copy of the Writer document and confirm verification fails.
+9. Open About and close each dialog using the button and window close control.
+10. Repeat with Fira Sans installed and unavailable; both cases must remain legible.
 
-The packaging workflow installs the OXT and resolves the Home protocol handler through headless LibreOffice on Linux. Signing is covered by Rust SDK verification tests and Python document-adapter tests; an interactive GUI signing pass remains a release gate.
+The packaging workflow installs the OXT and resolves the Home protocol handler through headless LibreOffice on Linux. Signing and detached verification are covered by Rust streaming tests and Python document-adapter tests; interactive GUI validation remains a release gate.
 
 
 ## Bridge process and session behavior
