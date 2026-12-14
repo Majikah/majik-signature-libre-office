@@ -77,6 +77,13 @@ pub(crate) enum Operation {
     AccountRemove {
         fingerprint: String,
     },
+    TrustSignerList,
+    TrustSignerAdd {
+        fingerprint: String,
+    },
+    TrustSignerRemove {
+        signer_id: String,
+    },
     SignDocumentDetached {
         source_path: String,
     },
@@ -255,6 +262,15 @@ pub(crate) fn dispatch(
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
+            }
+            Operation::TrustSignerList => Ok(json!({ "signers": store.trusted_signers_list() })),
+            Operation::TrustSignerAdd { fingerprint } => {
+                let signer = store.trust_signer_from_account(&fingerprint)?;
+                Ok(json!({ "signer": signer, "trusted": true }))
+            }
+            Operation::TrustSignerRemove { signer_id } => {
+                store.untrust_signer(&signer_id)?;
+                Ok(json!({ "removed": true, "signer_id": signer_id }))
             }
             Operation::SignDocumentDetached { source_path } => {
                 store.sign_document_detached(&source_path)
@@ -576,6 +592,9 @@ fn capabilities() -> Value {
         "writer_detached_signing": true,
         "verification_commands": true,
         "writer_detached_verification": true,
+        "trusted_signer_store": true,
+        "trusted_signer_management": true,
+        "max_trusted_signers": 256,
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
         "supported_document_modules": ["writer"],
         "account_storage": "encrypted_account_json_in_user_data_directory",

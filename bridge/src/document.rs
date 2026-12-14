@@ -368,6 +368,7 @@ const MAX_SIGNATURE_RECORDS: usize = 32;
 pub(crate) fn verify_document_detached(
     source_path: &str,
     trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
 ) -> Result<Value, BridgeError> {
     let path = resolve_source_path(source_path)?;
     let sidecar_path = sidecar_path_for(&path)?;
@@ -521,6 +522,8 @@ pub(crate) fn verify_document_detached(
 
     let mut signer_results = Vec::with_capacity(records.len());
     let mut trusted_signer_count = 0usize;
+    let mut caller_signer_count = 0usize;
+    let mut stored_signer_count = 0usize;
     let mut cryptographic_failures = 0usize;
 
     for record in records {
@@ -531,16 +534,32 @@ pub(crate) fn verify_document_detached(
             .and_then(|key| {
                 MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms).ok()
             });
-        let key_source = if caller_signer.is_some() {
-            trusted_signer_count += 1;
-            "caller"
+        let stored_signer = if caller_signer.is_none() {
+            trusted_signers.iter().find(|signer| signer.signer_id == signer_id).and_then(|signer| {
+                let mut keys = Vec::with_capacity(algorithms.len());
+                for algorithm in &algorithms {
+                    keys.push(signer.keys.iter().find(|key| key.id == algorithm.as_str())?.clone());
+                }
+                keys.sort_by(|left, right| left.id.cmp(&right.id));
+                Some(ExpectedSignerV2 { signer_id: signer_id.clone(), keys })
+            })
         } else {
-            "embedded"
+            None
         };
-        let expected_signer = caller_signer.unwrap_or_else(|| ExpectedSignerV2 {
-            signer_id: signer_id.clone(),
-            keys: record.to_json().keys,
-        });
+        let (expected_signer, key_source) = if let Some(signer) = caller_signer {
+            caller_signer_count += 1;
+            trusted_signer_count += 1;
+            (signer, "caller")
+        } else if let Some(signer) = stored_signer {
+            stored_signer_count += 1;
+            trusted_signer_count += 1;
+            (signer, "trusted_store")
+        } else {
+            (ExpectedSignerV2 {
+                signer_id: signer_id.clone(),
+                keys: record.to_json().keys,
+            }, "embedded")
+        };
 
         source.seek(SeekFrom::Start(0)).map_err(|_| {
             BridgeError::new(
@@ -635,7 +654,7 @@ pub(crate) fn verify_document_detached(
         reasons.push("The envelope integrity seal failed verification.");
     }
     if integrity_valid && !identity_trusted {
-        reasons.push("Cryptographic integrity passed, but at least one signer identity was not pinned to the selected local Majik Key account.");
+        reasons.push("Cryptographic integrity passed, but at least one signer identity was not pinned to an independent local trust source.");
     }
 
     Ok(json!({
@@ -643,12 +662,14 @@ pub(crate) fn verify_document_detached(
         "integrity_valid": integrity_valid,
         "identity_trusted": identity_trusted,
         "trust_status": trust_status,
-        "key_source": if trusted_signer_count == records.len() { "caller" } else if trusted_signer_count == 0 { "embedded" } else { "mixed" },
+        "key_source": if caller_signer_count == records.len() { "caller" } else if stored_signer_count == records.len() { "trusted_store" } else if trusted_signer_count == 0 { "embedded" } else { "mixed" },
         "source_path": path.to_string_lossy().as_ref(),
         "sidecar_path": sidecar_path.to_string_lossy().as_ref(),
         "bytes_checked": source_before.len(),
         "signature_count": records.len(),
         "trusted_signer_count": trusted_signer_count,
+        "trusted_store_signer_count": stored_signer_count,
+        "caller_signer_count": caller_signer_count,
         "untrusted_signer_count": records.len() - trusted_signer_count,
         "policy_integrity_valid": policy_integrity.valid,
         "policy_integrity_reason": policy_integrity.reason,
@@ -789,6 +810,7 @@ mod tests {
                 let pinned = verify_document_detached(
                     document.to_str().expect("UTF-8 test path"),
                     Some(&key),
+                    &[],
                 )
                 .expect("verify with selected local signer");
                 assert_eq!(pinned["integrity_valid"], true);
@@ -801,6 +823,7 @@ mod tests {
                 let integrity_only = verify_document_detached(
                     document.to_str().expect("UTF-8 test path"),
                     Some(&other_key),
+                    &[],
                 )
                 .expect("verify using the envelope key without claiming identity trust");
                 assert_eq!(integrity_only["integrity_valid"], true);
@@ -826,12 +849,44 @@ mod tests {
     }
 
     #[test]
+    fn detached_verification_accepts_an_independently_pinned_store_entry() {
+        std::thread::Builder::new()
+            .name("writer-trust-store-verification-test".to_owned())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("trusted-contact.odt");
+                fs::write(&document, b"trusted signer fixture").expect("write document");
+                let mut signer_key = ready_key();
+                sign_document_detached(document.to_str().expect("UTF-8 test path"), &signer_key)
+                    .expect("create detached sidecar");
+                signer_key.lock();
+                let trusted = MajikSignature::expected_signer_from_key(&signer_key)
+                    .expect("derive public-only trusted signer");
+                let verified = verify_document_detached(
+                    document.to_str().expect("UTF-8 test path"),
+                    None,
+                    &[trusted],
+                )
+                .expect("verify with the persistent-store descriptor");
+                assert_eq!(verified["integrity_valid"], true);
+                assert_eq!(verified["identity_trusted"], true);
+                assert_eq!(verified["trust_status"], "identity_pinned");
+                assert_eq!(verified["key_source"], "trusted_store");
+                assert_eq!(verified["trusted_store_signer_count"], 1);
+            })
+            .expect("spawn high-stack trust verification test")
+            .join()
+            .expect("trust-store verification test should finish");
+    }
+
+    #[test]
     fn detached_verification_reports_a_missing_adjacent_sidecar() {
         let directory = tempfile::tempdir().expect("test directory");
         let document = directory.path().join("unsigned.odt");
         fs::write(&document, b"unsigned writer fixture").expect("write source document");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
             .expect_err("missing sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_missing");

@@ -3,6 +3,7 @@
 mod document;
 mod protocol;
 mod store;
+mod trust;
 
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
