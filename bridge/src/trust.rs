@@ -422,7 +422,10 @@ mod tests {
         let public_key = vec![7u8; 32];
 
         let added = store
-            .add(test_signer("trusted-person-1", &public_key), "Trusted contact".to_owned())
+            .add(
+                test_signer("trusted-person-1", &public_key),
+                "Trusted contact".to_owned(),
+            )
             .expect("add signer");
         assert_eq!(added["signer_id"], "trusted-person-1");
         assert_eq!(added["algorithms"][0], "classic:ed25519");
@@ -442,13 +445,19 @@ mod tests {
     #[test]
     fn trusted_signer_rejects_duplicate_and_malformed_key_material() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let mut store = TrustedSignerStore::open(directory.path().join("trusted"))
-            .expect("open trust store");
+        let mut store =
+            TrustedSignerStore::open(directory.path().join("trusted")).expect("open trust store");
         store
-            .add(test_signer("trusted-person-2", &[1u8; 32]), "Contact".to_owned())
+            .add(
+                test_signer("trusted-person-2", &[1u8; 32]),
+                "Contact".to_owned(),
+            )
             .expect("add signer");
         let duplicate = store
-            .add(test_signer("trusted-person-2", &[2u8; 32]), "Replacement".to_owned())
+            .add(
+                test_signer("trusted-person-2", &[2u8; 32]),
+                "Replacement".to_owned(),
+            )
             .expect_err("duplicate identity must not silently replace pinned keys");
         assert_eq!(duplicate.code, "trusted_signer_already_exists");
 
@@ -468,7 +477,10 @@ mod tests {
             }],
         };
         assert_eq!(
-            store.add(unsupported, "KEM is not a signing key".to_owned()).unwrap_err().code,
+            store
+                .add(unsupported, "KEM is not a signing key".to_owned())
+                .unwrap_err()
+                .code,
             "trusted_signer_invalid"
         );
     }
@@ -479,7 +491,10 @@ mod tests {
         let mut store = TrustedSignerStore::open(directory.path().join("trusted"))
             .expect("open trust store");
         store
-            .add(test_signer("trusted-person-5", &[4u8; 32]), "Contact".to_owned())
+            .add(
+                test_signer("trusted-person-5", &[4u8; 32]),
+                "Contact".to_owned(),
+            )
             .expect("add signer");
         assert!(store
             .expected_signer(
@@ -498,10 +513,16 @@ mod tests {
         let root = directory.path().join("trusted");
         let mut store = TrustedSignerStore::open(root.clone()).expect("open trust store");
         store
-            .add(test_signer("trusted-person-6", &[5u8; 32]), "Contact".to_owned())
+            .add(
+                test_signer("trusted-person-6", &[5u8; 32]),
+                "Contact".to_owned(),
+            )
             .expect("add signer");
         store.remove("trusted-person-6").expect("remove trust");
         assert!(store.list().is_empty());
-        assert!(TrustedSignerStore::open(root).expect("reopen trust store").list().is_empty());
+        assert!(TrustedSignerStore::open(root)
+            .expect("reopen trust store")
+            .list()
+            .is_empty());
     }
 }
