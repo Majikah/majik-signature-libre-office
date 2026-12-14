@@ -141,7 +141,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         """Verify the saved Writer document against its adjacent detached sidecar."""
         try:
             client = get_bridge_client(self._context)
-            result = verify_active_writer_document(self._frame, client, self._context)
+            result = verify_active_writer_document(self._frame, client)
             status = result.get("trust_status")
             integrity_valid = result.get("integrity_valid") is True
             identity_trusted = result.get("identity_trusted") is True
@@ -169,23 +169,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             sidecar = result.get("sidecar_path") or "Adjacent .mjksig sidecar"
             byte_count = result.get("bytes_checked")
             byte_text = "{} document bytes checked.".format(byte_count) if isinstance(byte_count, int) else ""
-            history_text = ""
-            revision_count = result.get("revision_count", 1)
-            if isinstance(revision_count, int) and revision_count > 1:
-                verified_count = result.get("historically_verified_revision_count", 0)
-                historical_count = result.get("historical_revision_count", revision_count - 1)
-                history_status = result.get("history_verification_status")
-                if history_status == "archive_verified":
-                    history_text = "Historical revisions: all {} prior revision(s) were verified from retained files.".format(historical_count)
-                elif history_status == "partially_archive_verified":
-                    history_text = "Historical revisions: {}/{} prior revision(s) were verified from retained files.".format(verified_count, historical_count)
-                else:
-                    history_text = "Historical revisions: signed commitments and chain integrity were checked, but the original prior file bytes were not fully verified."
             details = "\n".join(signer_lines)
-            message = "{}\n\n{}\n{}\n{}\n{}".format(
+            message = "{}\n\n{}\n{}\n{}".format(
                 lead,
                 byte_text,
-                history_text,
                 sidecar,
                 details,
             ).strip()
