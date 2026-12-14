@@ -121,7 +121,7 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None):
     _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
         "Sign. Verify. Trust the Chain.", TextColor=INK)
     _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
-        "KEY ACCOUNT  ·  NOT CONNECTED\nRust key-lifecycle bridge is implemented; UI connection is next.",
+        status_text or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
     actions = (
         ("manage_keys", "Manage Keys", 12, 94, 84, 19, True),
