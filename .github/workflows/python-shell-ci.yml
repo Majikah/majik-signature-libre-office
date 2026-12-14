@@ -3,7 +3,7 @@ name: UNO shell checks
 on:
   pull_request:
   push:
-    branches: [main, feat/uno-bridge-account-manager]
+    branches: [main, build/oxt-packaging-matrix]
   workflow_dispatch:
 
 permissions:
