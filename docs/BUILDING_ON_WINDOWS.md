@@ -75,7 +75,7 @@ To choose a different output directory:
 .\scripts\build-windows.ps1 -OutputDirectory "artifacts\windows"
 ~~~
 
-**Important:** The selected output directory is deleted recursively at the beginning of each run. Use a dedicated build-output directory that contains no files you need to keep. The script refuses to clear a drive root, the repository root, or a parent directory containing the repository.
+**Important:** The selected output directory is deleted recursively at the beginning of each run. Use a dedicated build-output directory that contains no files you need to keep. The script refuses to clear a drive root, the repository root, its parent directories, or protected source and metadata directories such as `bridge`, `extension`, `tests`, `scripts`, and `.git`.
 
 The script performs these steps and stops immediately if a command fails:
 
