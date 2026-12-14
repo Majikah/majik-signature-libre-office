@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod document;
 mod protocol;
 mod store;
 

@@ -77,6 +77,9 @@ pub(crate) enum Operation {
     AccountRemove {
         fingerprint: String,
     },
+    SignDocumentDetached {
+        source_path: String,
+    },
     Shutdown,
 }
 
@@ -249,6 +252,9 @@ pub(crate) fn dispatch(
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
+            }
+            Operation::SignDocumentDetached { source_path } => {
+                store.sign_document_detached(&source_path)
             }
             Operation::Shutdown => {
                 store.lock_all();
@@ -560,7 +566,10 @@ fn capabilities() -> Value {
             "zip_with_png": false,
             "majikbyte_png": false
         },
-        "signing_commands": false,
+        "signing_commands": true,
+        "writer_detached_signing": true,
+        "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
+        "supported_document_modules": ["writer"],
         "account_storage": "encrypted_account_json_in_user_data_directory",
         "secrets_transport": "stdin_jsonl_only"
     })

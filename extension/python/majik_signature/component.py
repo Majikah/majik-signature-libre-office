@@ -14,6 +14,7 @@ if _PYTHON_ROOT not in sys.path:
 from majik_signature.ui import open_home, open_information
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
+from majik_signature.document_actions import DocumentActionError, sign_active_writer_document
 
 PROTOCOL = "org.majikah.majiksignature:"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
@@ -47,6 +48,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             command = (getattr(url, "Name", "") or "Home").strip("/")
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
+            can_sign_document = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
@@ -61,6 +63,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     status = "KEY ACCOUNT  ·  LOCKED\nUnlock the selected account before signing can be enabled."
                 elif active.get("can_sign_with_default_hybrid_profile"):
                     status = "HYBRID PROFILE  ·  READY\nThe selected account has the required private keys."
+                    can_sign_document = True
                 else:
                     missing = ", ".join(active.get("missing_hybrid_signing_keys") or [])
                     status = "KEY ACCOUNT  ·  INCOMPLETE\nMissing required keys: {}".format(missing or "unknown")
@@ -71,14 +74,19 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 self._frame,
                 status_text=status,
                 manage_keys_callback=self._open_account_manager,
+                sign_document_callback=self._sign_active_document if can_sign_document else None,
             )
         elif command == "ManageKeys":
             self._open_account_manager()
-        elif command in ("SignDocument", "VerifyDocument"):
-            action = "Signing" if command == "SignDocument" else "Verification"
-            open_information(self._context, self._frame, action + " not available yet",
-                "The LibreOffice document workflow is not connected yet. This menu entry is "
-                "reserved for the upcoming signing and verification implementation.")
+        elif command == "SignDocument":
+            self._sign_active_document()
+        elif command == "VerifyDocument":
+            open_information(
+                self._context,
+                self._frame,
+                "Verification not available yet",
+                "Detached signature verification is the next document workflow milestone.",
+            )
         elif command == "About":
             open_information(self._context, self._frame, "About Majik Signature",
                 "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
@@ -90,6 +98,27 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_account_manager(self._context, self._frame, client)
         except BridgeError as error:
             open_information(self._context, self._frame, "Rust bridge unavailable", error.message)
+
+    def _sign_active_document(self):
+        """Save and sign the active Writer document through the local Rust bridge."""
+        try:
+            client = get_bridge_client(self._context)
+            result = sign_active_writer_document(self._frame, client)
+            sidecar = result.get("sidecar_path") or "the adjacent .mjksig sidecar"
+            byte_count = result.get("bytes_processed")
+            size_text = "{} bytes were signed.".format(byte_count) if isinstance(byte_count, int) else (
+                "The saved document bytes were signed."
+            )
+            open_information(
+                self._context,
+                self._frame,
+                "Detached signature created",
+                "{}\n\n{}\nThe original Writer document was not modified.".format(sidecar, size_text),
+            )
+        except DocumentActionError as error:
+            open_information(self._context, self._frame, "Could not sign document", error.message)
+        except BridgeError as error:
+            open_information(self._context, self._frame, "Could not sign document", error.message)
 
     def addStatusListener(self, listener, url):
         return None

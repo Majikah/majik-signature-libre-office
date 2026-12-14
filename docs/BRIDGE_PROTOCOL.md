@@ -37,6 +37,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
+| sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
 | shutdown | — | Locks all in-memory accounts and terminates the process. |
 
 ## Recovery vs existing-account import
@@ -53,14 +54,35 @@ The Rust Majik Key crate exposes a host-provided PngCodec trait but does not bun
 
 The upstream ZIP reader can skip a PNG payload when no codec is supplied and still return the JSON backup. That fallback is not acceptable when both are present because they may describe different recovery material. The bridge first inspects ZIP entries and rejects archives containing a PNG signature. JSON-only ZIP backups remain supported. Full ZIP support with PNG is gated on a Rust codec plus cross-language fixtures for matching and mismatched JSON/PNG pairs.
 
-## Signing readiness
+## Signing readiness and detached Writer signing
 
 The default hybrid signing profile requires:
 
 - classic:ed25519
 - pq:ml-dsa-87
 
-The readiness flag is true only when the account is unlocked and both key IDs exist. This phase only reports key readiness; signing and document trust checks are implemented later.
+The readiness flag is true only when the account is unlocked and both key IDs exist. The bridge checks these conditions again when a signing request arrives; the dashboard's enabled state is not an authorization boundary.
+
+### sign_document_detached
+
+Request:
+
+    {"protocol_version":1,"request_id":"r2","op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
+
+The operation:
+
+- Requires an absolute local path to a regular file and rejects a final-component symlink/reparse point.
+- Uses the currently selected account. The account must be unlocked and contain both default hybrid private keys.
+- Streams the exact source bytes through the Majik Signature V2 detached-signing API. The source is not rewritten and existing embedded data is not stripped.
+- Is capped at 100 GiB per document and uses bounded-memory streaming.
+- Rechecks source file identity, size, and modification state before committing output.
+- Creates an adjacent `<filename>.mjksig` sidecar using a temporary file and no-clobber commit. An existing sidecar is never replaced.
+
+Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_modified: false`. The signer fingerprint is operation metadata, not an independent trust decision.
+
+Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
+
+The first UNO integration supports saved local Writer documents only. Calc/Impress, detached verification, live progress, and in-flight cancellation are not implemented by this operation.
 
 ## Response envelope
 

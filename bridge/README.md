@@ -2,9 +2,9 @@
 
 This is the local Rust process used by the LibreOffice extension to call the existing Majik Key and Majik Signature SDKs. It uses newline-delimited JSON on stdin/stdout and is not a network service.
 
-## Current Phase 1 implementation
+## Current implementation
 
-The bridge currently implements the Rust-side Majik Key lifecycle:
+The bridge implements the Rust-side Majik Key lifecycle and the first Writer signing operation:
 
 - Generate 12- and 24-word recovery phrases using Majik Key-supported BIP-39 languages.
 - Create a new encrypted local account from a user-supplied or generated phrase.
@@ -12,9 +12,12 @@ The bridge currently implements the Rust-side Majik Key lifecycle:
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
 - List, select, unlock, lock, export, and remove local accounts.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
+- Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API.
+- Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
+- Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON in the per-user data directory.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, document signing/verification, OS credential-store integration, and reproducible .oxt packaging. The Python UNO account manager is implemented in source; a matching native binary still needs to be staged into the OXT at `bridge/bin/<os>-<arch>/`.
+Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, detached verification, Calc/Impress signing, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -66,6 +69,7 @@ Other operations:
     {"protocol_version":1,"op":"account_lock","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"account_export","fingerprint":"<fingerprint>","format":"mjkkey"}
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
+    {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"shutdown"}
 
 ## Import classification
@@ -91,7 +95,7 @@ The default hybrid signing profile requires:
 - classic:ed25519
 - pq:ml-dsa-87
 
-The bridge reports both key presence and whether the account is unlocked. This is a readiness check, not a trust or authorization decision. Signing is a later phase.
+The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the result is not an independent identity trust decision.
 
 ## Security boundaries
 
@@ -104,7 +108,7 @@ The bridge reports both key presence and whether the account is unlocked. This i
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, and 100 GiB per signed document. Writer signing is bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout
