@@ -1,6 +1,6 @@
 # Majik Signature for LibreOffice — Masterplan
 
-**Status:** Phase 1 Rust key-lifecycle bridge proof of concept / pre-alpha  
+**Status:** Phase 2 native UNO shell prototype / pre-alpha  
 **Repository:** [Majikah/majik-signature-libre-office](https://github.com/Majikah/majik-signature-libre-office)  
 **Distribution goal:** Installable LibreOffice `.oxt` package and a listing in the official LibreOffice Extensions catalog.
 
@@ -310,3 +310,8 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 - [Majikah Solutions onboarding](https://github.com/jedlsf/majikah-solutions)
 - [Key onboarding details](./docs/KEY_ONBOARDING.md)
 - [Official catalog publishing notes](./docs/OFFICIAL_PUBLISHING.md)
+
+
+## Current Phase 2 implementation note
+
+The native UNO shell prototype adds a Majik Signature menu and branded dashboard using the desktop palette (#EA7F05, #F8EEE2, #F2E0CB) and Fira Sans as a best-effort host font request. The shell is intentionally a navigation/UI layer only. It does not yet launch the bridge, manage accounts, sign documents, or verify signatures. Signing and verification remain disabled until the bridge and document workflow are connected. See docs/UNO_SHELL.md and docs/BRANDING_AND_UI.md.
