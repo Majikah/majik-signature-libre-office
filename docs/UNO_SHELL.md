@@ -6,11 +6,16 @@
 - extension/ProtocolHandler.xcu maps the custom command URL scheme to the Python dispatch component.
 - extension/META-INF/manifest.xml registers the Addons configuration and Python component.
 - extension/python/majik_signature/component.py implements the UNO protocol handler.
+- extension/python/majik_signature/ui_thread.py marshals protocol commands onto LibreOffice's VCL/UI event loop through `com.sun.star.awt.AsyncCallback`.
 - extension/python/majik_signature/ui.py renders native dialogs and handles basic menu actions.
 
 ## Development status
 
 The UNO shell connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. The dashboard enables Sign Document only when the selected account is unlocked and contains both default hybrid signing keys. The first signing flow supports saved, local Writer documents: it stores pending edits, rejects remote/read-only/unsaved documents, and asks Rust to sign the exact source bytes into a detached `.mjksig` sidecar. Existing sidecars are not overwritten and the original file is not rewritten. Verify Document is enabled for saved, unchanged local Writer documents; it does not save or modify the document and checks the adjacent sidecar through bounded-memory Rust verification. The result separates cryptographic integrity from independently pinned signer identity; embedded-only public keys are labeled untrusted. Account creation, key derivation, import validation, encryption, storage, file streaming, signature generation, and verification remain Rust operations; Python is the UI and document-state adapter only. The matching native binary is packaged at `bridge/bin/<os>-<arch>/` by the OXT build. PNG support is still explicitly rejected by the Rust bridge.
+
+## UI-thread dispatch
+
+Protocol-handler `dispatch()` calls must not construct or execute native controls directly on the dispatch callback thread. The handler posts every menu command through `com.sun.star.awt.AsyncCallback`, and the callback runs the complete command (including bridge access and dialog creation) on the LibreOffice UI event loop. Unexpected Python exceptions are contained at the callback boundary and written to the local temporary file `majik-signature-libreoffice.log`; no document contents, key material, or passphrases are intentionally logged.
 
 ## Manual smoke test target
 
