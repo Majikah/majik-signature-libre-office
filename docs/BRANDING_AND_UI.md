@@ -23,12 +23,15 @@ The shell does not bundle Fira Sans in this phase. Bundling a font would require
 ## Current interaction scope
 
 - **Open Majik Signature** opens a branded command-center dialog.
-- **Manage Keys** explains that the Rust key lifecycle is ready and that account UI wiring is the next implementation step. It does not create, import, unlock, or modify accounts yet.
+- **Manage Keys** opens the native account manager backed by the persistent Rust process. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, select accounts, and unlock/lock existing encrypted accounts.
 - **Sign Document** and **Verify Document** are shown as disabled in the dashboard and are intentionally omitted from the menu until those workflows are implemented.
 - **About** displays project identity and pre-alpha status.
 
-No cryptographic operation is performed by the Python/UNO layer. Key lifecycle, signing, and verification remain Rust bridge responsibilities.
+No cryptographic operation is performed by the Python/UNO layer. Key derivation, backup validation, account encryption/storage, and lock/unlock operations remain Rust bridge responsibilities. Python handles dialog state and JSONL transport only.
 
 ## Compatibility and validation
 
 The Python package uses only the LibreOffice-provided UNO runtime and Python standard library. The current tests are static/unit-level checks and do not replace installation testing inside real LibreOffice builds. Before a release, validate menu registration, dialog property support, font substitution, keyboard navigation, high-DPI behavior, and screen-reader labels on each declared platform.
+
+
+The account manager uses native UNO controls (including the UNO list-box model) and keeps the same warm-paper/orange palette. Fira Sans is requested for the list and form controls where the host accepts the FontDescriptor. It remains a best-effort font request.

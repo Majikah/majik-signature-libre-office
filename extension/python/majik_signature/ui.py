@@ -51,27 +51,20 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     return control
 
 
-class _ActionListener:
-    def __init__(self, dialog, callback):
-        self._dialog, self._callback = dialog, callback
+def _listener(dialog, callback):
+    """Create a real UNO XActionListener without importing UNO during unit tests."""
+    import unohelper
+    from com.sun.star.awt import XActionListener
 
-    def actionPerformed(self, event):
-        self._dialog.endExecute()
-        self._callback()
+    class ActionListener(unohelper.Base, XActionListener):
+        def actionPerformed(self, event):
+            dialog.endExecute()
+            callback()
 
-    def disposing(self, event):
-        return None
+        def disposing(self, event):
+            return None
 
-
-class _CloseListener:
-    def __init__(self, dialog):
-        self._dialog = dialog
-
-    def actionPerformed(self, event):
-        self._dialog.endExecute()
-
-    def disposing(self, event):
-        return None
+    return ActionListener()
 
 
 def _create_dialog(context, frame, title, width=190, height=142):
@@ -103,7 +96,7 @@ def _show(context, frame, title, message):
     _add_control(model, "close", "com.sun.star.awt.UnoControlButtonModel", 118, 78, 46, 16,
         "Close", DefaultButton=True, PushButtonType=1, BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("close").addActionListener(_CloseListener(dialog))
+    dialog.getControl("close").addActionListener(_listener(dialog, lambda: None))
     dialog.execute()
     dialog.dispose()
 
@@ -113,7 +106,7 @@ def open_information(context, frame, title, message):
     _show(context, frame, title, message)
 
 
-def open_home(context, frame):
+def open_home(context, frame, status_text=None, manage_keys_callback=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=166)
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
@@ -121,7 +114,7 @@ def open_home(context, frame):
     _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
         "Sign. Verify. Trust the Chain.", TextColor=INK)
     _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
-        "KEY ACCOUNT  ·  NOT CONNECTED\nRust key-lifecycle bridge is implemented; UI connection is next.",
+        status_text or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
     actions = (
         ("manage_keys", "Manage Keys", 12, 94, 84, 19, True),
@@ -130,9 +123,8 @@ def open_home(context, frame):
         ("about", "About", 104, 119, 88, 19, True),
     )
     callbacks = {
-        "manage_keys": lambda: open_information(context, frame, "Key management",
-            "The Rust key-lifecycle bridge is available. Account creation, import, unlock, and "
-            "selection will be connected in the next implementation step."),
+        "manage_keys": manage_keys_callback or (lambda: open_information(
+            context, frame, "Key management", "The local Rust bridge is not connected.")),
         "about": lambda: open_information(context, frame, "About Majik Signature",
             "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
             "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"),
@@ -145,6 +137,6 @@ def open_home(context, frame):
         "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
     _activate_dialog(dialog, model, toolkit, parent)
     for name in ("manage_keys", "about"):
-        dialog.getControl(name).addActionListener(_ActionListener(dialog, callbacks[name]))
+        dialog.getControl(name).addActionListener(_listener(dialog, callbacks[name]))
     dialog.execute()
     dialog.dispose()

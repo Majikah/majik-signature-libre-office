@@ -7,7 +7,7 @@
 
 Majik Signature for LibreOffice is a planned LibreOffice extension that will let users sign and verify office documents using the existing Majik Signature cryptographic ecosystem.
 
-The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The first native UNO shell is now implemented with a branded dashboard and menu entry points. Account onboarding, bridge process wiring, PNG codec, document signing/verification, and installable extension packaging remain in progress.**
+The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The native UNO shell now connects to the persistent Rust key-lifecycle bridge in source. The account manager supports new 12/24-word keys with recovery confirmation, direct phrase restoration, supported backup/account imports, account selection, unlock, and lock. Platform-specific bridge binaries are not yet staged into the extension package; PNG codec, document signing/verification, and reproducible .oxt packaging remain outstanding.**
 
 ## Project goals
 
@@ -86,6 +86,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [UNO shell](./docs/UNO_SHELL.md) — native dialog and menu implementation.
 - [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, Fira Sans behavior, and UI constraints.
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
+- [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
@@ -95,8 +96,8 @@ The supported document extensions and LibreOffice versions will be declared only
 | Area | Status |
 | --- | --- |
 | Repository scaffold and project plan | Complete |
-| Majik Key onboarding and account manager | Rust lifecycle implemented; LibreOffice UI pending |
-| Rust process bridge | Phase 1 proof of concept; CI validation pending |
+| Majik Key onboarding and account manager | Rust lifecycle and UNO account UI implemented in source; packaged bridge binary pending |
+| Rust process bridge | Phase 1 implemented; persistent UNO client wired in source |
 | UNO extension | Native shell prototype; bridge and workflow wiring pending |
 | Detached signing and verification | Not started |
 | `.oxt` packaging and install tests | Not started |

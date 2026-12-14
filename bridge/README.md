@@ -14,7 +14,7 @@ The bridge currently implements the Rust-side Majik Key lifecycle:
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
 - Persist only passphrase-encrypted account JSON in the per-user data directory.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, GUI onboarding, LibreOffice UNO integration, document signing/verification, OS credential-store integration, and .oxt packaging.
+Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, document signing/verification, OS credential-store integration, and reproducible .oxt packaging. The Python UNO account manager is implemented in source; a matching native binary still needs to be staged into the OXT at `bridge/bin/<os>-<arch>/`.
 
 ## Build and test
 
@@ -105,3 +105,14 @@ The bridge reports both key presence and whether the account is unlocked. This i
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
 Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON. No network listener is opened.
+
+
+## LibreOffice bundle layout
+
+The UNO client resolves the installed extension root using LibreOffice's PackageInformationProvider and expects the platform-specific native helper at:
+
+    bridge/bin/linux-x86_64/majik-signature-office-bridge
+    bridge/bin/windows-x86_64/majik-signature-office-bridge.exe
+    bridge/bin/macos-aarch64/majik-signature-office-bridge
+
+The build/release process must stage only the binary matching the target package/platform, retain executable permissions on Unix, and include the helper checksum in release metadata. The UNO client does not search PATH or invoke a shell.

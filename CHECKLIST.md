@@ -23,7 +23,7 @@ This checklist tracks delivery. Mark an item complete only when the implementati
 - [x] Accept direct user-supplied 24-word mnemonic.
 - [x] Validate word count, wordlist language, and BIP-39 checksum before deriving keys.
 - [x] Require a new vault passphrase when creating/recovering from a mnemonic.
-- [ ] Follow setup → reveal → confirm UX; require random-word confirmation for newly generated phrases.
+- [x] Follow setup → reveal → confirm UX; require random-word confirmation for newly generated phrases.
 - [ ] Verify deterministic identity/fingerprint after recovery.
 - [x] Create the account using the Rust Majik Key API and verify core/signing key availability.
 - [ ] Offer a deliberate recovery-backup export with clear plaintext mnemonic warnings.
@@ -170,6 +170,22 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Request Fira Sans through UNO FontDescriptor with host font fallback.
 - [x] Keep signing and verification disabled until real workflows are wired.
 - [ ] Validate Addons.xcu registration and dialogs in real LibreOffice installations.
-- [ ] Connect the persistent Rust bridge process and expose live account state.
-- [ ] Implement reusable create/import/unlock account dialogs.
+- [x] Connect the persistent Rust bridge process and expose live account state in the UNO source (platform binary staging is tracked under packaging).
+- [x] Implement native create, direct phrase restore, supported file import, select, unlock, and lock dialogs.
 - [ ] Add automated headless LibreOffice installation/smoke tests.
+
+
+## Phase 2 — Rust bridge and UNO account UI integration
+
+- [x] Resolve and launch only the platform-specific bridge bundled inside the extension package; do not fall back to PATH.
+- [x] Keep one JSONL process alive per LibreOffice Python runtime so unlocked account state persists across dialogs.
+- [x] Send protocol requests through stdin/stdout with no shell or secret-bearing argv/environment values.
+- [x] Add a bounded response reader, request correlation, capability handshake, timeout, and structured error handling.
+- [x] Send shutdown on Python runtime exit so the Rust store locks accounts.
+- [x] Show live selected-account, lock, and default-hybrid readiness status in the dashboard.
+- [x] Add create-new-key flow with 12/24-word selection and three-word recovery confirmation.
+- [x] Add direct phrase restoration, file import, account selection, unlock, and lock flows.
+- [ ] Stage release bridge binaries at bridge/bin/<os>-<arch>/ for declared targets.
+- [ ] Build and install a real .oxt in headless/interactive LibreOffice smoke tests.
+- [ ] Validate UI accessibility, font fallback, and platform-specific file picker behavior.
+
