@@ -764,7 +764,7 @@ mod tests {
                 sidecar_path,
                 ..
             } => {
-                assert_eq!(revision_paths, vec!["/tmp/report-v1.odt"]);
+                assert_eq!(revision_paths, vec!["/tmp/report-v1.odt".to_owned()]);
                 assert!(sidecar_path.is_none());
             }
             _ => panic!("expected revision-history operation"),

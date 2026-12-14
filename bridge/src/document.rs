@@ -538,20 +538,20 @@ fn verify_document_detached_with_history_files(
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
             return Err(BridgeError::new(
                 "signature_sidecar_not_regular",
-                "The adjacent .mjksig sidecar must be a regular local file, not a link or special file.",
+                "The selected or adjacent .mjksig sidecar must be a regular local file, not a link or special file.",
             ));
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(BridgeError::new(
                 "signature_sidecar_missing",
-                "No adjacent .mjksig sidecar was found for this Writer document.",
+                "No selected or adjacent .mjksig sidecar was found for this Writer document.",
             ));
         }
         Err(_) => {
             return Err(BridgeError::new(
                 "signature_sidecar_unavailable",
-                "The adjacent .mjksig sidecar could not be inspected.",
+                "The selected or adjacent .mjksig sidecar could not be inspected.",
             ));
         }
     }
@@ -559,13 +559,13 @@ fn verify_document_detached_with_history_files(
     let mut sidecar = open_source_file(&sidecar_path).map_err(|_| {
         BridgeError::new(
             "signature_sidecar_open_failed",
-            "The adjacent .mjksig sidecar could not be opened safely.",
+            "The selected or adjacent .mjksig sidecar could not be opened safely.",
         )
     })?;
     let sidecar_before = sidecar.metadata().map_err(|_| {
         BridgeError::new(
             "signature_sidecar_read_failed",
-            "The adjacent .mjksig sidecar metadata could not be read.",
+            "The selected or adjacent .mjksig sidecar metadata could not be read.",
         )
     })?;
     validate_regular_file(&sidecar_before).map_err(|_| {
@@ -574,7 +574,7 @@ fn verify_document_detached_with_history_files(
             "The selected .mjksig sidecar is not a regular local file.",
         )
     })?;
-    if same_file_identity(&source_before, &sidecar_before) {
+    if sidecar_path == path || same_file_identity(&source_before, &sidecar_before) {
         return Err(BridgeError::new(
             "signature_sidecar_is_document",
             "The selected signature sidecar must be a separate file from the Writer document.",
@@ -594,7 +594,7 @@ fn verify_document_detached_with_history_files(
         .map_err(|_| {
             BridgeError::new(
                 "signature_sidecar_read_failed",
-                "The adjacent .mjksig sidecar could not be read.",
+                "The selected or adjacent .mjksig sidecar could not be read.",
             )
         })?;
     if sidecar_bytes.len() as u64 > MAX_SIGNATURE_SIDECAR_BYTES {
@@ -606,19 +606,19 @@ fn verify_document_detached_with_history_files(
     let sidecar_after = sidecar.metadata().map_err(|_| {
         BridgeError::new(
             "signature_sidecar_read_failed",
-            "The adjacent .mjksig sidecar metadata could not be rechecked.",
+            "The selected or adjacent .mjksig sidecar metadata could not be rechecked.",
         )
     })?;
     let sidecar_path_file = open_source_file(&sidecar_path).map_err(|_| {
         BridgeError::new(
             "signature_sidecar_changed",
-            "The adjacent .mjksig sidecar path changed while it was being read.",
+            "The selected or adjacent .mjksig sidecar path changed while it was being read.",
         )
     })?;
     let sidecar_path_after = sidecar_path_file.metadata().map_err(|_| {
         BridgeError::new(
             "signature_sidecar_read_failed",
-            "The adjacent .mjksig sidecar path could not be rechecked.",
+            "The selected or adjacent .mjksig sidecar path could not be rechecked.",
         )
     })?;
     if !same_file_identity(&sidecar_before, &sidecar_after)
