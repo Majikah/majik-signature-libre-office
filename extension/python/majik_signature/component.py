@@ -93,6 +93,12 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
 
     def _dispatch_command(self, command):
         """Execute a command after it has been marshalled onto the UI thread."""
+        log_diagnostic("command.begin command={}".format(command))
+        if command == "DiagnosticProbe":
+            # Exercise the real UNO dispatch and AsyncCallback bridge in CI
+            # without creating a modal dialog in the headless integration job.
+            log_diagnostic("command.diagnostic_probe.executed")
+            return
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
