@@ -4,6 +4,8 @@ This guide builds a Windows x86-64 LibreOffice extension package (.oxt) from the
 
 The local build script is **scripts/build-windows.ps1**. It runs the repository's Rust checks, Python unit tests, extension XML validation, and OXT packaging/validation before reporting the generated package.
 
+Every run starts with a clean packaging state: it deletes the selected output directory (by default, `dist`), removes repository-local Python bytecode and test/lint caches, and uses a temporary Python cache outside the source tree. The temporary cache is removed after the Python checks. The Rust `bridge/target` directory and Cargo's downloaded dependency cache are intentionally preserved so subsequent builds can use incremental compilation.
+
 ## 1. Supported local build environment
 
 Use a 64-bit Windows 10 or Windows 11 machine.
@@ -73,17 +75,21 @@ To choose a different output directory:
 .\scripts\build-windows.ps1 -OutputDirectory "artifacts\windows"
 ~~~
 
+**Important:** The selected output directory is deleted recursively at the beginning of each run. Use a dedicated build-output directory that contains no files you need to keep. The script refuses to clear a drive root, the repository root, its parent directories, or protected source and metadata directories such as `bridge`, `extension`, `tests`, `scripts`, and `.git`.
+
 The script performs these steps and stops immediately if a command fails:
 
-1. Checks that it is running on 64-bit Windows and finds Rust and Python.
-2. Requires Python 3.11 or newer.
-3. Installs/selects the stable Rust toolchain with rustfmt and clippy, and adds the Windows x86-64 MSVC target.
-4. Generates bridge/Cargo.lock only when it does not already exist. It then uses Cargo's --locked mode for the checks and build.
-5. Runs Rust formatting, tests, and Clippy.
-6. Builds the release bridge executable for x86_64-pc-windows-msvc.
-7. Compiles Python sources and test files, runs the Python unit suite, and validates the extension XML files.
-8. Packages the extension with the Windows bridge and validates the resulting OXT archive.
-9. Writes a SHA-256 checksum sidecar.
+1. Deletes the selected output directory and clears repository-local Python bytecode, `__pycache__`, pytest, mypy, Ruff, and Hypothesis caches.
+2. Checks that it is running on 64-bit Windows and finds Rust and Python.
+3. Requires Python 3.11 or newer.
+4. Installs/selects the stable Rust toolchain with rustfmt and clippy, and adds the Windows x86-64 MSVC target.
+5. Generates bridge/Cargo.lock only when it does not already exist. It then uses Cargo's --locked mode for the checks and build.
+6. Runs Rust formatting, tests, and Clippy.
+7. Builds the release bridge executable for x86_64-pc-windows-msvc.
+8. Compiles Python sources using an external temporary bytecode cache, disables import-time bytecode writes, runs the Python unit suite, and validates the extension XML files.
+9. Removes the temporary Python cache and performs a final repository-local cache cleanup.
+10. Packages the extension with the Windows bridge and validates the resulting OXT archive.
+11. Writes a SHA-256 checksum sidecar.
 
 ## 5. Find the generated package
 
