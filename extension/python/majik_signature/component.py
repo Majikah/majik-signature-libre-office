@@ -2,6 +2,8 @@
 
 import os
 import sys
+import tempfile
+import traceback
 
 import unohelper
 from com.sun.star.frame import XDispatch, XDispatchProvider
@@ -12,6 +14,7 @@ if _PYTHON_ROOT not in sys.path:
     sys.path.insert(0, _PYTHON_ROOT)
 
 from majik_signature.ui import open_home, open_information
+from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
@@ -21,6 +24,23 @@ from majik_signature.document_actions import (
     sign_active_writer_document,
     verify_active_writer_document,
 )
+
+
+
+
+def _log_dispatch_failure(command, error):
+    """Write unexpected dispatch failures to a local temporary diagnostic log."""
+    try:
+        log_path = os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log")
+        with open(log_path, "a", encoding="utf-8") as log:
+            log.write("\\n[Majik Signature] command={!r}: {}: {}\\n".format(
+                command, type(error).__name__, error
+            ))
+            log.write(traceback.format_exc())
+    except Exception:
+        # Diagnostics must never turn a handled extension failure into an office crash.
+        pass
+
 
 PROTOCOL = "org.majikah.majiksignature:"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
@@ -49,9 +69,27 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         return tuple(self.queryDispatch(r.FeatureURL, r.Target, r.SearchFlags) for r in requests)
 
     def dispatch(self, url, arguments):
+        """Queue menu work onto LibreOffice's VCL/UI event loop."""
         command = (getattr(url, "Path", "") or "").strip("/")
         if not command:
             command = (getattr(url, "Name", "") or "Home").strip("/")
+        try:
+            post_to_main_thread(
+                self._context,
+                lambda: self._dispatch_safely(command),
+            )
+        except Exception as error:
+            _log_dispatch_failure(command, error)
+
+    def _dispatch_safely(self, command):
+        """Keep unexpected Python exceptions from escaping through the UNO callback."""
+        try:
+            self._dispatch_command(command)
+        except Exception as error:
+            _log_dispatch_failure(command, error)
+
+    def _dispatch_command(self, command):
+        """Execute a command after it has been marshalled onto the UI thread."""
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
@@ -98,8 +136,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._verify_active_document()
         elif command == "About":
             open_information(self._context, self._frame, "About Majik Signature",
-                "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-                "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
+                "Majik Signature for LibreOffice\\n\\nLocal-first document signing and verification, "
+                "powered by Majikah's Rust SDKs.\\n\\nPre-alpha · Apache-2.0")
 
     def _open_account_manager(self):
         try:
