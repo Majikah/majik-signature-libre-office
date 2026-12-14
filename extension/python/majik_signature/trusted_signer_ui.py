@@ -13,7 +13,9 @@ from .ui import (
     _create_dialog,
     _font_descriptor,
     _show,
+    open_error,
 )
+from .uno_helpers import log_exception, stable_error_code
 
 
 def _account_label(account):
@@ -219,7 +221,14 @@ def open_trusted_signer_manager(context, frame, client):
                     "Its signatures may still pass integrity-only verification.",
                 )
         except BridgeError as error:
-            _show(
-                context, frame, "Trusted signer operation failed",
-                "{}: {}".format(error.code, error.message),
+            code = stable_error_code("bridge", error.code)
+            log_exception("error code={} operation=ManageTrust".format(code), error)
+            open_error(
+                context, frame, "Trusted signer operation failed", code,
+                error.message,
+                "Subsystem: local Rust bridge\n"
+                "Operation: ManageTrust\n"
+                "Bridge response code: {}\n"
+                "Trusted-signer changes are delegated to the bundled Rust helper; "
+                "Python only presents the local UI.".format(error.code),
             )
