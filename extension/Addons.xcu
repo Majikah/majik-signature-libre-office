@@ -16,16 +16,6 @@
             <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:ManageKeys</value></prop>
             <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
           </node>
-          <node oor:name="sign" oor:op="replace">
-            <prop oor:name="Title" oor:type="xs:string"><value>Sign Document</value></prop>
-            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:SignDocument</value></prop>
-            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
-          </node>
-          <node oor:name="verify" oor:op="replace">
-            <prop oor:name="Title" oor:type="xs:string"><value>Verify Document</value></prop>
-            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:VerifyDocument</value></prop>
-            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
-          </node>
           <node oor:name="about" oor:op="replace">
             <prop oor:name="Title" oor:type="xs:string"><value>About Majik Signature</value></prop>
             <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:About</value></prop>
