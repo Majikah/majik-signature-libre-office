@@ -157,11 +157,11 @@ def build_package(extension_root, bridge_binary, target, output_path):
             if path.is_file()
         )
         package_name = "majik-signature-libreoffice-{}-{}.oxt".format(version, target)
-        if output.is_dir():
-            output = output / package_name
         if output.suffix.lower() != ".oxt":
-            raise PackageError("Output filename must end in .oxt")
-        output.parent.mkdir(parents=True, exist_ok=True)
+            output.mkdir(parents=True, exist_ok=True)
+            output = output / package_name
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
         timestamp = _zip_timestamp()
 
         with zipfile.ZipFile(str(output), "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
