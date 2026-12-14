@@ -15,6 +15,7 @@ if _PYTHON_ROOT not in sys.path:
 
 from majik_signature.ui import open_home, open_information
 from majik_signature.ui_thread import post_to_main_thread
+from majik_signature.uno_helpers import frame_from_initialization_arguments, log_diagnostic
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
@@ -53,12 +54,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         self._frame = None
 
     def initialize(self, arguments):
-        for argument in arguments:
-            try:
-                if argument.Name == "Frame":
-                    self._frame = argument.Value
-            except AttributeError:
-                continue
+        # ProtocolHandler.XInitialization supplies the XFrame directly as
+        # arguments[0]. Some wrappers provide a named PropertyValue instead.
+        self._frame = frame_from_initialization_arguments(arguments)
+        log_diagnostic("handler.initialize frame_available={}".format(self._frame is not None))
 
     def queryDispatch(self, url, target, flags):
         return self if getattr(url, "Protocol", "") == PROTOCOL else None
@@ -71,19 +70,25 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         command = (getattr(url, "Path", "") or "").strip("/")
         if not command:
             command = (getattr(url, "Name", "") or "Home").strip("/")
+        log_diagnostic("dispatch.enter command={}".format(command))
         try:
             post_to_main_thread(
                 self._context,
                 lambda: self._dispatch_safely(command),
             )
+            log_diagnostic("dispatch.queued command={}".format(command))
         except Exception as error:
+            log_diagnostic("dispatch.queue_failed command={}".format(command))
             _log_dispatch_failure(command, error)
 
     def _dispatch_safely(self, command):
         """Keep unexpected Python exceptions from escaping through the UNO callback."""
+        log_diagnostic("callback.enter command={}".format(command))
         try:
             self._dispatch_command(command)
+            log_diagnostic("callback.complete command={}".format(command))
         except Exception as error:
+            log_diagnostic("callback.failed command={}".format(command))
             _log_dispatch_failure(command, error)
 
     def _dispatch_command(self, command):
