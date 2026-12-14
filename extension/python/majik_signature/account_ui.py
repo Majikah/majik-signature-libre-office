@@ -15,7 +15,7 @@ from .ui import (
     MUTED_INK,
     WARM_SURFACE,
     WHITE,
-    _ActionListener,
+    _listener,
     _activate_dialog,
     _add_control,
     _create_dialog,
@@ -76,7 +76,7 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         width - 58, y, 46, 17, "Continue", DefaultButton=True, PushButtonType=1,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("cancel").addActionListener(_ActionListener(dialog, lambda: None))
+    dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None))
     dialog.getControl("continue").addActionListener(_ActionListener(dialog, accept))
     dialog.execute()
     values = None
