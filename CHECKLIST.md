@@ -120,13 +120,21 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 
 ## Verification
 
-- [ ] Implement detached envelope discovery/selection.
-- [ ] Implement integrity verification.
-- [ ] Support expected signer public keys from a trusted source.
-- [ ] Distinguish integrity-only success from identity-pinned success.
-- [ ] Display invalid, tampered, malformed, unsupported, and untrusted-key outcomes clearly.
-- [ ] Test swapped sidecars, changed documents, wrong keys, malformed envelopes, and version mismatch.
-- [ ] Ensure inspection never masquerades as verification.
+- [x] Discover the adjacent <filename>.mjksig sidecar for a saved local Writer document.
+- [x] Parse and structurally validate MJKSIG V2 evidence with bounded sidecar input.
+- [x] Stream the exact saved document bytes through each V2 signature-record verifier (100 GiB ceiling, 1 MiB chunks).
+- [x] Verify envelope policy, signature-to-revision, version-chain, and optional seal integrity.
+- [x] Use the selected local Majik Key as an independent trust source only when its fingerprint and public-key set match a signer record; public keys remain usable while the account is locked.
+- [x] Distinguish integrity-only, partially trusted, identity-pinned, and invalid results.
+- [x] Reject unsaved/modified, remote, non-Writer, symlink/reparse-point, malformed, missing, and oversized inputs.
+- [x] Keep verification read-only; never save or modify the active Writer document or sidecar.
+- [x] Add Rust and Python tests for identity pinning, mismatched local account, integrity-only verification, tampering, missing/malformed sidecars, symlink rejection, and no-save behavior.
+- [ ] Add a separate trusted-public-key manager for multiple trusted signers and external trust sources.
+- [ ] Verify historical multi-revision sidecars using archived revision bytes; the current MVP rejects more than one document revision.
+- [ ] Add an explicit sidecar chooser and recovery flow for moved/swapped sidecars.
+- [ ] Add a headless LibreOffice end-to-end test and interactive Writer verification tests.
+- [ ] Add live progress and in-flight cancellation to the bridge transport.
+- [ ] Add explicit format-handler fixtures for ODT and DOCX; expand only after compatibility tests.
 
 ## Document module coverage
 
@@ -182,7 +190,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Register Majik Signature menu commands for Writer, Calc, and Impress.
 - [x] Add a native UNO dashboard with the Majik Signature palette.
 - [x] Request Fira Sans through UNO FontDescriptor with host font fallback.
-- [x] Enable Sign Document only for an unlocked hybrid-ready account; keep Verify Document disabled until verification is implemented.
+- [x] Enable Sign Document only for an unlocked hybrid-ready account; enable Verify Document only for a saved, unchanged local Writer document.
 - [ ] Validate Addons.xcu registration and dialogs in real LibreOffice installations.
 - [x] Connect the persistent Rust bridge process and expose live account state in the UNO source (platform binary staging is tracked under packaging).
 - [x] Implement native create, direct phrase restore, supported file import, select, unlock, and lock dialogs.
