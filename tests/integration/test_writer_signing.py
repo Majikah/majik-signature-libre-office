@@ -8,6 +8,7 @@ protocol handler, but avoids automating modal dialogs in a headless desktop sess
 import hashlib
 import os
 import secrets
+import shutil
 import sys
 import tempfile
 import time
