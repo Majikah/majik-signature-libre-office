@@ -21,6 +21,10 @@ jobs:
   installed-oxt-integration:
     name: Installed OXT UNO integration (Linux)
     runs-on: ubuntu-24.04
+    env:
+      # Keep Python imports from writing bytecode into extension sources.
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -42,14 +46,21 @@ jobs:
           python-version: "3.11"
 
       - name: Compile Python sources
-        env:
-          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
         run: python -m compileall -q extension/python tests/python tests/integration scripts/package_oxt.py
 
       - name: Run Python unit tests
         env:
           PYTHONPATH: extension/python:scripts
         run: python -m unittest discover -s tests/python -v
+
+      - name: Remove any residual extension bytecode before packaging
+        run: |
+          find extension/python -type d -name '__pycache__' -prune -exec rm -rf {} +
+          find extension/python -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+          if find extension/python -type d -name '__pycache__' -o -type f \( -name '*.pyc' -o -name '*.pyo' \) | grep -q .; then
+            echo "Python cache files remain in extension/python" >&2
+            exit 1
+          fi
 
       - name: Build and validate Linux OXT
         run: |
