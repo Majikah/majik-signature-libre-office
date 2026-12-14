@@ -291,7 +291,10 @@ impl AccountStore {
                 "Unlock the selected Majik Key account before signing a document.",
             ));
         }
-        if !account.missing_keys(Some(&REQUIRED_SIGNING_KEYS)).is_empty() {
+        if !account
+            .missing_keys(Some(&REQUIRED_SIGNING_KEYS))
+            .is_empty()
+        {
             return Err(BridgeError::new(
                 "signing_keys_missing",
                 "The selected account does not contain both Ed25519 and ML-DSA-87 private keys.",
