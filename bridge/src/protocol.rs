@@ -1,0 +1,608 @@
+use std::io::{Cursor, Read};
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use majik_key::{
+    looks_like_png, looks_like_zip, KeyId, MajikKey, MajikKeyBackup,
+    MajikKeyCreateOptions, MnemonicLanguage,
+};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{json, Value};
+use zeroize::{Zeroize, Zeroizing};
+use zip::ZipArchive;
+
+use crate::{store::AccountStore, BridgeError};
+
+pub(crate) const PROTOCOL_VERSION: u16 = 1;
+const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 32;
+const MAX_ZIP_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_ZIP_ENTRY_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_ZIP_COMPRESSION_RATIO: u64 = 100;
+const REQUIRED_SIGNING_KEYS: [KeyId; 2] = [KeyId::Ed25519, KeyId::MlDsa87];
+
+#[derive(Deserialize)]
+pub(crate) struct Request {
+    pub(crate) protocol_version: u16,
+    #[serde(default)]
+    pub(crate) request_id: Option<String>,
+    #[serde(flatten)]
+    pub(crate) operation: Operation,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub(crate) enum Operation {
+    Capabilities,
+    MnemonicGenerate {
+        word_count: u8,
+        #[serde(default = "default_language")]
+        language: String,
+    },
+    AccountCreate {
+        mnemonic: SecretString,
+        passphrase: SecretString,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default = "default_language")]
+        language: String,
+    },
+    AccountImport {
+        data_base64: SecretString,
+        #[serde(default)]
+        new_passphrase: Option<SecretString>,
+        #[serde(default)]
+        label: Option<String>,
+        #[serde(default)]
+        language: Option<String>,
+    },
+    AccountList,
+    AccountSelect {
+        fingerprint: String,
+    },
+    AccountReadiness {
+        #[serde(default)]
+        fingerprint: Option<String>,
+    },
+    AccountUnlock {
+        fingerprint: String,
+        passphrase: SecretString,
+    },
+    AccountLock {
+        fingerprint: String,
+    },
+    AccountExport {
+        fingerprint: String,
+        format: String,
+    },
+    AccountRemove {
+        fingerprint: String,
+    },
+    Shutdown,
+}
+
+fn default_language() -> String {
+    "en".to_string()
+}
+
+/// A secret string has no Debug or Serialize implementation and zeroizes on drop.
+pub(crate) struct SecretString(Zeroizing<String>);
+
+impl SecretString {
+    fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl<'de> Deserialize<'de> for SecretString {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        String::deserialize(deserializer).map(|value| Self(Zeroizing::new(value)))
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct Response {
+    protocol_version: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request_id: Option<String>,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<ErrorBody>,
+}
+
+#[derive(Serialize)]
+struct ErrorBody {
+    code: String,
+    message: String,
+}
+
+impl Response {
+    pub(crate) fn success(request_id: Option<String>, result: Value) -> Self {
+        Self {
+            protocol_version: PROTOCOL_VERSION,
+            request_id,
+            ok: true,
+            result: Some(result),
+            error: None,
+        }
+    }
+
+    pub(crate) fn failure(
+        request_id: Option<String>,
+        code: &'static str,
+        message: &str,
+    ) -> Self {
+        Self {
+            protocol_version: PROTOCOL_VERSION,
+            request_id,
+            ok: false,
+            result: None,
+            error: Some(ErrorBody {
+                code: code.to_string(),
+                message: message.to_string(),
+            }),
+        }
+    }
+}
+
+/// Routes one parsed operation. The boolean indicates a requested shutdown.
+pub(crate) fn dispatch(
+    operation: Operation,
+    store: &mut AccountStore,
+) -> (Result<Value, BridgeError>, bool) {
+    let should_shutdown = matches!(&operation, Operation::Shutdown);
+    let result = (|| -> Result<Value, BridgeError> {
+        match operation {
+            Operation::Capabilities => Ok(capabilities()),
+            Operation::MnemonicGenerate { word_count, language } => {
+                let language = parse_language(&language)?;
+                let strength = match word_count {
+                    12 => 128,
+                    24 => 256,
+                    _ => {
+                        return Err(BridgeError::new(
+                            "invalid_word_count",
+                            "Only 12-word and 24-word recovery phrases are supported.",
+                        ))
+                    }
+                };
+                let mnemonic = Zeroizing::new(
+                    MajikKey::generate_mnemonic(strength, language)
+                        .map_err(|_| BridgeError::sdk())?,
+                );
+                Ok(json!({
+                    "word_count": word_count,
+                    "language": language.as_str(),
+                    "mnemonic": mnemonic.as_str(),
+                    "sensitive": true
+                }))
+            }
+            Operation::AccountCreate {
+                mnemonic,
+                passphrase,
+                label,
+                language,
+            } => {
+                let language = parse_language(&language)?;
+                let options = MajikKeyCreateOptions {
+                    mnemonic_language: Some(language),
+                    ..MajikKeyCreateOptions::default()
+                };
+                let account = MajikKey::create(
+                    mnemonic.as_str(),
+                    passphrase.as_str(),
+                    label.as_deref(),
+                    &options,
+                )
+                .map_err(|_| BridgeError::sdk())?;
+                let fingerprint = account.fingerprint().to_string();
+                let summary = store.insert(account)?;
+                Ok(json!({
+                    "account": summary,
+                    "stored": true,
+                    "fingerprint": fingerprint
+                }))
+            }
+            Operation::AccountImport {
+                data_base64,
+                new_passphrase,
+                label,
+                language,
+            } => import_account(
+                store,
+                data_base64.as_str(),
+                new_passphrase.as_ref(),
+                label.as_deref(),
+                language.as_deref(),
+            ),
+            Operation::AccountList => Ok(json!({
+                "accounts": store.list(),
+                "selected_fingerprint": store.selected_fingerprint()
+            })),
+            Operation::AccountSelect { fingerprint } => {
+                let summary = store.select(&fingerprint)?;
+                Ok(json!({ "account": summary, "selected": true }))
+            }
+            Operation::AccountReadiness { fingerprint } => {
+                let summary = store.readiness(fingerprint.as_deref())?;
+                Ok(json!({ "account": summary }))
+            }
+            Operation::AccountUnlock {
+                fingerprint,
+                passphrase,
+            } => {
+                let summary = store.unlock(&fingerprint, passphrase.as_str())?;
+                Ok(json!({ "account": summary }))
+            }
+            Operation::AccountLock { fingerprint } => {
+                let summary = store.lock(&fingerprint)?;
+                Ok(json!({ "account": summary }))
+            }
+            Operation::AccountExport { fingerprint, format } => {
+                store.export(&fingerprint, &format)
+            }
+            Operation::AccountRemove { fingerprint } => {
+                store.remove(&fingerprint)?;
+                Ok(json!({ "removed": true, "fingerprint": fingerprint }))
+            }
+            Operation::Shutdown => {
+                store.lock_all();
+                Ok(json!({ "shutting_down": true }))
+            }
+        }
+    })();
+
+    (result, should_shutdown)
+}
+
+fn import_account(
+    store: &mut AccountStore,
+    encoded: &str,
+    new_passphrase: Option<&SecretString>,
+    label: Option<&str>,
+    language_override: Option<&str>,
+) -> Result<Value, BridgeError> {
+    if encoded.len() > (MAX_IMPORT_BYTES * 4 / 3) + 16 {
+        return Err(BridgeError::new(
+            "input_too_large",
+            "The encoded import exceeds the bridge input limit.",
+        ));
+    }
+
+    let mut bytes = Zeroizing::new(
+        STANDARD.decode(encoded.as_bytes()).map_err(|_| {
+            BridgeError::new("invalid_base64", "The import payload is not valid Base64.")
+        })?,
+    );
+    if bytes.is_empty() || bytes.len() > MAX_IMPORT_BYTES {
+        return Err(BridgeError::new(
+            "input_too_large",
+            "The import file is empty or exceeds the 32 MiB limit.",
+        ));
+    }
+
+    if bytes.starts_with(b"MJKKEY") {
+        reject_new_passphrase(new_passphrase)?;
+        let account = MajikKey::from_mjkkey(&bytes).map_err(|_| BridgeError::sdk())?;
+        return Ok(json!({
+            "format": "mjkkey",
+            "account": store.insert(account)?,
+            "restored_existing_account": true
+        }));
+    }
+
+    if looks_like_png(&bytes) {
+        return Err(BridgeError::new(
+            "unsupported_format",
+            "MajikByte PNG restore is not available until a Rust PngCodec passes TypeScript/Rust interoperability tests.",
+        ));
+    }
+
+    if looks_like_zip(&bytes) {
+        if zip_contains_png(&bytes)? {
+            return Err(BridgeError::new(
+                "png_codec_required",
+                "This ZIP contains a PNG recovery payload. Import is refused until the Rust MajikByte codec can validate the PNG and compare it with backup.json.",
+            ));
+        }
+
+        let backup = MajikKeyBackup::from_zip(&bytes, None).map_err(|_| {
+            BridgeError::new(
+                "invalid_recovery_zip",
+                "The ZIP does not contain a valid supported mnemonic recovery backup.",
+            )
+        })?;
+        return create_recovered_account(
+            store,
+            backup,
+            new_passphrase,
+            label,
+            language_override,
+        );
+    }
+
+    let kind = classify_json(&bytes)?;
+    let text = Zeroizing::new(
+        String::from_utf8(std::mem::take(&mut *bytes)).map_err(|_| {
+            BridgeError::new("invalid_encoding", "The Majik Key JSON file must be UTF-8.")
+        })?,
+    );
+
+    match kind {
+        ImportKind::EncryptedAccount => {
+            reject_new_passphrase(new_passphrase)?;
+            let account =
+                MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
+            Ok(json!({
+                "format": "encrypted_account_json",
+                "account": store.insert(account)?,
+                "restored_existing_account": true
+            }))
+        }
+        ImportKind::MnemonicBackup => {
+            let backup =
+                MajikKeyBackup::from_json_str(text.as_str()).map_err(|_| {
+                    BridgeError::new(
+                        "invalid_recovery_backup",
+                        "The JSON is not a valid Majik Key mnemonic recovery backup.",
+                    )
+                })?;
+            create_recovered_account(
+                store,
+                backup,
+                new_passphrase,
+                label,
+                language_override,
+            )
+        }
+    }
+}
+
+fn create_recovered_account(
+    store: &mut AccountStore,
+    backup: MajikKeyBackup,
+    new_passphrase: Option<&SecretString>,
+    label: Option<&str>,
+    language_override: Option<&str>,
+) -> Result<Value, BridgeError> {
+    let new_passphrase = new_passphrase.ok_or_else(|| {
+        BridgeError::new(
+            "new_passphrase_required",
+            "A recovery backup requires a new vault passphrase to create an encrypted local account.",
+        )
+    })?;
+
+    let mnemonic_json = backup.to_json();
+    let language = match language_override {
+        Some(value) => parse_language(value)?,
+        None => mnemonic_json.language.unwrap_or(MnemonicLanguage::En),
+    };
+    let options = MajikKeyCreateOptions {
+        mnemonic_language: Some(language),
+        ..MajikKeyCreateOptions::default()
+    };
+    let account = MajikKey::from_mnemonic_json(
+        &mnemonic_json,
+        new_passphrase.as_str(),
+        label,
+        &options,
+    )
+    .map_err(|_| BridgeError::new(
+        "invalid_recovery_backup",
+        "The recovery phrase could not be validated or used to create the local account.",
+    ))?;
+
+    Ok(json!({
+        "format": "mnemonic_recovery",
+        "account": store.insert(account)?,
+        "restored_from_recovery": true,
+        "warning": "This backup contains plaintext recovery words. Keep the original backup private and offline."
+    }))
+}
+
+fn reject_new_passphrase(passphrase: Option<&SecretString>) -> Result<(), BridgeError> {
+    if passphrase.is_some() {
+        return Err(BridgeError::new(
+            "unexpected_new_passphrase",
+            "Encrypted account JSON and MJKKEY preserve the existing vault. Import the account locked, then unlock it with its existing passphrase.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImportKind {
+    EncryptedAccount,
+    MnemonicBackup,
+}
+
+fn classify_json(bytes: &[u8]) -> Result<ImportKind, BridgeError> {
+    let mut value: Value = serde_json::from_slice(bytes).map_err(|_| {
+        BridgeError::new(
+            "unrecognized_format",
+            "The file is not a supported Majik Key account or recovery JSON artifact.",
+        )
+    })?;
+
+    let (has_recovery_shape, has_account_shape) = value
+        .as_object()
+        .map(|object| {
+            (
+                object.contains_key("seed") && object.contains_key("id"),
+                object.contains_key("fingerprint")
+                    && object.contains_key("salt")
+                    && object.contains_key("backup"),
+            )
+        })
+        .unwrap_or((false, false));
+
+    // Recovery JSON contains plaintext words. Clear the parsed probe before returning.
+    zeroize_json_value(&mut value);
+
+    match (has_recovery_shape, has_account_shape) {
+        (true, false) => Ok(ImportKind::MnemonicBackup),
+        (false, true) => Ok(ImportKind::EncryptedAccount),
+        _ => Err(BridgeError::new(
+            "unrecognized_format",
+            "The JSON schema is not a supported mnemonic backup or encrypted account. File extensions are not used to guess the format.",
+        )),
+    }
+}
+
+/// Rejects PNG-bearing ZIPs before the upstream parser can choose its JSON fallback.
+/// This protects the integrity rule that a co-packaged PNG and JSON must both be checked.
+fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| {
+        BridgeError::new("invalid_zip", "The recovery ZIP archive is malformed.")
+    })?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(BridgeError::new(
+            "invalid_zip",
+            "The recovery ZIP contains too many entries.",
+        ));
+    }
+
+    let mut total_uncompressed = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|_| {
+            BridgeError::new("invalid_zip", "A recovery ZIP entry could not be inspected.")
+        })?;
+        if entry.is_dir() {
+            continue;
+        }
+
+        let uncompressed = entry.size();
+        let compressed = entry.compressed_size();
+        if uncompressed > MAX_ZIP_ENTRY_BYTES {
+            return Err(BridgeError::new(
+                "invalid_zip",
+                "A recovery ZIP entry exceeds the size limit.",
+            ));
+        }
+        total_uncompressed = total_uncompressed.checked_add(uncompressed).ok_or_else(|| {
+            BridgeError::new("invalid_zip", "The recovery ZIP size calculation overflowed.")
+        })?;
+        if total_uncompressed > MAX_ZIP_TOTAL_BYTES {
+            return Err(BridgeError::new(
+                "invalid_zip",
+                "The recovery ZIP exceeds the total uncompressed size limit.",
+            ));
+        }
+        if (uncompressed > 0 && compressed == 0)
+            || (compressed > 0
+                && uncompressed > compressed.saturating_mul(MAX_ZIP_COMPRESSION_RATIO))
+        {
+            return Err(BridgeError::new(
+                "invalid_zip",
+                "A recovery ZIP entry exceeds the allowed compression ratio.",
+            ));
+        }
+
+        let mut signature = [0u8; 8];
+        let read = entry.read(&mut signature).map_err(|_| {
+            BridgeError::new("invalid_zip", "A recovery ZIP entry could not be decompressed.")
+        })?;
+        if read == signature.len()
+            && signature == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn parse_language(value: &str) -> Result<MnemonicLanguage, BridgeError> {
+    match value {
+        "en" => Ok(MnemonicLanguage::En),
+        "fr" => Ok(MnemonicLanguage::Fr),
+        "es" => Ok(MnemonicLanguage::Es),
+        "it" => Ok(MnemonicLanguage::It),
+        "ja" => Ok(MnemonicLanguage::Ja),
+        "ko" => Ok(MnemonicLanguage::Ko),
+        "czech" => Ok(MnemonicLanguage::Czech),
+        "pt" => Ok(MnemonicLanguage::Pt),
+        "zh-cn" => Ok(MnemonicLanguage::ZhCn),
+        "zh-tw" => Ok(MnemonicLanguage::ZhTw),
+        _ => Err(BridgeError::new(
+            "unsupported_language",
+            "The requested BIP-39 wordlist language is not supported by this Majik Key SDK version.",
+        )),
+    }
+}
+
+fn capabilities() -> Value {
+    json!({
+        "protocol_version": PROTOCOL_VERSION,
+        "bridge_version": env!("CARGO_PKG_VERSION"),
+        "key_sdk": "majik-key 1.4.0",
+        "signature_sdk": "majik-signature 2.2.0",
+        "supported_mnemonic_word_counts": [12, 24],
+        "supported_mnemonic_languages": MnemonicLanguage::ALL.iter().map(MnemonicLanguage::as_str).collect::<Vec<_>>(),
+        "supported_key_ids": MajikKey::supported_keys().iter().map(KeyId::as_str).collect::<Vec<_>>(),
+        "default_hybrid_signing_keys": REQUIRED_SIGNING_KEYS.iter().map(KeyId::as_str).collect::<Vec<_>>(),
+        "import_formats": {
+            "mnemonic_backup_json": true,
+            "encrypted_account_json": true,
+            "mjkkey": true,
+            "zip_without_png": true,
+            "zip_with_png": false,
+            "majikbyte_png": false
+        },
+        "signing_commands": false,
+        "account_storage": "encrypted_account_json_in_user_data_directory",
+        "secrets_transport": "stdin_jsonl_only"
+    })
+}
+
+pub(crate) fn zeroize_json_value(value: &mut Value) {
+    match value {
+        Value::String(text) => text.zeroize(),
+        Value::Array(items) => items.iter_mut().for_each(zeroize_json_value),
+        Value::Object(items) => items.values_mut().for_each(zeroize_json_value),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_import_detection_uses_schema_not_filename() {
+        assert_eq!(
+            classify_json(br#"{"id":"backup-id","seed":["alpha","bravo"]}"#).unwrap(),
+            ImportKind::MnemonicBackup
+        );
+        assert_eq!(
+            classify_json(br#"{"fingerprint":"f","salt":"s","backup":"b"}"#).unwrap(),
+            ImportKind::EncryptedAccount
+        );
+    }
+
+    #[test]
+    fn ambiguous_or_incomplete_json_is_rejected() {
+        assert!(classify_json(br#"{"id":"x"}"#).is_err());
+        assert!(classify_json(br#"[]"#).is_err());
+        assert!(classify_json(br#"not-json"#).is_err());
+        assert!(classify_json(br#"{"id":"x","seed":[],"fingerprint":"f","salt":"s","backup":"b"}"#).is_err());
+    }
+
+    #[test]
+    fn default_hybrid_profile_requires_both_signing_key_ids() {
+        assert_eq!(
+            REQUIRED_SIGNING_KEYS.iter().map(KeyId::as_str).collect::<Vec<_>>(),
+            vec!["classic:ed25519", "pq:ml-dsa-87"]
+        );
+    }
+
+    #[test]
+    fn language_mapping_matches_majik_key_wordlists() {
+        assert_eq!(parse_language("en").unwrap(), MnemonicLanguage::En);
+        assert_eq!(parse_language("zh-cn").unwrap(), MnemonicLanguage::ZhCn);
+        assert!(parse_language("fil").is_err());
+    }
+}
