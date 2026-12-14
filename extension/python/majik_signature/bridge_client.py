@@ -16,7 +16,7 @@ import uuid
 
 PROTOCOL_VERSION = 1
 MAX_RESPONSE_BYTES = 44 * 1024 * 1024
-DEFAULT_TIMEOUT_SECONDS = 20.0
+DEFAULT_TIMEOUT_SECONDS = 60.0
 _EXTENSION_ID = "org.majikah.signature.libreoffice"
 _PROCESS_LOCK = threading.Lock()
 _SHARED_CLIENT = None
@@ -243,10 +243,12 @@ class BridgeClient:
             raise line
 
         try:
-            response = json.loads(line.decode("utf-8"))
+            response = json.loads(line)
         except Exception:
+            self._wipe(line)
             self._discard_process()
             raise BridgeProtocolError("invalid_response", "The local Rust bridge returned invalid JSON.")
+        self._wipe(line)
         if not isinstance(response, dict) or response.get("protocol_version") != PROTOCOL_VERSION:
             self._discard_process()
             raise BridgeProtocolError("invalid_response", "The local Rust bridge returned an invalid response envelope.")
