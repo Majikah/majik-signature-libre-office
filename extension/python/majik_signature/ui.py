@@ -12,6 +12,8 @@ MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
 
+from .uno_helpers import log_diagnostic, window_peer_from_frame
+
 
 def _set(model, name, value):
     """Set an optional UNO model property without breaking older control implementations."""
@@ -68,6 +70,7 @@ def _listener(dialog, callback):
 
 
 def _create_dialog(context, frame, title, width=190, height=142):
+    log_diagnostic("ui.create_dialog.begin title={!r}".format(title))
     manager = context.ServiceManager
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
@@ -78,13 +81,17 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
-    parent = frame.getContainerWindow() if frame else None
+    parent = window_peer_from_frame(frame)
+    log_diagnostic("ui.create_dialog.services_ready parent_peer={}".format(parent is not None))
     return dialog, dialog_model, toolkit, parent
 
 
 def _activate_dialog(dialog, dialog_model, toolkit, parent):
+    log_diagnostic("ui.dialog.set_model.begin")
     dialog.setModel(dialog_model)
+    log_diagnostic("ui.dialog.create_peer.begin parent_peer={}".format(parent is not None))
     dialog.createPeer(toolkit, parent)
+    log_diagnostic("ui.dialog.create_peer.complete")
 
 
 def _show(context, frame, title, message):
@@ -97,8 +104,12 @@ def _show(context, frame, title, message):
         "Close", DefaultButton=True, PushButtonType=1, BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("close").addActionListener(_listener(dialog, lambda: None))
-    dialog.execute()
-    dialog.dispose()
+    try:
+        log_diagnostic("ui.information.execute.begin")
+        dialog.execute()
+        log_diagnostic("ui.information.execute.complete")
+    finally:
+        dialog.dispose()
 
 
 def open_information(context, frame, title, message):
