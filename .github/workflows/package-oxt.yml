@@ -146,6 +146,12 @@ jobs:
           "$UNOPKG" list org.majikah.signature.libreoffice | tee "$RUNNER_TEMP/majik-unopkg-list.txt"
           grep -q "org.majikah.signature.libreoffice" "$RUNNER_TEMP/majik-unopkg-list.txt"
 
+          OXT_ROOT="$(find "$HOME" -type d -path '*/uno_packages/cache/uno_packages/*/majik-signature-libreoffice-*.oxt' -print -quit)"
+          test -n "$OXT_ROOT"
+          test -f "$OXT_ROOT/python/majik_signature/bridge_client.py"
+          test -x "$OXT_ROOT/bridge/bin/linux-x86_64/majik-signature-office-bridge"
+          export MAJIK_OXT_ROOT="$OXT_ROOT"
+
           soffice --headless --nologo --nodefault --nofirststartwizard \
             --accept="socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext" \
             > "$RUNNER_TEMP/majik-soffice.log" 2>&1 &

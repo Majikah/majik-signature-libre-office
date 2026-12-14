@@ -99,18 +99,17 @@ def main():
     try:
         context = connect()
         service_manager = context.ServiceManager
-        provider = service_manager.createInstanceWithContext(
-            "com.sun.star.deployment.PackageInformationProvider", context
-        )
-        package_url = provider.getPackageLocation("org.majikah.signature.libreoffice")
-        package_root = Path(uno.fileUrlToSystemPath(package_url))
+        package_root_value = os.environ.get("MAJIK_OXT_ROOT")
+        require(bool(package_root_value),
+                "The packaging workflow did not provide the installed OXT directory.")
+        package_root = Path(package_root_value).resolve()
         python_root = package_root / "python"
         require(python_root.is_dir(), "Installed OXT Python package directory is missing")
         if str(python_root) not in sys.path:
             sys.path.insert(0, str(python_root))
 
         # Import the production adapters from the installed OXT, not the checkout.
-        from majik_signature.bridge_client import BridgeClient, BridgeError, resolve_bridge_command
+        from majik_signature.bridge_client import BridgeClient, BridgeError
         from majik_signature.document_actions import (
             sign_active_writer_document,
             verify_active_writer_document,
@@ -120,9 +119,21 @@ def main():
             "com.sun.star.frame.Desktop", context
         )
 
-        # Resolve the native helper from the installed OXT, not from PATH or
-        # the source checkout's Cargo target directory.
-        bridge = BridgeClient(resolve_bridge_command(context), timeout=180.0)
+        # Resolve the native helper from the exact installed OXT directory.
+        # The remote UNO context cannot instantiate PackageInformationProvider;
+        # the packaging workflow discovers the installed directory via unopkg.
+        bridge_binary = (
+            package_root
+            / "bridge"
+            / "bin"
+            / "linux-x86_64"
+            / "majik-signature-office-bridge"
+        )
+        require(
+            bridge_binary.is_file() and os.access(bridge_binary, os.X_OK),
+            "The installed OXT does not contain an executable Linux Rust bridge.",
+        )
+        bridge = BridgeClient([str(bridge_binary)], timeout=180.0)
 
         generated = bridge.request(
             "mnemonic_generate", word_count=24, language="en"
@@ -219,26 +230,35 @@ def main():
         require(sidecar_path.read_bytes() == original_sidecar_bytes,
                 "The duplicate signing request modified the existing sidecar.")
 
-        # Open a tampered copy as its own unchanged Writer document, so the
-        # production verification adapter evaluates the modified file on disk.
+        # Create a second valid ODT with different content, then pair it with
+        # the original sidecar. This avoids relying on trailing ZIP-byte behavior.
         tampered_path = root / "documents" / "writer-e2e-tampered.odt"
         tampered_sidecar = Path(str(tampered_path) + ".mjksig")
-        shutil.copy2(document_path, tampered_path)
-        shutil.copy2(sidecar_path, tampered_sidecar)
-        with tampered_path.open("ab") as target:
-            target.write(b"\nMAJIK-E2E-TAMPER\n")
         tampered_document = desktop.loadComponentFromURL(
-            uno.systemPathToFileUrl(str(tampered_path)), "_blank", 0, tuple()
+            "private:factory/swriter", "_blank", 0, tuple()
         )
         require(tampered_document is not None,
-                "LibreOffice could not open the tampered ODT copy.")
+                "LibreOffice could not create the alternate Writer document.")
         try:
+            tampered_document.getText().setString(
+                "Different synthetic content; this is not the signed document."
+            )
+            tampered_document.storeAsURL(
+                uno.systemPathToFileUrl(str(tampered_path)),
+                (
+                    property_value("FilterName", "writer8"),
+                    property_value("Overwrite", True),
+                ),
+            )
+            require(tampered_path.is_file(),
+                    "LibreOffice did not save the alternate Writer ODT.")
+            shutil.copy2(sidecar_path, tampered_sidecar)
             tampered_frame = tampered_document.getCurrentController().getFrame()
             tampered_result = verify_active_writer_document(tampered_frame, bridge)
             require(tampered_result.get("verification_completed") is True,
                     "Tampered-document verification did not complete.")
             require(tampered_result.get("integrity_valid") is False,
-                    "The verifier accepted a tampered Writer document.")
+                    "The verifier accepted a different Writer document.")
         finally:
             tampered_document.close(True)
 
