@@ -101,7 +101,7 @@ fn read_bounded_line<R: BufRead>(
     let mut line = Zeroizing::new(Vec::new());
 
     loop {
-        let (take, has_newline, chunk) = {
+        let (take, has_newline) = {
             let available = reader.fill_buf().map_err(|_| {
                 BridgeError::new("input_failed", "The bridge could not read a request.")
             })?;
@@ -111,7 +111,7 @@ fn read_bounded_line<R: BufRead>(
 
             let take = available
                 .iter()
-                .position(|byte| *byte == b'\n')
+                .position(|byte| *byte == b'\\n')
                 .map_or(available.len(), |position| position + 1);
             if line.len().saturating_add(take) > MAX_REQUEST_BYTES {
                 return Err(BridgeError::new(
@@ -119,18 +119,19 @@ fn read_bounded_line<R: BufRead>(
                     "The request exceeds the 44 MiB bridge input limit.",
                 ));
             }
-            (take, available.get(take - 1) == Some(&b'\n'), available[..take].to_vec())
+
+            // Append directly into the zeroizing request buffer: do not create a
+            // second ordinary Vec containing the plaintext request.
+            line.extend_from_slice(&available[..take]);
+            (take, available.get(take - 1) == Some(&b'\\n'))
         };
 
-        line.extend_from_slice(&chunk);
         reader.consume(take);
-
         if has_newline {
             return Ok(Some(line));
         }
     }
 }
-
 #[derive(Debug)]
 pub(crate) struct BridgeError {
     pub(crate) code: &'static str,
