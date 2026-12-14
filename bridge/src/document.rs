@@ -13,8 +13,8 @@ use std::{
 
 use majik_key::MajikKey;
 use majik_signature::{
-    protocol::v2::{MajikSignatureEnvelopeV2, ExpectedSignerV2},
     core::hash::streaming::StreamingHashOptions,
+    protocol::v2::{ExpectedSignerV2, MajikSignatureEnvelopeV2},
     BatchSignModeV2, BatchSignOptionsV2, BatchSignResultV2, BatchStreamingOptionsV2,
     MajikSignature, StreamingBatchFileInputV2,
 };
@@ -355,7 +355,6 @@ fn document_error(code: &'static str) -> BridgeError {
     BridgeError::new(code, message)
 }
 
-
 /// Maximum accepted detached sidecar size. The document itself is streamed.
 const MAX_SIGNATURE_SIDECAR_BYTES: u64 = 16 * 1024 * 1024;
 /// Bound signer-record processing so one sidecar cannot trigger unbounded full-file passes.
@@ -557,12 +556,8 @@ pub(crate) fn verify_document_detached(
             cancellation: None,
             on_progress: None,
         };
-        let verification = record.verify_reader_with_options(
-            &mut source,
-            &expected_signer,
-            None,
-            &mut streaming,
-        );
+        let verification =
+            record.verify_reader_with_options(&mut source, &expected_signer, None, &mut streaming);
 
         let (valid, reason, timestamp, content_type) = match verification {
             Ok(result) => (result.valid, result.reason, result.timestamp, result.content_type),
@@ -836,11 +831,8 @@ mod tests {
         let document = directory.path().join("unsigned.odt");
         fs::write(&document, b"unsigned writer fixture").expect("write source document");
 
-        let error = verify_document_detached(
-            document.to_str().expect("UTF-8 test path"),
-            None,
-        )
-        .expect_err("missing sidecar must not be accepted");
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+            .expect_err("missing sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_missing");
     }
@@ -853,11 +845,8 @@ mod tests {
         fs::write(&document, b"document bytes").expect("write source document");
         fs::write(&sidecar, b"not a MJKSIG container").expect("write malformed sidecar");
 
-        let error = verify_document_detached(
-            document.to_str().expect("UTF-8 test path"),
-            None,
-        )
-        .expect_err("malformed sidecar must not be accepted");
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+            .expect_err("malformed sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_invalid");
     }
@@ -875,13 +864,9 @@ mod tests {
         fs::write(&real_sidecar, b"not a real sidecar").expect("write sidecar fixture");
         symlink(&real_sidecar, &sidecar).expect("create sidecar symlink");
 
-        let error = verify_document_detached(
-            document.to_str().expect("UTF-8 test path"),
-            None,
-        )
-        .expect_err("symlink sidecar must be rejected");
+        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None)
+            .expect_err("symlink sidecar must be rejected");
 
         assert_eq!(error.code, "signature_sidecar_not_regular");
     }
-
 }
