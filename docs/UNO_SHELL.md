@@ -18,7 +18,7 @@ The UNO shell connects to one persistent Rust bridge process. Its native account
 2. Open Writer, Calc, or Impress and locate Majik Signature in the menu bar.
 3. Open the dashboard and verify the warm background, orange wordmark, and text hierarchy.
 4. Open Manage Keys. Verify Create Key, Enter Phrase, Import, Select, Unlock, and Lock actions behave as documented.
-5. Verify Sign Document and Verify Document remain visibly disabled in the dashboard.
+5. With an unlocked hybrid-ready account, confirm Sign Document is enabled. Confirm Verify Document is enabled only for a saved, unchanged local Writer document.
 6. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original file bytes remain unchanged, and a second signing attempt does not overwrite that sidecar.
 7. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable messages for signing. For verification, confirm unsaved changes, remote, and non-Writer documents are rejected, while read-only saved Writer files remain verifiable.
 8. Verify a matching local signer is labeled identity-pinned; verify the same sidecar without a matching selected account is labeled integrity-only, not identity-trusted. Tamper with a copy of the Writer document and confirm verification fails.
