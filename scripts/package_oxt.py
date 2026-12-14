@@ -106,6 +106,33 @@ def _validate_source_tree(root):
             raise PackageError("Required extension source is missing: {}".format(required))
 
 
+def _validate_bridge_binary(path, target):
+    """Reject a bridge executable whose file format or machine architecture mismatches its OXT."""
+    with Path(path).open("rb") as source:
+        header = source.read(4096)
+    if target == "linux-x86_64":
+        valid = len(header) >= 20 and header[:4] == b"\x7fELF" and header[4] == 2 and header[5] == 1 and header[18:20] == b"\x3e\x00"
+    elif target == "windows-x86_64":
+        valid = False
+        if len(header) >= 64 and header[:2] == b"MZ":
+            pe_offset = int.from_bytes(header[0x3C:0x40], "little")
+            valid = (
+                pe_offset + 6 <= len(header)
+                and header[pe_offset:pe_offset + 4] == b"PE\x00\x00"
+                and header[pe_offset + 4:pe_offset + 6] == b"\x64\x86"
+            )
+    elif target == "macos-aarch64":
+        valid = (
+            len(header) >= 8
+            and header[:4] == b"\xcf\xfa\xed\xfe"
+            and header[4:8] == b"\x0c\x00\x00\x01"
+        )
+    else:
+        valid = False
+    if not valid:
+        raise PackageError("The supplied Rust bridge binary does not match target {}".format(target))
+
+
 def _zip_timestamp():
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "315532800"))
     epoch = max(epoch, 315532800)
@@ -134,6 +161,7 @@ def build_package(extension_root, bridge_binary, target, output_path):
         raise PackageError("The Rust bridge binary is missing or is a symbolic link")
     if binary_source.stat().st_size < 1024:
         raise PackageError("The Rust bridge binary is unexpectedly small")
+    _validate_bridge_binary(binary_source, target)
     if platform_name != "windows" and not os.access(str(binary_source), os.X_OK):
         raise PackageError("The Unix Rust bridge binary must be executable")
 
@@ -210,6 +238,10 @@ def validate_package(package_path, target):
                     raise PackageError("OXT manifest references absent archive member: {}".format(path))
             if expected_binary not in names:
                 raise PackageError("OXT does not contain its target-native Rust bridge binary")
+            with tempfile.NamedTemporaryFile() as executable:
+                executable.write(archive.read(expected_binary))
+                executable.flush()
+                _validate_bridge_binary(executable.name, target)
             descriptor = ET.fromstring(archive.read("description.xml"))
             identifier = descriptor.find(DESCRIPTION_NS + "identifier")
             if identifier is None or identifier.get("value") != EXTENSION_ID:
