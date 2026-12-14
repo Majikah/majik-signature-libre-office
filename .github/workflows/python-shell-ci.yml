@@ -18,10 +18,10 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile Python sources
-        run: python -m compileall -q extension/python tests/python
+        run: python -m compileall -q extension/python tests/python scripts/package_oxt.py
       - name: Run shell tests
         env:
-          PYTHONPATH: extension/python
+          PYTHONPATH: extension/python:scripts
         run: python -m unittest discover -s tests/python -v
       - name: Validate extension XML
         run: |
