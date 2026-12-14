@@ -19,6 +19,7 @@ from .ui import (
     _activate_dialog,
     _add_control,
     _create_dialog,
+    _font_descriptor,
     _show,
 )
 
@@ -359,6 +360,10 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     list_model.setPropertyValue("Height", 9500)
     list_model.setPropertyValue("StringItemList", tuple(_account_label(item) for item in accounts))
     list_model.setPropertyValue("MultiSelection", False)
+    list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
+    list_model.setPropertyValue("TextColor", INK)
+    list_model.setPropertyValue("FontDescriptor", _font_descriptor())
+    list_model.setPropertyValue("Border", 1)
     model.insertByName("accounts", list_model)
     _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 44, 220, 25, "No local accounts yet. Create a new key or import a supported backup.",
