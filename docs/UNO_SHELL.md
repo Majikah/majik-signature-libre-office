@@ -17,6 +17,12 @@ The UNO shell connects to one persistent Rust bridge process. Its native account
 
 Protocol-handler `dispatch()` calls must not construct or execute native controls directly on the dispatch callback thread. The handler posts every menu command through `com.sun.star.awt.AsyncCallback`, and the callback runs the complete command (including bridge access and dialog creation) on the LibreOffice UI event loop. `XInitialization` supplies the `XFrame` directly as its first argument; the handler retains that frame and queries `XWindowPeer` from its container `XWindow` before creating parented controls. Unexpected Python exceptions and non-sensitive lifecycle checkpoints are written to the local temporary file `majik-signature-libreoffice.log`; no document contents, key material, or passphrases are intentionally logged. The installed-OXT integration smoke test dispatches a non-visual probe through a live UNO session to verify both frame initialization and the real asynchronous callback path.
 
+## Structured error reporting
+
+Expected Writer-adapter and Rust-bridge failures use a branded error dialog with a stable support code, a user-facing explanation, subsystem/operation details, and the diagnostic-log path. The dialog provides an **Open Log Folder** action. Unexpected Python/UNO exceptions are logged with a traceback and lifecycle context, then shown as MSLO-UI-0001; after that dialog closes, the extension opens the directory containing majik-signature-libreoffice.log. If the error dialog itself cannot be created, the handler does not recurse: it records the secondary failure and attempts to open the diagnostics directory directly.
+
+The log is written to the operating system's temporary directory. On Windows the extension asks the OS to open that directory; on macOS and Linux it launches the platform folder opener with an argument array and without a shell. Failure to open the folder is logged and never allowed to escape into LibreOffice. Error dialogs do not include document contents, key material, recovery phrases, or passphrases. The traceback is retained locally for troubleshooting.
+
 ## Manual smoke test target
 
 1. Build/install the extension package in a disposable LibreOffice profile.
