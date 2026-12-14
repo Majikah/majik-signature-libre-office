@@ -113,7 +113,7 @@ def open_information(context, frame, title, message):
     _show(context, frame, title, message)
 
 
-def open_home(context, frame):
+def open_home(context, frame, status_text=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=166)
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
