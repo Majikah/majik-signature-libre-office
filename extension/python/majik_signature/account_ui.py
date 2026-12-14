@@ -21,7 +21,9 @@ from .ui import (
     _create_dialog,
     _font_descriptor,
     _show,
+    open_error,
 )
+from .uno_helpers import log_exception, stable_error_code
 
 
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
@@ -480,5 +482,14 @@ def open_account_manager(context, frame, client):
                 client.request("account_lock", fingerprint=fingerprint)
                 _show(context, frame, "Majik Key locked", "The account's in-memory secret material has been locked.")
         except BridgeError as error:
-            _show(context, frame, "Majik Key operation failed",
-                "{}: {}".format(error.code, error.message))
+            code = stable_error_code("bridge", error.code)
+            log_exception("error code={} operation=ManageKeys".format(code), error)
+            open_error(
+                context, frame, "Majik Key operation failed", code,
+                error.message,
+                "Subsystem: local Rust bridge\n"
+                "Operation: ManageKeys\n"
+                "Bridge response code: {}\n"
+                "The account manager sends requests to the bundled Rust helper "
+                "through the local JSONL bridge.".format(error.code),
+            )
