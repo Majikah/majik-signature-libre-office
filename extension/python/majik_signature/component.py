@@ -46,7 +46,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         if not command:
             command = (getattr(url, "Name", "") or "Home").strip("/")
         if command in ("Home", "Open"):
-            status = "RUST BRIDGE  ·  NOT CONNECTED\\nInstall the platform-matched extension package to enable local key management."
+            status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
@@ -54,25 +54,26 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 selected = listing.get("selected_fingerprint")
                 active = next((item for item in accounts if item.get("fingerprint") == selected), None)
                 if not accounts:
-                    status = "NO KEY ACCOUNT  ·  CREATE OR IMPORT\\nThe local Rust bridge is connected and ready for account setup."
+                    status = "NO KEY ACCOUNT  ·  CREATE OR IMPORT\nThe local Rust bridge is connected and ready for account setup."
                 elif active is None:
                     status = "{} LOCAL ACCOUNTS  ·  SELECT ONE".format(len(accounts))
                 elif active.get("locked"):
-                    status = "KEY ACCOUNT  ·  LOCKED\\nUnlock the selected account before signing can be enabled."
+                    status = "KEY ACCOUNT  ·  LOCKED\nUnlock the selected account before signing can be enabled."
                 elif active.get("can_sign_with_default_hybrid_profile"):
-                    status = "HYBRID PROFILE  ·  READY\\nThe selected account has the required private keys."
+                    status = "HYBRID PROFILE  ·  READY\nThe selected account has the required private keys."
                 else:
                     missing = ", ".join(active.get("missing_hybrid_signing_keys") or [])
-                    status = "KEY ACCOUNT  ·  INCOMPLETE\\nMissing required keys: {}".format(missing or "unknown")
+                    status = "KEY ACCOUNT  ·  INCOMPLETE\nMissing required keys: {}".format(missing or "unknown")
             except BridgeError as error:
-                status = "RUST BRIDGE  ·  UNAVAILABLE\\n{}".format(error.message)
-            open_home(self._context, self._frame, status_text=status)
+                status = "RUST BRIDGE  ·  UNAVAILABLE\n{}".format(error.message)
+            open_home(
+                self._context,
+                self._frame,
+                status_text=status,
+                manage_keys_callback=self._open_account_manager,
+            )
         elif command == "ManageKeys":
-            try:
-                client = get_bridge_client(self._context)
-                open_account_manager(self._context, self._frame, client)
-            except BridgeError as error:
-                open_information(self._context, self._frame, "Rust bridge unavailable", error.message)
+            self._open_account_manager()
         elif command in ("SignDocument", "VerifyDocument"):
             action = "Signing" if command == "SignDocument" else "Verification"
             open_information(self._context, self._frame, action + " not available yet",
@@ -82,6 +83,13 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_information(self._context, self._frame, "About Majik Signature",
                 "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
                 "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
+
+    def _open_account_manager(self):
+        try:
+            client = get_bridge_client(self._context)
+            open_account_manager(self._context, self._frame, client)
+        except BridgeError as error:
+            open_information(self._context, self._frame, "Rust bridge unavailable", error.message)
 
     def addStatusListener(self, listener, url):
         return None
