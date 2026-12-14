@@ -1,0 +1,56 @@
+name: Rust bridge CI
+
+on:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "docs/BRIDGE_PROTOCOL.md"
+      - ".github/workflows/bridge-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "bridge/**"
+      - "docs/BRIDGE_PROTOCOL.md"
+      - ".github/workflows/bridge-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Bridge checks (\${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: \${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run unit tests
+        run: cargo test --all-targets
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build release binary
+        run: cargo build --release
