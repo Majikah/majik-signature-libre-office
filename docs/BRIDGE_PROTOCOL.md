@@ -38,6 +38,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
+| verify_document_detached | source_path | Verifies the adjacent .mjksig sidecar by streaming the saved document bytes; uses the selected local account as a caller trust source only for matching signer fingerprints. |
 | shutdown | — | Locks all in-memory accounts and terminates the process. |
 
 ## Recovery vs existing-account import
@@ -83,6 +84,39 @@ Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_mod
 Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
 
 The first UNO integration supports saved local Writer documents only. Calc/Impress, detached verification, live progress, and in-flight cancellation are not implemented by this operation.
+
+## Detached Writer verification
+
+### verify_document_detached
+
+Request:
+
+    {"protocol_version":1,"request_id":"r3","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
+
+The bridge automatically resolves the adjacent sidecar as report.odt.mjksig. The operation:
+
+- Requires an absolute path to an unchanged local regular file and rejects final-component symlinks/reparse points.
+- Opens the adjacent sidecar as a regular local file and rejects symlinks, special files, missing sidecars, malformed envelopes, and oversized sidecars.
+- Streams the exact document bytes through every V2 signature record verifier using 1 MiB chunks; documents are capped at 100 GiB.
+- Checks envelope structure, policy integrity, revision integrity, version-chain integrity, and seal integrity when a seal is present.
+- Uses the selected local Majik Key as an independent caller trust source only when the signer fingerprint matches and its public-key set matches the signature algorithms.
+- Checks other signature records against the public keys carried by the envelope but labels those keys as embedded/untrusted.
+- Rechecks source file identity, size, and modification state. It does not modify the source or sidecar.
+
+The operation currently accepts at most 32 signer records and 16 MiB sidecars. It rejects envelopes with more than one historical document revision; archive-assisted historical revision verification is not implemented here.
+
+Success includes:
+
+- integrity_valid: all applicable cryptographic and envelope-integrity checks passed.
+- identity_trusted: every signer matched the selected local account trust source.
+- trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
+- signatures: per-signer validity, key_source (caller or embedded), algorithm list, timestamp, and reason.
+
+An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted.
+
+Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, revision_history_not_supported, document_too_large, and document_changed_during_verification.
+
+The UNO adapter supports saved, unchanged local Writer documents only. It does not save pending edits during verification; users must save first. Read-only documents may be verified. Calc/Impress and embedded-envelope verification are not included.
 
 ## Response envelope
 
