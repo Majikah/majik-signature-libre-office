@@ -124,6 +124,9 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Parse and structurally validate MJKSIG V2 evidence with bounded sidecar input.
 - [x] Stream the exact saved document bytes through each V2 signature-record verifier (100 GiB ceiling, 1 MiB chunks).
 - [x] Verify envelope policy, signature-to-revision, version-chain, and optional seal integrity.
+- [x] Verify older signer records as signed revision commitments without claiming historical content verification.
+- [x] Offer multi-select retained-file verification; stream and match historical digests before marking revision content verified.
+- [x] Keep unmatched/missing historical revisions explicitly incomplete and report archive verification coverage.
 - [x] Use the selected local Majik Key as an independent trust source only when its fingerprint and public-key set match a signer record; public keys remain usable while the account is locked.
 - [x] Distinguish integrity-only, partially trusted, identity-pinned, and invalid results.
 - [x] Reject unsaved/modified, remote, non-Writer, symlink/reparse-point, malformed, missing, and oversized inputs.
@@ -135,7 +138,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Keep trust entries independent from account removal and never auto-trust envelope-embedded keys.
 - [x] Test trust persistence, safe metadata listing, algorithm coverage, duplicate rejection, invalid public keys, removal, and trusted-store verification.
 - [ ] Add a user-supplied public-key/contact import format and integrations with external trust directories.
-- [ ] Verify historical multi-revision sidecars using archived revision bytes; the current MVP rejects more than one document revision.
+- [x] Verify historical multi-revision sidecars using retained prior files and bounded-memory streaming; older revisions remain commitment-only until matching original bytes are supplied.
 - [ ] Add an explicit sidecar chooser and recovery flow for moved/swapped sidecars.
 - [ ] Add a headless LibreOffice end-to-end test and interactive Writer verification tests.
 - [ ] Add live progress and in-flight cancellation to the bridge transport.

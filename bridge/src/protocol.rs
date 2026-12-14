@@ -90,6 +90,10 @@ pub(crate) enum Operation {
     VerifyDocumentDetached {
         source_path: String,
     },
+    VerifyDocumentRevisionHistory {
+        source_path: String,
+        revision_paths: Vec<String>,
+    },
     Shutdown,
 }
 
@@ -278,6 +282,10 @@ pub(crate) fn dispatch(
             Operation::VerifyDocumentDetached { source_path } => {
                 store.verify_document_detached(&source_path)
             }
+            Operation::VerifyDocumentRevisionHistory {
+                source_path,
+                revision_paths,
+            } => store.verify_document_revision_history(&source_path, &revision_paths),
             Operation::Shutdown => {
                 store.lock_all();
                 Ok(json!({ "shutting_down": true }))

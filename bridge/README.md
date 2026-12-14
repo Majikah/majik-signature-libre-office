@@ -13,13 +13,14 @@ The bridge implements the Rust-side Majik Key lifecycle and the first Writer det
 - List, select, unlock, lock, export, and remove local accounts.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
 - Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API.
-- Verify adjacent `.mjksig` sidecars by streaming the saved Writer document through every V2 signature-record verifier.
+- Verify latest document bytes and historical signer commitments in adjacent `.mjksig` sidecars.
+- Optionally verify retained historical revisions by matching streaming digests to the sidecar revision chain and verifying the associated signatures.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
 - Pin multiple signer identities from local/imported Majik Key accounts after an explicit confirmation; no unlock is required to read public keys.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, multi-revision archive-assisted verification, sidecar selection/recovery, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
+Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, sidecar selection/recovery, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -73,6 +74,7 @@ Other operations:
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
+    {"protocol_version":1,"op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}
     {"protocol_version":1,"op":"trust_signer_list"}
     {"protocol_version":1,"op":"trust_signer_add","fingerprint":"<local Majik Key fingerprint>"}
     {"protocol_version":1,"op":"trust_signer_remove","signer_id":"<pinned signer fingerprint>"}
@@ -105,7 +107,9 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 
 ## Detached verification trust
 
-The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. The selected local account remains an independent caller trust source when it matches the signer. In addition, the persistent trusted-signer store can pin multiple signers independently of the selected account. Users explicitly add an account through Manage Trusted Signers; the bridge extracts every supported signature public key from that account while locked and stores only the signer ID, label, algorithm IDs, and public-key descriptors. Removing an account does not remove its trust entry. Embedded public keys are still used only for integrity-only verification unless they independently match a pinned trust descriptor.
+The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. It verifies the latest revision's actual bytes and checks older signer records as signed commitments; those historical records are not described as content-verified without their original files. The verify_document_revision_history operation accepts paths selected by the user, streams each retained file using the revision chain's hash algorithms, matches the digest to its signed revision, and verifies the corresponding signature records. The sidecar does not contain old document bytes, so the owner must retain and select prior copies. Historical inputs are bounded to 127 files and 100 GiB aggregate.
+
+The selected local account remains an independent caller trust source when it matches the signer. In addition, the persistent trusted-signer store can pin multiple signers independently of the selected account. Users explicitly add an account through Manage Trusted Signers; the bridge extracts every supported signature public key from that account while locked and stores only the signer ID, label, algorithm IDs, and public-key descriptors. Removing an account does not remove its trust entry. Embedded public keys are still used only for integrity-only verification unless they independently match a pinned trust descriptor.
 
 ## Security boundaries
 
@@ -120,7 +124,7 @@ The verify_document_detached operation streams the saved Writer file against its
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, 100 GiB per signed/verified document, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout

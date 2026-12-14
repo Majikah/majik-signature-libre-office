@@ -38,7 +38,8 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
-| verify_document_detached | source_path | Verifies the adjacent .mjksig sidecar using the selected local account and independently pinned trusted signers; embedded keys remain integrity-only. |
+| verify_document_detached | source_path | Verifies latest document bytes and historical signed commitments in the adjacent .mjksig sidecar using the selected local account and independently pinned trusted signers. |
+| verify_document_revision_history | source_path, revision_paths | Streams retained historical files, matches their content hashes to the envelope revision chain, and verifies the associated signed digests. |
 | trust_signer_list | — | Lists locally pinned signer metadata without exposing public-key bytes. |
 | trust_signer_add | fingerprint | Explicitly pins supported signature public keys from an existing local Majik Key account; the account may be locked. |
 | trust_signer_remove | signer_id | Removes a local trust decision without removing or changing the source account. |
@@ -100,25 +101,36 @@ The bridge automatically resolves the adjacent sidecar as report.odt.mjksig. The
 
 - Requires an absolute path to an unchanged local regular file and rejects final-component symlinks/reparse points.
 - Opens the adjacent sidecar as a regular local file and rejects symlinks, special files, missing sidecars, malformed envelopes, and oversized sidecars.
-- Streams the exact document bytes through every V2 signature record verifier using 1 MiB chunks; documents are capped at 100 GiB.
+- Streams the exact current document bytes through the V2 signature records associated with the latest revision using 1 MiB chunks; documents are capped at 100 GiB.
+- Verifies older records as signed commitments against the envelope revision chain. This checks the signature over the digest but does not claim to verify unavailable historical file bytes.
 - Checks envelope structure, policy integrity, revision integrity, version-chain integrity, and seal integrity when a seal is present.
 - Uses the selected local Majik Key as an independent caller trust source only when the signer fingerprint matches and its public-key set matches the signature algorithms.
 - Checks the persistent trusted-signer store for an explicit signer-ID pin and requires complete public-key coverage for the algorithms in that record.
 - Checks other signature records against the public keys carried by the envelope but labels those keys as embedded/untrusted.
 - Rechecks source file identity, size, and modification state. It does not modify the source or sidecar.
 
-The operation currently accepts at most 32 signer records and 16 MiB sidecars. It rejects envelopes with more than one historical document revision; archive-assisted historical revision verification is not implemented here.
+The operation accepts at most 32 signer records and 16 MiB sidecars. For multi-revision envelopes it verifies the latest document and reports older signature records as commitment-only until prior file bytes are supplied. The response includes revision_count, history_verification_status, history_verification_complete, historical_revisions, and archive_files.
 
 Success includes:
 
 - integrity_valid: all applicable cryptographic and envelope-integrity checks passed.
 - identity_trusted: every signer matched the selected local account trust source.
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
-- signatures: per-signer validity, key_source (caller or embedded), algorithm list, timestamp, and reason.
+- signatures: per-signer validity, key_source (caller, trusted_store, or embedded), algorithm list, timestamp, revision version, and verification level.
 
 An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted. A match from the persistent trusted-signer store is reported with key_source=trusted_store; the selected account retains key_source=caller. A multi-signer result can contain both sources and is reported as mixed.
 
-Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, revision_history_not_supported, document_too_large, and document_changed_during_verification.
+Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, document_too_large, and document_changed_during_verification.
+
+### verify_document_revision_history
+
+Request:
+
+    {"protocol_version":1,"request_id":"r4","op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}
+
+The extension sends only absolute file paths selected by the user. The bridge independently validates each file, streams it through every hash algorithm needed by the revision chain, and matches its digest to the signed revision content hashes. A matching historical file is then checked against the signature records associated with that revision. Filenames and selection order are not trusted as evidence.
+
+The bridge accepts at most 127 historical files, 100 GiB aggregate and 100 GiB per file. Files must be distinct paths and must not be the current document or sidecar. Symlinks/reparse points and special files are rejected. Files are rechecked for identity and modification during processing. An unmatched file is reported as unmatched; it does not alter or invalidate the cryptographic status of the latest document, but historical coverage remains incomplete.
 
 The UNO adapter supports saved, unchanged local Writer documents only. It does not save pending edits during verification; users must save first. Read-only documents may be verified. Calc/Impress and embedded-envelope verification are not included.
 

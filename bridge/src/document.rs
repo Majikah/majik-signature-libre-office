@@ -4,7 +4,6 @@
 //! strip existing embedded envelopes or rewrite the original document.
 
 use std::{
-    collections::HashSet,
     ffi::OsString,
     fs::{self, File, Metadata},
     io::{Read, Seek, SeekFrom, Write},
@@ -749,14 +748,17 @@ fn verify_document_detached_with_history_files(
             }
         }
 
-        let mut seen_archive_files: Vec<Metadata> = Vec::new();
+        let mut seen_archive_files = HashSet::<PathBuf>::new();
         let mut total_archive_bytes = 0u64;
         for revision_source_path in revision_paths {
             let revision_path = resolve_source_path(revision_source_path)?;
-            if revision_path == path || revision_path == sidecar_path {
+            if revision_path == path
+                || revision_path == sidecar_path
+                || !seen_archive_files.insert(revision_path.clone())
+            {
                 return Err(BridgeError::new(
                     "revision_archive_duplicate",
-                    "The current document and its signature sidecar must not be selected as historical files.",
+                    "The current document and sidecar must not be selected, and historical file paths must be unique.",
                 ));
             }
 
@@ -769,17 +771,6 @@ fn verify_document_detached_with_history_files(
                 return Err(BridgeError::new(
                     "revision_file_too_large",
                     "A selected historical document exceeds the 100 GiB per-file limit.",
-                ));
-            }
-            if same_file_identity(&source_before, &revision_before)
-                || same_file_identity(&sidecar_before, &revision_before)
-                || seen_archive_files
-                    .iter()
-                    .any(|existing| same_file_identity(existing, &revision_before))
-            {
-                return Err(BridgeError::new(
-                    "revision_archive_duplicate",
-                    "The selected historical files must be distinct regular files, separate from the current document and sidecar.",
                 ));
             }
             total_archive_bytes = total_archive_bytes
@@ -905,7 +896,6 @@ fn verify_document_detached_with_history_files(
                     "A selected historical document changed while it was being verified. No history verification result was accepted.",
                 ));
             }
-            seen_archive_files.push(revision_before);
 
             archive_file_results.push(json!({
                 "file_name": revision_path.file_name().unwrap_or_default().to_string_lossy(),
@@ -1113,7 +1103,7 @@ fn resolve_expected_signer(
 mod tests {
     use super::*;
     use majik_key::{MajikKeyCreateOptions, MnemonicLanguage};
-    use majik_signature::{EnvelopeInputV2, VerifyFileV2Options};
+    use majik_signature::{EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options};
 
     fn ready_key() -> MajikKey {
         let mnemonic =
@@ -1351,4 +1341,95 @@ mod tests {
 
         assert_eq!(error.code, "signature_sidecar_not_regular");
     }
+
+    #[test]
+    fn detached_revision_history_is_commitment_only_until_original_files_are_supplied() {
+        std::thread::Builder::new()
+            .name("writer-historical-revision-test".to_owned())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("revision-current.txt");
+                let historical = directory.path().join("revision-original.txt");
+                let sidecar = directory.path().join("revision-current.txt.mjksig");
+                let original_bytes = b"the original saved document revision\n";
+                let current_bytes = b"the current saved document revision\n";
+                let first_key = ready_key();
+                let second_key = ready_key();
+
+                let first = MajikSignature::sign_file_detached(
+                    original_bytes,
+                    &first_key,
+                    Some(&SignFileV2Options {
+                        mime_type: Some("text/plain".to_owned()),
+                        force_fallback: true,
+                        ..Default::default()
+                    }),
+                )
+                .expect("create first detached revision");
+                let first_envelope = MajikSignatureEnvelopeV2::from_json(first.envelope.clone())
+                    .expect("parse first revision envelope");
+                let second = MajikSignature::sign_file_detached(
+                    current_bytes,
+                    &second_key,
+                    Some(&SignFileV2Options {
+                        existing_envelope: Some(EnvelopeInputV2::Envelope(Box::new(first_envelope))),
+                        mime_type: Some("text/plain".to_owned()),
+                        force_fallback: true,
+                        ..Default::default()
+                    }),
+                )
+                .expect("append second detached revision");
+
+                fs::write(&historical, &first.blob).expect("write retained historical bytes");
+                fs::write(&document, &second.blob).expect("write current document bytes");
+                fs::write(&sidecar, &second.mjksig).expect("write revision sidecar");
+
+                let commitment_only = verify_document_detached(
+                    document.to_str().expect("UTF-8 document path"),
+                    None,
+                    &[],
+                )
+                .expect("verify latest bytes and prior signature commitment");
+                assert_eq!(commitment_only["integrity_valid"], true);
+                assert_eq!(commitment_only["revision_count"], 2);
+                assert_eq!(commitment_only["history_verification_status"], "commitment_only");
+                assert_eq!(commitment_only["history_verification_complete"], false);
+                assert_eq!(commitment_only["historical_revisions"][0]["content_verified"], false);
+                assert_eq!(commitment_only["historical_revisions"][0]["verification_status"], "commitment_only");
+
+                let archive_verified = verify_document_revision_history(
+                    document.to_str().expect("UTF-8 document path"),
+                    &[historical.to_string_lossy().into_owned()],
+                    None,
+                    &[],
+                )
+                .expect("verify retained historical bytes");
+                assert_eq!(archive_verified["integrity_valid"], true);
+                assert_eq!(archive_verified["history_verification_status"], "archive_verified");
+                assert_eq!(archive_verified["history_verification_complete"], true);
+                assert_eq!(archive_verified["historically_verified_revision_count"], 1);
+                assert_eq!(archive_verified["historical_revisions"][0]["content_verified"], true);
+                assert_eq!(archive_verified["historical_revisions"][0]["verification_status"], "verified");
+                assert_eq!(archive_verified["archive_files"][0]["matched"], true);
+
+                fs::write(&historical, b"tampered historical file bytes\n")
+                    .expect("tamper retained historical bytes");
+                let unmatched_archive = verify_document_revision_history(
+                    document.to_str().expect("UTF-8 document path"),
+                    &[historical.to_string_lossy().into_owned()],
+                    None,
+                    &[],
+                )
+                .expect("return an explicit unmatched-file result");
+                assert_eq!(unmatched_archive["integrity_valid"], true);
+                assert_eq!(unmatched_archive["history_verification_complete"], false);
+                assert_eq!(unmatched_archive["historical_revisions"][0]["verification_status"], "commitment_only");
+                assert_eq!(unmatched_archive["archive_files"][0]["matched"], false);
+            })
+            .expect("spawn high-stack historical revision test")
+            .join()
+            .expect("historical revision test thread should finish");
+    }
+
 }
