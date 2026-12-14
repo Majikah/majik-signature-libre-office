@@ -25,7 +25,9 @@ The result includes these fields:
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
 - signatures: per-signer validity, algorithm list, and key source (caller or embedded).
 
-A selected local account is used as a trust source only when the signer fingerprint matches. Other signers are checked using the public keys carried in the envelope, but those keys are not treated as trusted identities. A valid signature using only embedded public keys is reported as integrity_only, not identity-verified. A selected local account that does not match the signer does not make that signer trusted.
+A selected local account is used as a caller trust source only when the signer fingerprint and algorithm-indexed public-key set match. The persistent trusted-signer store can independently pin multiple signer identities, so verification no longer depends on which account is selected. Users add an account through **Manage Trusted Signers** and confirm the pin explicitly. The Rust bridge extracts all supported signature public keys from the account while it is locked and persists only the signer ID, non-secret label, algorithm IDs, and public-key descriptors. Private keys, phrases, and passphrases are never copied. Imported encrypted account JSON or MJKKEY files can therefore be used as external signer sources without unlocking them.
+
+Trust entries are independent of the local account list: removing an account does not remove its explicit trust entry. Users must separately remove a pin through the trust manager. Embedded keys remain integrity-only unless they exactly match an independently pinned signer descriptor; an envelope can never add its own signer to the trust store.
 
 ## Resource and file-safety behavior
 
@@ -52,7 +54,7 @@ A successful integrity-only result does not establish a person's identity, autho
 
 - One adjacent sidecar is discovered automatically; no sidecar picker or swapped-artifact recovery flow is provided.
 - Historical multi-revision envelopes are rejected until archived-revision verification is integrated.
-- Public-key trust is sourced from the selected local account only. A separate trusted-public-key manager is not implemented.
+- The local trust store is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider. Protect the operating-system user account; same-user malware or a user with write access can alter local trust data.
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
 - Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
 - Calc/Impress and embedded-envelope verification are not included.
