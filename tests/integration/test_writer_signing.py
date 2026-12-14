@@ -82,10 +82,10 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def resolve_installed_extension_root(context, service_manager):
-    """Resolve the deployed OXT through LibreOffice after package synchronization."""
-    provider = service_manager.createInstanceWithContext(
-        "com.sun.star.deployment.PackageInformationProvider", context
+def resolve_installed_extension_root(context):
+    """Resolve the deployed OXT through LibreOffice's package-provider singleton."""
+    provider = context.getValueByName(
+        "/singletons/com.sun.star.deployment.PackageInformationProvider"
     )
     require(
         provider is not None,
@@ -128,7 +128,7 @@ def main():
     try:
         context = connect()
         service_manager = context.ServiceManager
-        package_root = resolve_installed_extension_root(context, service_manager)
+        package_root = resolve_installed_extension_root(context)
         python_root = package_root / "python"
         require(
             (python_root / "majik_signature" / "component.py").is_file(),
