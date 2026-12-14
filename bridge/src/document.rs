@@ -324,13 +324,25 @@ fn same_file_identity(before: &Metadata, after: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        before.creation_time() == after.creation_time()
-            && before.file_attributes()
-                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
-                == 0
-            && after.file_attributes()
-                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
-                == 0
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+        if before.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || after.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            return false;
+        }
+
+        match (
+            before.volume_serial_number(),
+            before.file_index(),
+            after.volume_serial_number(),
+            after.file_index(),
+        ) {
+            (Some(before_volume), Some(before_index), Some(after_volume), Some(after_index)) => {
+                before_volume == after_volume && before_index == after_index
+            }
+            _ => false,
+        }
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -1656,9 +1668,11 @@ mod tests {
                 .expect("verify using explicitly selected sidecar");
                 assert_eq!(recovered["integrity_valid"], true);
                 assert_eq!(recovered["identity_trusted"], true);
+                let expected_sidecar_path =
+                    fs::canonicalize(&moved_sidecar).expect("canonicalize moved sidecar path");
                 assert_eq!(
                     recovered["sidecar_path"],
-                    moved_sidecar.to_string_lossy().as_ref()
+                    expected_sidecar_path.to_string_lossy().as_ref()
                 );
 
                 let same_file = verify_document_detached_with_sidecar(
