@@ -268,20 +268,21 @@ class BridgeClient:
 
     def _read_responses(self):
         process = self._process
+        responses = self._responses
         try:
             while process is not None and process.stdout is not None:
                 line = process.stdout.readline(MAX_RESPONSE_BYTES + 1)
                 if not line:
                     break
                 if len(line) > MAX_RESPONSE_BYTES or not line.endswith(b"\n"):
-                    self._responses.put(
+                    responses.put(
                         BridgeProtocolError("response_too_large", "The local Rust bridge response exceeded the safety limit.")
                     )
                     return
-                self._responses.put(line)
+                responses.put(bytearray(line))
         except Exception:
             pass
-        self._responses.put(None)
+        responses.put(None)
 
     def _discard_process(self):
         process = self._process
