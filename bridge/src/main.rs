@@ -111,7 +111,7 @@ fn read_bounded_line<R: BufRead>(
 
             let take = available
                 .iter()
-                .position(|byte| *byte == b'\\n')
+                .position(|byte| *byte == b'\n')
                 .map_or(available.len(), |position| position + 1);
             if line.len().saturating_add(take) > MAX_REQUEST_BYTES {
                 return Err(BridgeError::new(
@@ -123,7 +123,7 @@ fn read_bounded_line<R: BufRead>(
             // Append directly into the zeroizing request buffer: do not create a
             // second ordinary Vec containing the plaintext request.
             line.extend_from_slice(&available[..take]);
-            (take, available.get(take - 1) == Some(&b'\\n'))
+            (take, available.get(take - 1) == Some(&b'\n'))
         };
 
         reader.consume(take);
