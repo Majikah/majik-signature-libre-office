@@ -758,4 +758,112 @@ mod tests {
             .expect_err("symlink source must be rejected");
         assert_eq!(error.code, "document_not_regular");
     }
+
+    #[test]
+    fn detached_verification_separates_identity_trust_from_integrity_and_detects_tampering() {
+        // The PQ verification path needs a larger stack than Rust's default test worker.
+        std::thread::Builder::new()
+            .name("writer-detached-verification-test".to_owned())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("verification-report.odt");
+                let original = b"writer detached verification fixture\n";
+                fs::write(&document, original).expect("write source document");
+
+                let key = ready_key();
+                sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
+                    .expect("create detached sidecar");
+
+                let pinned = verify_document_detached(
+                    document.to_str().expect("UTF-8 test path"),
+                    Some(&key),
+                )
+                .expect("verify with selected local signer");
+                assert_eq!(pinned["integrity_valid"], true);
+                assert_eq!(pinned["identity_trusted"], true);
+                assert_eq!(pinned["trust_status"], "identity_pinned");
+                assert_eq!(pinned["trusted_signer_count"], 1);
+
+                let integrity_only = verify_document_detached(
+                    document.to_str().expect("UTF-8 test path"),
+                    None,
+                )
+                .expect("verify against embedded signer key");
+                assert_eq!(integrity_only["integrity_valid"], true);
+                assert_eq!(integrity_only["identity_trusted"], false);
+                assert_eq!(integrity_only["trust_status"], "integrity_only");
+                assert_eq!(integrity_only["untrusted_signer_count"], 1);
+
+                fs::write(&document, b"tampered writer document bytes\n")
+                    .expect("tamper source document");
+                let tampered = verify_document_detached(
+                    document.to_str().expect("UTF-8 test path"),
+                    Some(&key),
+                )
+                .expect("return a failed verification result");
+                assert_eq!(tampered["integrity_valid"], false);
+                assert_eq!(tampered["identity_trusted"], false);
+                assert_eq!(tampered["trust_status"], "invalid");
+                assert_eq!(tampered["signatures"][0]["valid"], false);
+            })
+            .expect("spawn high-stack verification test")
+            .join()
+            .expect("detached verification test thread should finish");
+    }
+
+    #[test]
+    fn detached_verification_reports_a_missing_adjacent_sidecar() {
+        let directory = tempfile::tempdir().expect("test directory");
+        let document = directory.path().join("unsigned.odt");
+        fs::write(&document, b"unsigned writer fixture").expect("write source document");
+
+        let error = verify_document_detached(
+            document.to_str().expect("UTF-8 test path"),
+            None,
+        )
+        .expect_err("missing sidecar must not be accepted");
+
+        assert_eq!(error.code, "signature_sidecar_missing");
+    }
+
+    #[test]
+    fn detached_verification_rejects_a_malformed_sidecar() {
+        let directory = tempfile::tempdir().expect("test directory");
+        let document = directory.path().join("malformed.odt");
+        let sidecar = directory.path().join("malformed.odt.mjksig");
+        fs::write(&document, b"document bytes").expect("write source document");
+        fs::write(&sidecar, b"not a MJKSIG container").expect("write malformed sidecar");
+
+        let error = verify_document_detached(
+            document.to_str().expect("UTF-8 test path"),
+            None,
+        )
+        .expect_err("malformed sidecar must not be accepted");
+
+        assert_eq!(error.code, "signature_sidecar_invalid");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detached_verification_rejects_a_symlink_sidecar() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("test directory");
+        let document = directory.path().join("linked.odt");
+        let real_sidecar = directory.path().join("real.mjksig");
+        let sidecar = directory.path().join("linked.odt.mjksig");
+        fs::write(&document, b"document bytes").expect("write source document");
+        fs::write(&real_sidecar, b"not a real sidecar").expect("write sidecar fixture");
+        symlink(&real_sidecar, &sidecar).expect("create sidecar symlink");
+
+        let error = verify_document_detached(
+            document.to_str().expect("UTF-8 test path"),
+            None,
+        )
+        .expect_err("symlink sidecar must be rejected");
+
+        assert_eq!(error.code, "signature_sidecar_not_regular");
+    }
+
 }
