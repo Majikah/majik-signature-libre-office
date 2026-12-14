@@ -150,7 +150,10 @@ fn resolve_source_path(source_path: &str) -> Result<PathBuf, BridgeError> {
         )
     })?;
     let parent = requested.parent().ok_or_else(|| {
-        BridgeError::new("invalid_document_path", "The signing source path is invalid.")
+        BridgeError::new(
+            "invalid_document_path",
+            "The signing source path is invalid.",
+        )
     })?;
     let canonical_parent = fs::canonicalize(parent).map_err(|_| {
         BridgeError::new(
@@ -217,7 +220,9 @@ fn open_source_file(path: &Path) -> Result<File, BridgeError> {
                 "The saved document could not be opened safely.",
             )
         })?;
-        let metadata = file.metadata().map_err(|_| document_error("document_metadata_failed"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| document_error("document_metadata_failed"))?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err(BridgeError::new(
                 "document_not_regular",
@@ -236,7 +241,9 @@ fn open_source_file(path: &Path) -> Result<File, BridgeError> {
                 "The saved document could not be opened safely.",
             )
         })?;
-        let metadata = file.metadata().map_err(|_| document_error("document_metadata_failed"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| document_error("document_metadata_failed"))?;
         validate_regular_file(&metadata)?;
         Ok(file)
     }
