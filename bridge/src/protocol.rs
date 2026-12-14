@@ -80,6 +80,9 @@ pub(crate) enum Operation {
     SignDocumentDetached {
         source_path: String,
     },
+    VerifyDocumentDetached {
+        source_path: String,
+    },
     Shutdown,
 }
 
@@ -255,6 +258,9 @@ pub(crate) fn dispatch(
             }
             Operation::SignDocumentDetached { source_path } => {
                 store.sign_document_detached(&source_path)
+            }
+            Operation::VerifyDocumentDetached { source_path } => {
+                store.verify_document_detached(&source_path)
             }
             Operation::Shutdown => {
                 store.lock_all();
@@ -568,6 +574,8 @@ fn capabilities() -> Value {
         },
         "signing_commands": true,
         "writer_detached_signing": true,
+        "verification_commands": true,
+        "writer_detached_verification": true,
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
         "supported_document_modules": ["writer"],
         "account_storage": "encrypted_account_json_in_user_data_directory",

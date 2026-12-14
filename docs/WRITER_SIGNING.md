@@ -2,7 +2,7 @@
 
 ## Scope
 
-The first document workflow signs saved local LibreOffice Writer documents only. Calc, Impress, Draw, remote/cloud documents, and detached verification are not yet part of this milestone.
+The detached-signing workflow signs saved local LibreOffice Writer documents only. Calc, Impress, Draw, and remote/cloud documents are not included. Detached verification is implemented separately; see [Writer Detached Verification](./WRITER_VERIFICATION.md).
 
 ## User workflow
 
@@ -30,7 +30,7 @@ The first document workflow signs saved local LibreOffice Writer documents only.
 - Writer only; Calc, Impress, and Draw are not enabled.
 - The source document must already have a local file location. The extension saves pending edits but does not show a Save As dialog.
 - Live progress UI and in-flight cancellation are not implemented in the current serial JSONL request loop.
-- Detached verification and trusted-signer management are the next workflow milestone.
+- A persistent trusted-public-key manager, multi-revision archive verification, and sidecar recovery/selection remain follow-on work; see [Writer Detached Verification](./WRITER_VERIFICATION.md).
 - Large-file processing is bounded at 100 GiB, but cancellation and stress tests remain hardening work.
 - Interactive LibreOffice GUI testing is still required in addition to CI.
 

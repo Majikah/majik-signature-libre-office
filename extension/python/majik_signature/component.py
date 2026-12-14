@@ -14,7 +14,12 @@ if _PYTHON_ROOT not in sys.path:
 from majik_signature.ui import open_home, open_information
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
-from majik_signature.document_actions import DocumentActionError, sign_active_writer_document
+from majik_signature.document_actions import (
+    DocumentActionError,
+    can_verify_active_writer_document,
+    sign_active_writer_document,
+    verify_active_writer_document,
+)
 
 PROTOCOL = "org.majikah.majiksignature:"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
@@ -49,9 +54,11 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
+            can_verify_document = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
+                can_verify_document = can_verify_active_writer_document(self._frame)
                 accounts = listing.get("accounts") or []
                 selected = listing.get("selected_fingerprint")
                 active = next((item for item in accounts if item.get("fingerprint") == selected), None)
@@ -75,18 +82,14 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 status_text=status,
                 manage_keys_callback=self._open_account_manager,
                 sign_document_callback=self._sign_active_document if can_sign_document else None,
+                verify_document_callback=self._verify_active_document if can_verify_document else None,
             )
         elif command == "ManageKeys":
             self._open_account_manager()
         elif command == "SignDocument":
             self._sign_active_document()
         elif command == "VerifyDocument":
-            open_information(
-                self._context,
-                self._frame,
-                "Verification not available yet",
-                "Detached signature verification is the next document workflow milestone.",
-            )
+            self._verify_active_document()
         elif command == "About":
             open_information(self._context, self._frame, "About Majik Signature",
                 "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
@@ -119,6 +122,51 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_information(self._context, self._frame, "Could not sign document", error.message)
         except BridgeError as error:
             open_information(self._context, self._frame, "Could not sign document", error.message)
+
+    def _verify_active_document(self):
+        """Verify the saved Writer document against its adjacent detached sidecar."""
+        try:
+            client = get_bridge_client(self._context)
+            result = verify_active_writer_document(self._frame, client)
+            status = result.get("trust_status")
+            integrity_valid = result.get("integrity_valid") is True
+            identity_trusted = result.get("identity_trusted") is True
+
+            if not integrity_valid:
+                title = "Signature integrity check failed"
+                lead = "The document or detached signature evidence did not pass verification. Do not treat it as verified."
+            elif identity_trusted:
+                title = "Signature verified against local trust"
+                lead = "The cryptographic checks passed and every signer matched the selected local Majik Key account."
+            elif status == "partially_trusted":
+                title = "Integrity verified · partial signer trust"
+                lead = "The cryptographic checks passed, but not every signer identity is pinned to the selected local Majik Key account."
+            else:
+                title = "Integrity verified · signer untrusted"
+                lead = "The cryptographic checks passed using public keys carried by the signature. Signer identity was not independently established."
+
+            signer_lines = []
+            for signer in result.get("signatures") or []:
+                fingerprint = str(signer.get("signer_id") or "unknown")
+                key_source = str(signer.get("key_source") or "unknown").upper()
+                state = "VALID" if signer.get("valid") is True else "INVALID"
+                signer_lines.append("{}  ·  {}  ·  {}".format(fingerprint[:18], key_source, state))
+
+            sidecar = result.get("sidecar_path") or "Adjacent .mjksig sidecar"
+            byte_count = result.get("bytes_checked")
+            byte_text = "{} document bytes checked.".format(byte_count) if isinstance(byte_count, int) else ""
+            details = "\n".join(signer_lines)
+            message = "{}\n\n{}\n{}\n{}".format(
+                lead,
+                byte_text,
+                sidecar,
+                details,
+            ).strip()
+            open_information(self._context, self._frame, title, message)
+        except DocumentActionError as error:
+            open_information(self._context, self._frame, "Could not verify document", error.message)
+        except BridgeError as error:
+            open_information(self._context, self._frame, "Could not verify document", error.message)
 
     def addStatusListener(self, listener, url):
         return None

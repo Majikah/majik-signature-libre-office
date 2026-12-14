@@ -4,7 +4,7 @@ This is the local Rust process used by the LibreOffice extension to call the exi
 
 ## Current implementation
 
-The bridge implements the Rust-side Majik Key lifecycle and the first Writer signing operation:
+The bridge implements the Rust-side Majik Key lifecycle and the first Writer detached-signing and verification operations:
 
 - Generate 12- and 24-word recovery phrases using Majik Key-supported BIP-39 languages.
 - Create a new encrypted local account from a user-supplied or generated phrase.
@@ -13,11 +13,12 @@ The bridge implements the Rust-side Majik Key lifecycle and the first Writer sig
 - List, select, unlock, lock, export, and remove local accounts.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
 - Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API.
+- Verify adjacent `.mjksig` sidecars by streaming the saved Writer document through every V2 signature-record verifier.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON in the per-user data directory.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, detached verification, Calc/Impress signing, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
+Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, multi-revision archive-assisted verification, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -70,6 +71,7 @@ Other operations:
     {"protocol_version":1,"op":"account_export","fingerprint":"<fingerprint>","format":"mjkkey"}
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
+    {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"shutdown"}
 
 ## Import classification
@@ -95,7 +97,11 @@ The default hybrid signing profile requires:
 - classic:ed25519
 - pq:ml-dsa-87
 
-The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the result is not an independent identity trust decision.
+The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the signing result is not an independent identity trust decision.
+
+## Detached verification trust
+
+The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. A selected local account is used as an independent caller trust source only when its fingerprint and public-key set match the signature record. Public keys remain available when the account is locked, so verification does not unlock private keys. If no matching local account is selected, the SDK verifies using public keys carried by the envelope and the result is labeled integrity_only; embedded public keys never establish identity.
 
 ## Security boundaries
 
@@ -108,7 +114,7 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, and 100 GiB per signed document. Writer signing is bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, 100 GiB per signed/verified document, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout

@@ -304,6 +304,15 @@ impl AccountStore {
         crate::document::sign_document_detached(source_path, account)
     }
 
+    /// Verifies an adjacent detached sidecar using the selected local account as an optional trust source.
+    pub(crate) fn verify_document_detached(&self, source_path: &str) -> Result<Value, BridgeError> {
+        let trusted_key = self
+            .selected
+            .as_deref()
+            .and_then(|fingerprint| self.accounts.get(fingerprint));
+        crate::document::verify_document_detached(source_path, trusted_key)
+    }
+
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.
     pub(crate) fn export(&mut self, fingerprint: &str, format: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
