@@ -108,6 +108,15 @@ class UnoFrameHelpersTests(unittest.TestCase):
         self.assertTrue(kwargs["close_fds"])
         self.assertNotIn("shell", kwargs)
 
+    def test_windows_log_folder_opener_uses_os_startfile(self):
+        expected_directory = tempfile.gettempdir()
+        with patch("majik_signature.uno_helpers.os.name", "nt"), \
+             patch("majik_signature.uno_helpers.os.startfile", create=True) as startfile:
+            opened = open_diagnostic_log_directory()
+
+        self.assertEqual(opened, expected_directory)
+        startfile.assert_called_once_with(expected_directory)
+
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
         frame = types.SimpleNamespace(getContainerWindow=lambda: None)
