@@ -12,7 +12,7 @@ Test layers:
 - Generated document fixtures for ODF and OOXML formats.
 - Tampering, wrong-key, missing-sidecar, malformed-envelope, path, cancellation, and large-file cases.
 - Linux installed-OXT integration: isolated test account creation, lock/unlock, real headless Writer document creation, protocol-handler frame initialization and asynchronous callback probe, production Writer action adapters, bundled bridge signing and verification, source-byte preservation, tamper rejection, and explicit relocated-sidecar verification. This checks the integration layer and bridge without automating modal dialogs.
-- Structured error-diagnostic helpers: stable error-code formatting, temporary log-path resolution, safe folder launching, and traceback logging that cannot propagate secondary failures. Dashboard and nested UNO listener callbacks share a guarded error path. Interactive error-dialog layout remains part of the desktop smoke test.
+- OXT packaging tests verify that the injected platform-specific Rust bridge is listed in the extension manifest as `application/vnd.sun.star.executable`, not merely present in the ZIP archive. Structured error-diagnostic helpers also cover stable error codes, temporary log-path resolution, safe folder launching, and privacy-preserving traceback logging.
 - Separate interactive desktop tests remain necessary for menu rendering, dialog accessibility, file pickers, and platform-specific behavior.
 
 Only synthetic keys and generated documents may be committed. Never commit production keys, passphrases, recovery phrases, or customer files.
