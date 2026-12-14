@@ -1,10 +1,17 @@
 """UNO protocol-handler entry point for the Majik Signature menu."""
 
+import os
+import sys
+
 import unohelper
 from com.sun.star.frame import XDispatch, XDispatchProvider
 from com.sun.star.lang import XInitialization, XServiceInfo
 
-from .ui import open_home, open_information
+_PYTHON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _PYTHON_ROOT not in sys.path:
+    sys.path.insert(0, _PYTHON_ROOT)
+
+from majik_signature.ui import open_home, open_information
 
 PROTOCOL = "org.majikah.majiksignature:"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
