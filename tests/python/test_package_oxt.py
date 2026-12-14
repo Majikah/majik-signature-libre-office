@@ -78,7 +78,42 @@ class PackageOxtTests(unittest.TestCase):
             self.assertEqual(archive.read(name), self.bridge.read_bytes())
             info = archive.getinfo(name)
             self.assertTrue(((info.external_attr >> 16) & 0o111) != 0)
+            manifest_root = ET.fromstring(archive.read("META-INF/manifest.xml"))
+            bridge_entries = [
+                item for item in manifest_root.findall(
+                    "{{{}}}file-entry".format(MANIFEST_NS)
+                )
+                if item.get("{{{}}}full-path".format(MANIFEST_NS)) == name
+            ]
+            self.assertEqual(len(bridge_entries), 1)
+            self.assertEqual(
+                bridge_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)),
+                "application/vnd.sun.star.executable",
+            )
             self.assertEqual(archive.namelist()[0], "META-INF/manifest.xml")
+
+    def test_rejects_bridge_binary_missing_executable_manifest_registration(self):
+        package, _, _ = build_package(
+            self.extension, self.bridge, "linux-x86_64", self.package
+        )
+        invalid_package = self.output / "unregistered-bridge.oxt"
+        with zipfile.ZipFile(package, "r") as source:
+            members = {name: source.read(name) for name in source.namelist()}
+
+        manifest_root = ET.fromstring(members["META-INF/manifest.xml"])
+        bridge_path = "bridge/bin/linux-x86_64/majik-signature-office-bridge"
+        for entry in list(manifest_root):
+            if entry.get("{{{}}}full-path".format(MANIFEST_NS)) == bridge_path:
+                manifest_root.remove(entry)
+        members["META-INF/manifest.xml"] = ET.tostring(
+            manifest_root, encoding="utf-8", xml_declaration=True
+        )
+        with zipfile.ZipFile(invalid_package, "w", compression=zipfile.ZIP_DEFLATED) as target:
+            for name, data in members.items():
+                target.writestr(name, data)
+
+        with self.assertRaisesRegex(PackageError, "register the Rust bridge as"):
+            validate_package(invalid_package, "linux-x86_64")
 
     def test_validates_windows_package_without_named_temporary_file(self):
         bridge = self.root / "majik-signature-office-bridge.exe"
