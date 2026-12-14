@@ -17,7 +17,7 @@ use base64::{
     Engine as _,
 };
 use majik_signature::{
-    protocol::v2::{ExpectedSignerV2, SignerKeyEntry},
+    protocol::v2::ExpectedSignerV2,
     SignatureHandlerRegistry,
 };
 use serde::{Deserialize, Serialize};
@@ -222,7 +222,18 @@ impl TrustedSignerStore {
 
     /// Copy the pinned descriptors for the verifier. These are public keys, never private material.
     pub(crate) fn descriptors(&self) -> Vec<ExpectedSignerV2> {
-        self.entries.values().map(|entry| entry.signer.clone()).collect()
+        self.entries
+            .values()
+            .filter_map(|entry| {
+                let algorithms = entry
+                    .signer
+                    .keys
+                    .iter()
+                    .map(|key| key.id.clone())
+                    .collect::<Vec<_>>();
+                self.expected_signer(&entry.signer.signer_id, &algorithms)
+            })
+            .collect()
     }
 
     /// Return safe metadata only; raw public-key bytes are not exposed to the UNO UI.
@@ -329,7 +340,26 @@ fn signer_path(root: &Path, signer_id: &str) -> PathBuf {
 }
 
 fn create_private_directory(path: &Path) -> Result<(), BridgeError> {
-    fs::create_dir_all(path).map_err(|_| storage_error())?;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err(BridgeError::new(
+                "trusted_signer_storage_invalid",
+                "The trusted-signer storage path must be a real directory, not a symlink or file.",
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(path).map_err(|_| storage_error())?;
+        }
+        Err(_) => return Err(storage_error()),
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|_| storage_error())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(BridgeError::new(
+            "trusted_signer_storage_invalid",
+            "The trusted-signer storage path must be a real directory, not a symlink or file.",
+        ));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -368,6 +398,7 @@ fn storage_error() -> BridgeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use majik_signature::protocol::v2::SignerKeyEntry;
 
     fn test_signer(signer_id: &str, public_key: &[u8]) -> ExpectedSignerV2 {
         ExpectedSignerV2 {
