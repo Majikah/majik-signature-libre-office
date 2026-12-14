@@ -2,7 +2,7 @@
 
 import os
 import stat
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 
 class DocumentActionError(RuntimeError):
@@ -136,109 +136,7 @@ def can_verify_active_writer_document(frame):
         return False
 
 
-
-def _choose_historical_revision_files(context, current_path, maximum_files):
-    """Let the user select retained prior document files for archive-assisted verification."""
-    if context is None or maximum_files < 1:
-        return None
-
-    import uno
-
-    picker = context.ServiceManager.createInstanceWithContext(
-        "com.sun.star.ui.dialogs.FilePicker", context
-    )
-    try:
-        picker.initialize((uno.getConstantByName(
-            "com.sun.star.ui.dialogs.TemplateDescription.FILEOPEN_SIMPLE"
-        ),))
-        picker.setTitle("Select retained historical document revisions")
-        picker.setMultiSelectionMode(True)
-        picker.appendFilter("All files", "*")
-        if picker.execute() != 1:
-            return None
-
-        try:
-            selected_urls = list(picker.getSelectedFiles())
-        except Exception:
-            # Compatibility fallback for older XFilePicker implementations. XFilePicker2
-            # is preferred because it returns a full URL for every selected file.
-            selected = list(picker.getFiles())
-            if not selected:
-                return None
-            if len(selected) == 1:
-                selected_urls = selected
-            else:
-                directory_url = picker.getDisplayDirectory()
-                base_url = (directory_url or selected[0]).rstrip("/") + "/"
-                selected_urls = [urljoin(base_url, name) for name in selected[1:]]
-
-        if not selected_urls:
-            return None
-        if len(selected_urls) > maximum_files:
-            raise DocumentActionError(
-                "revision_archive_count_exceeded",
-                "Select no more than {} retained historical document file(s).".format(maximum_files),
-            )
-
-        current_real_path = os.path.normcase(os.path.realpath(current_path))
-        paths = []
-        seen = set()
-        for selected_url in selected_urls:
-            try:
-                selected_path = uno.fileUrlToSystemPath(selected_url)
-            except Exception:
-                raise DocumentActionError(
-                    "revision_file_path_invalid",
-                    "LibreOffice could not resolve one of the selected historical files.",
-                )
-            if not os.path.isabs(selected_path):
-                raise DocumentActionError(
-                    "revision_file_path_invalid",
-                    "Each historical document must resolve to an absolute local file path.",
-                )
-            try:
-                metadata = os.lstat(selected_path)
-            except OSError:
-                raise DocumentActionError(
-                    "revision_file_not_found",
-                    "One of the selected historical document files could not be found.",
-                )
-            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-                raise DocumentActionError(
-                    "revision_file_not_regular",
-                    "Historical revisions must be regular local files, not symbolic links or special files.",
-                )
-
-            normalized = os.path.normcase(os.path.realpath(selected_path))
-            if normalized == current_real_path:
-                raise DocumentActionError(
-                    "revision_archive_duplicate",
-                    "Do not select the currently open document as a historical revision.",
-                )
-            try:
-                if os.path.samefile(selected_path, current_path):
-                    raise DocumentActionError(
-                        "revision_archive_duplicate",
-                        "Do not select the currently open document as a historical revision.",
-                    )
-            except OSError:
-                pass
-            if normalized in seen:
-                raise DocumentActionError(
-                    "revision_archive_duplicate",
-                    "The same historical document was selected more than once.",
-                )
-            seen.add(normalized)
-            paths.append(selected_path)
-        return paths
-    finally:
-        try:
-            picker.dispose()
-        except Exception:
-            pass
-
-
-def verify_active_writer_document(frame, client, context=None):
+def verify_active_writer_document(frame, client):
     """Verify the adjacent .mjksig sidecar for the exact saved active Writer document.
 
     Verification does not store/save or otherwise mutate the Writer document. The user
@@ -339,47 +237,5 @@ def verify_active_writer_document(frame, client, context=None):
             "verification_failed",
             "The Rust bridge did not return a complete detached-signature verification result.",
         )
-
-    # First verify the latest document and historical signed commitments. If the caller
-    # has retained old copies, offer a separate streaming pass to prove those bytes too.
-    revision_count = result.get("revision_count", 1)
-    if (
-        result["integrity_valid"] is True
-        and isinstance(revision_count, int)
-        and revision_count > 1
-        and context is not None
-    ):
-        historical_paths = _choose_historical_revision_files(
-            context,
-            source_path,
-            revision_count - 1,
-        )
-        if historical_paths:
-            archive_result = client.request(
-                "verify_document_revision_history",
-                source_path=source_path,
-                revision_paths=historical_paths,
-            )
-            if (
-                not isinstance(archive_result, dict)
-                or archive_result.get("verification_completed") is not True
-                or not isinstance(archive_result.get("integrity_valid"), bool)
-                or archive_result.get("trust_status") not in (
-                    "invalid",
-                    "identity_pinned",
-                    "partially_trusted",
-                    "integrity_only",
-                )
-                or archive_result.get("history_verification_status") not in (
-                    "commitment_only",
-                    "partially_archive_verified",
-                    "archive_verified",
-                )
-            ):
-                raise DocumentActionError(
-                    "revision_verification_failed",
-                    "The Rust bridge did not return a complete historical-revision verification result.",
-                )
-            result = archive_result
     return result
 
