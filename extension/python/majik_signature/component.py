@@ -2,8 +2,6 @@
 
 import os
 import sys
-import tempfile
-import traceback
 
 import unohelper
 from com.sun.star.frame import XDispatch, XDispatchProvider
@@ -13,8 +11,15 @@ _PYTHON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PYTHON_ROOT not in sys.path:
     sys.path.insert(0, _PYTHON_ROOT)
 
-from majik_signature.ui import open_home, open_information
+from majik_signature.ui import open_error, open_home, open_information
 from majik_signature.ui_thread import post_to_main_thread
+from majik_signature.uno_helpers import (
+    frame_from_initialization_arguments,
+    log_diagnostic,
+    log_exception,
+    open_diagnostic_log_directory,
+    stable_error_code,
+)
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
@@ -27,17 +32,8 @@ from majik_signature.document_actions import (
 
 
 def _log_dispatch_failure(command, error):
-    """Write unexpected dispatch failures to a local temporary diagnostic log."""
-    try:
-        log_path = os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log")
-        with open(log_path, "a", encoding="utf-8") as log:
-            log.write("\n[Majik Signature] command={!r}: {}: {}\n".format(
-                command, type(error).__name__, error
-            ))
-            log.write(traceback.format_exc())
-    except Exception:
-        # Diagnostics must never turn a handled extension failure into an office crash.
-        pass
+    """Write an unexpected dispatch failure without risking the host process."""
+    log_exception("dispatch.failure command={!r}".format(command), error)
 
 
 PROTOCOL = "org.majikah.majiksignature:"
@@ -53,12 +49,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         self._frame = None
 
     def initialize(self, arguments):
-        for argument in arguments:
-            try:
-                if argument.Name == "Frame":
-                    self._frame = argument.Value
-            except AttributeError:
-                continue
+        # ProtocolHandler.XInitialization supplies the XFrame directly as
+        # arguments[0]. Some wrappers provide a named PropertyValue instead.
+        self._frame = frame_from_initialization_arguments(arguments)
+        log_diagnostic("handler.initialize frame_available={}".format(self._frame is not None))
 
     def queryDispatch(self, url, target, flags):
         return self if getattr(url, "Protocol", "") == PROTOCOL else None
@@ -71,23 +65,109 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         command = (getattr(url, "Path", "") or "").strip("/")
         if not command:
             command = (getattr(url, "Name", "") or "Home").strip("/")
+        log_diagnostic("dispatch.enter command={}".format(command))
         try:
             post_to_main_thread(
                 self._context,
                 lambda: self._dispatch_safely(command),
             )
+            log_diagnostic("dispatch.queued command={}".format(command))
         except Exception as error:
+            log_diagnostic("dispatch.queue_failed command={}".format(command))
             _log_dispatch_failure(command, error)
+            # The callback bridge itself is unavailable, so a modal UNO dialog is
+            # not safe to create on this dispatch thread. Reveal the log directory.
+            try:
+                open_diagnostic_log_directory()
+            except Exception as folder_error:
+                log_exception("diagnostic_folder.queue_failure_open_failed", folder_error)
 
     def _dispatch_safely(self, command):
         """Keep unexpected Python exceptions from escaping through the UNO callback."""
+        log_diagnostic("callback.enter command={}".format(command))
         try:
             self._dispatch_command(command)
+            log_diagnostic("callback.complete command={}".format(command))
         except Exception as error:
-            _log_dispatch_failure(command, error)
+            log_diagnostic("callback.failed command={}".format(command))
+            self._show_unexpected_error(command, error)
+
+    def _show_bridge_error(self, title, error, command):
+        """Present a structured local-bridge failure with its stable support code."""
+        code = stable_error_code("bridge", getattr(error, "code", None))
+        log_exception("error code={} operation={}".format(code, command), error)
+        open_error(
+            self._context,
+            self._frame,
+            title,
+            code,
+            error.message,
+            "Subsystem: local Rust bridge\n"
+            "Operation: {}\n"
+            "Bridge response code: {}\n"
+            "The extension communicates with the bundled helper through a local "
+            "request/response JSONL pipe.".format(command, error.code),
+        )
+
+    def _show_document_error(self, title, error, command):
+        """Present a Writer adapter validation or document I/O failure."""
+        code = stable_error_code("document", getattr(error, "code", None))
+        log_exception("error code={} operation={}".format(code, command), error)
+        open_error(
+            self._context,
+            self._frame,
+            title,
+            code,
+            error.message,
+            "Subsystem: Writer document adapter\n"
+            "Operation: {}\n"
+            "Validation code: {}\n"
+            "The adapter checks the active Writer document, its save state, and its "
+            "local filesystem path before or during the bridge operation.".format(
+                command, error.code
+            ),
+        )
+
+    def _show_unexpected_error(self, command, error):
+        """Report an unhandled extension error and reveal the local diagnostics folder."""
+        code = stable_error_code("ui")
+        log_exception("error code={} operation={!r}".format(code, command), error)
+        technical = (
+            "Subsystem: LibreOffice Python/UNO integration\n"
+            "Operation: {}\n"
+            "Exception type: {}\n"
+            "The full traceback and recent UI lifecycle checkpoints are recorded in "
+            "the diagnostic log.".format(command, type(error).__name__)
+        )
+        try:
+            open_error(
+                self._context,
+                self._frame,
+                "Majik Signature encountered an unexpected error",
+                code,
+                "Majik Signature couldn't complete this action. No successful result "
+                "should be assumed. Close this message to open the diagnostic folder, "
+                "then share the log when reporting the problem.",
+                technical,
+                auto_open_log_folder=True,
+            )
+        except Exception as report_error:
+            # The UI error dialog itself may be affected by a UNO/VCL failure. Do not
+            # recurse; write that secondary failure and try opening the folder directly.
+            log_exception("error_dialog.failed while reporting {}".format(code), report_error)
+            try:
+                open_diagnostic_log_directory()
+            except Exception as folder_error:
+                log_exception("diagnostic_folder.fallback_open_failed", folder_error)
 
     def _dispatch_command(self, command):
         """Execute a command after it has been marshalled onto the UI thread."""
+        log_diagnostic("command.begin command={}".format(command))
+        if command == "DiagnosticProbe":
+            # Exercise the real UNO dispatch and AsyncCallback bridge in CI
+            # without creating a modal dialog in the headless integration job.
+            log_diagnostic("command.diagnostic_probe.executed")
+            return
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
@@ -115,6 +195,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     status = "KEY ACCOUNT  ·  INCOMPLETE\nMissing required keys: {}".format(missing or "unknown")
             except BridgeError as error:
                 status = "RUST BRIDGE  ·  UNAVAILABLE\n{}".format(error.message)
+                bridge_error = error
+            else:
+                bridge_error = None
             open_home(
                 self._context,
                 self._frame,
@@ -124,6 +207,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 verify_document_callback=self._verify_active_document if can_verify_document else None,
                 manage_trust_callback=self._manage_trusted_signers if can_manage_trust else None,
             )
+            if bridge_error is not None:
+                self._show_bridge_error("Rust bridge unavailable", bridge_error, command)
         elif command == "ManageKeys":
             self._open_account_manager()
         elif command == "ManageTrust":
@@ -136,13 +221,15 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_information(self._context, self._frame, "About Majik Signature",
                 "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
                 "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
+        else:
+            raise ValueError("Unsupported Majik Signature menu command: {}".format(command))
 
     def _open_account_manager(self):
         try:
             client = get_bridge_client(self._context)
             open_account_manager(self._context, self._frame, client)
         except BridgeError as error:
-            open_information(self._context, self._frame, "Rust bridge unavailable", error.message)
+            self._show_bridge_error("Rust bridge unavailable", error, "ManageKeys")
 
     def _manage_trusted_signers(self):
         """Open the explicit public-only trusted-signer manager."""
@@ -150,7 +237,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             client = get_bridge_client(self._context)
             open_trusted_signer_manager(self._context, self._frame, client)
         except BridgeError as error:
-            open_information(self._context, self._frame, "Trusted signers unavailable", error.message)
+            self._show_bridge_error("Trusted signers unavailable", error, "ManageTrust")
 
     def _sign_active_document(self):
         """Save and sign the active Writer document through the local Rust bridge."""
@@ -169,9 +256,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 "{}\n\n{}\nThe original Writer document was not modified.".format(sidecar, size_text),
             )
         except DocumentActionError as error:
-            open_information(self._context, self._frame, "Could not sign document", error.message)
+            self._show_document_error("Could not sign document", error, "SignDocument")
         except BridgeError as error:
-            open_information(self._context, self._frame, "Could not sign document", error.message)
+            self._show_bridge_error("Could not sign document", error, "SignDocument")
 
     def _verify_active_document(self):
         """Verify the saved Writer document, offering explicit recovery for moved sidecars."""
@@ -233,9 +320,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             ).strip()
             open_information(self._context, self._frame, title, message)
         except DocumentActionError as error:
-            open_information(self._context, self._frame, "Could not verify document", error.message)
+            self._show_document_error("Could not verify document", error, "VerifyDocument")
         except BridgeError as error:
-            open_information(self._context, self._frame, "Could not verify document", error.message)
+            self._show_bridge_error("Could not verify document", error, "VerifyDocument")
 
     def addStatusListener(self, listener, url):
         return None

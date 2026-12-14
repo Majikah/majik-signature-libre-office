@@ -12,6 +12,15 @@ MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
 
+from .uno_helpers import (
+    diagnostic_log_path,
+    log_diagnostic,
+    log_exception,
+    open_diagnostic_log_directory,
+    stable_error_code,
+    window_peer_from_frame,
+)
+
 
 def _set(model, name, value):
     """Set an optional UNO model property without breaking older control implementations."""
@@ -51,15 +60,48 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     return control
 
 
-def _listener(dialog, callback):
-    """Create a real UNO XActionListener without importing UNO during unit tests."""
+def _report_action_error(context, frame, operation, error):
+    """Show a user-visible report when a nested UNO control callback fails."""
+    code = stable_error_code("ui", "ACTION_CALLBACK")
+    log_exception("error code={} operation={!r}".format(code, operation), error)
+    try:
+        open_error(
+            context,
+            frame,
+            "Majik Signature encountered an unexpected error",
+            code,
+            "Majik Signature couldn't complete this action. No successful result "
+            "should be assumed. Close this message to open the diagnostic folder.",
+            "Subsystem: LibreOffice Python/UNO control callback\n"
+            "Action: {}\n"
+            "Exception type: {}\n"
+            "The complete traceback and recent lifecycle checkpoints are recorded "
+            "in the diagnostic log.".format(operation, type(error).__name__),
+            auto_open_log_folder=True,
+        )
+    except Exception as report_error:
+        log_exception("error_dialog.failed while reporting {}".format(code), report_error)
+        try:
+            open_diagnostic_log_directory()
+        except Exception as folder_error:
+            log_exception("diagnostic_folder.fallback_open_failed", folder_error)
+
+
+def _listener(dialog, callback, context=None, frame=None, operation="UI action"):
+    """Create a guarded UNO XActionListener that contains callback exceptions."""
     import unohelper
     from com.sun.star.awt import XActionListener
 
     class ActionListener(unohelper.Base, XActionListener):
         def actionPerformed(self, event):
-            dialog.endExecute()
-            callback()
+            try:
+                dialog.endExecute()
+                callback()
+            except Exception as error:
+                if context is not None:
+                    _report_action_error(context, frame, operation, error)
+                else:
+                    log_exception("ui.action_listener.failure operation={!r}".format(operation), error)
 
         def disposing(self, event):
             return None
@@ -68,6 +110,7 @@ def _listener(dialog, callback):
 
 
 def _create_dialog(context, frame, title, width=190, height=142):
+    log_diagnostic("ui.create_dialog.begin title={!r}".format(title))
     manager = context.ServiceManager
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
@@ -78,13 +121,17 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
-    parent = frame.getContainerWindow() if frame else None
+    parent = window_peer_from_frame(frame)
+    log_diagnostic("ui.create_dialog.services_ready parent_peer={}".format(parent is not None))
     return dialog, dialog_model, toolkit, parent
 
 
 def _activate_dialog(dialog, dialog_model, toolkit, parent):
+    log_diagnostic("ui.dialog.set_model.begin")
     dialog.setModel(dialog_model)
+    log_diagnostic("ui.dialog.create_peer.begin parent_peer={}".format(parent is not None))
     dialog.createPeer(toolkit, parent)
+    log_diagnostic("ui.dialog.create_peer.complete")
 
 
 def _show(context, frame, title, message):
@@ -97,13 +144,118 @@ def _show(context, frame, title, message):
         "Close", DefaultButton=True, PushButtonType=1, BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("close").addActionListener(_listener(dialog, lambda: None))
-    dialog.execute()
-    dialog.dispose()
+    try:
+        log_diagnostic("ui.information.execute.begin")
+        dialog.execute()
+        log_diagnostic("ui.information.execute.complete")
+    finally:
+        dialog.dispose()
 
 
 def open_information(context, frame, title, message):
     """Show a small branded information dialog."""
     _show(context, frame, title, message)
+
+
+def open_error(
+    context,
+    frame,
+    title,
+    error_code,
+    message,
+    technical_details,
+    auto_open_log_folder=False,
+):
+    """Show a structured error with support code, explanation, and log access.
+
+    Unexpected internal errors may request automatic log-folder opening after
+    the dialog closes. Expected operation failures leave that action explicit.
+    """
+    log_path = diagnostic_log_path()
+    state = {"open_logs": False}
+    dialog = None
+
+    try:
+        dialog, model, toolkit, parent = _create_dialog(
+            context, frame, title, width=250, height=207
+        )
+        _add_control(
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 8, 226, 13, "MAJIK SIGNATURE  ·  ERROR REPORT",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+        )
+        _add_control(
+            model, "heading", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 27, 226, 12, "WE COULDN'T COMPLETE THIS ACTION",
+            TextColor=INK, FontDescriptor=_font_descriptor(10, True),
+        )
+        _add_control(
+            model, "code", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 42, 226, 13, "ERROR CODE   {}".format(error_code),
+            TextColor=0x9B3426, FontDescriptor=_font_descriptor(10, True),
+        )
+        _add_control(
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 59, 226, 32, str(message)[:900],
+            TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+        )
+        _add_control(
+            model, "technical_heading", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 96, 226, 11, "TECHNICAL EXPLANATION",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(9, True),
+        )
+        _add_control(
+            model, "technical", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 109, 226, 40, str(technical_details)[:1100],
+            TextColor=MUTED_INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+        )
+        _add_control(
+            model, "log_path", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 153, 226, 20,
+            "DIAGNOSTIC LOG\n{}".format(log_path),
+            TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        )
+        if auto_open_log_folder:
+            _add_control(
+                model, "auto_open_note", "com.sun.star.awt.UnoControlFixedTextModel",
+                12, 175, 226, 10,
+                "The diagnostics folder will open after you close this message.",
+                TextColor=MUTED_INK,
+            )
+        _add_control(
+            model, "open_logs", "com.sun.star.awt.UnoControlButtonModel",
+            12, 184, 96, 16, "Open Log Folder",
+            BackgroundColor=WARM_SURFACE, TextColor=INK,
+        )
+        _add_control(
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            184, 184, 54, 16, "Close",
+            DefaultButton=True, PushButtonType=1,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        )
+        _activate_dialog(dialog, model, toolkit, parent)
+        dialog.getControl("open_logs").addActionListener(
+            _listener(dialog, lambda: state.update(open_logs=True))
+        )
+        dialog.getControl("close").addActionListener(
+            _listener(dialog, lambda: None)
+        )
+        log_diagnostic("ui.error_dialog.execute.begin code={}".format(error_code))
+        dialog.execute()
+        log_diagnostic("ui.error_dialog.execute.complete code={}".format(error_code))
+    finally:
+        if dialog is not None:
+            try:
+                dialog.dispose()
+            except Exception as error:
+                log_exception("ui.error_dialog.dispose_failed", error)
+
+    if state["open_logs"] or auto_open_log_folder:
+        try:
+            opened_directory = open_diagnostic_log_directory()
+            log_diagnostic("diagnostic_folder.opened path={!r}".format(opened_directory))
+        except Exception as error:
+            log_exception("diagnostic_folder.open_failed", error)
 
 
 def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
@@ -145,6 +297,8 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
     _activate_dialog(dialog, model, toolkit, parent)
     for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
         if name in callbacks:
-            dialog.getControl(name).addActionListener(_listener(dialog, callbacks[name]))
+            dialog.getControl(name).addActionListener(
+                _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
+            )
     dialog.execute()
     dialog.dispose()

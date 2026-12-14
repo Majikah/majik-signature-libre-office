@@ -8,6 +8,7 @@ protocol handler, but avoids automating modal dialogs in a headless desktop sess
 import hashlib
 import os
 import secrets
+import shutil
 import sys
 import tempfile
 import time
@@ -81,6 +82,34 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+def resolve_installed_extension_root(context):
+    """Resolve the deployed OXT through LibreOffice's package-provider singleton."""
+    provider = context.getValueByName(
+        "/singletons/com.sun.star.deployment.PackageInformationProvider"
+    )
+    require(
+        provider is not None,
+        "LibreOffice did not provide PackageInformationProvider after startup.",
+    )
+    package_url = provider.getPackageLocation("org.majikah.signature.libreoffice")
+    require(
+        bool(package_url),
+        "LibreOffice did not return an installation URL for Majik Signature.",
+    )
+    try:
+        package_path = Path(uno.fileUrlToSystemPath(package_url)).resolve()
+    except Exception as error:
+        raise RuntimeError(
+            "LibreOffice returned an extension location that could not be resolved: "
+            "{} ({})".format(package_url, type(error).__name__)
+        )
+    require(
+        package_path.is_dir(),
+        "The deployed Majik Signature package directory is missing: {}".format(package_path),
+    )
+    return package_path
+
+
 def main():
     temporary = tempfile.TemporaryDirectory(prefix="majik-writer-e2e-")
     root = Path(temporary.name)
@@ -99,12 +128,14 @@ def main():
     try:
         context = connect()
         service_manager = context.ServiceManager
-        package_root_value = os.environ.get("MAJIK_OXT_ROOT")
-        require(bool(package_root_value),
-                "The packaging workflow did not provide the installed OXT directory.")
-        package_root = Path(package_root_value).resolve()
+        package_root = resolve_installed_extension_root(context)
         python_root = package_root / "python"
-        require(python_root.is_dir(), "Installed OXT Python package directory is missing")
+        require(
+            (python_root / "majik_signature" / "component.py").is_file(),
+            "The deployed OXT is missing python/majik_signature/component.py: {}".format(
+                package_root
+            ),
+        )
         if str(python_root) not in sys.path:
             sys.path.insert(0, str(python_root))
 
@@ -119,9 +150,8 @@ def main():
             "com.sun.star.frame.Desktop", context
         )
 
-        # Resolve the native helper from the exact installed OXT directory.
-        # The remote UNO context cannot instantiate PackageInformationProvider;
-        # the packaging workflow discovers the installed directory via unopkg.
+        # Resolve the native helper from the exact installed OXT directory
+        # returned by LibreOffice's PackageInformationProvider.
         bridge_binary = (
             package_root
             / "bridge"
@@ -130,8 +160,15 @@ def main():
             / "majik-signature-office-bridge"
         )
         require(
-            bridge_binary.is_file() and os.access(bridge_binary, os.X_OK),
-            "The installed OXT does not contain an executable Linux Rust bridge.",
+            bridge_binary.is_file(),
+            "The installed OXT is missing the Linux Rust bridge at: {}".format(bridge_binary),
+        )
+        bridge_mode = bridge_binary.stat().st_mode & 0o777
+        require(
+            os.access(bridge_binary, os.X_OK),
+            "The installed Rust bridge is present but not executable "
+            "(mode {:04o}): {}. Check its application/vnd.sun.star.executable "
+            "manifest entry.".format(bridge_mode, bridge_binary),
         )
         bridge = BridgeClient([str(bridge_binary)], timeout=180.0)
 

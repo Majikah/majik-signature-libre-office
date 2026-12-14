@@ -5,6 +5,7 @@ import stat
 from urllib.parse import urljoin, urlsplit
 
 from .bridge_client import BridgeError
+from .uno_helpers import window_peer_from_frame
 
 
 class DocumentActionError(RuntimeError):
@@ -252,7 +253,9 @@ def _confirm_alternate_sidecar(context, frame):
         toolkit = context.ServiceManager.createInstanceWithContext(
             "com.sun.star.awt.Toolkit", context
         )
-        parent = frame.getContainerWindow() if frame is not None else None
+        parent = window_peer_from_frame(frame)
+        if parent is None:
+            parent = toolkit.getDesktopWindow()
         box = toolkit.createMessageBox(
             parent,
             uno.getConstantByName("com.sun.star.awt.MessageBoxType.QUERY"),
