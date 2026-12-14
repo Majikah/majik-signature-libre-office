@@ -2,8 +2,8 @@ use std::io::{Cursor, Read};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use majik_key::{
-    looks_like_png, looks_like_zip, KeyId, MajikKey, MajikKeyBackup,
-    MajikKeyCreateOptions, MnemonicLanguage,
+    looks_like_png, looks_like_zip, KeyId, MajikKey, MajikKeyBackup, MajikKeyCreateOptions,
+    MnemonicLanguage,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
@@ -131,11 +131,7 @@ impl Response {
         }
     }
 
-    pub(crate) fn failure(
-        request_id: Option<String>,
-        code: &'static str,
-        message: &str,
-    ) -> Self {
+    pub(crate) fn failure(request_id: Option<String>, code: &'static str, message: &str) -> Self {
         Self {
             protocol_version: PROTOCOL_VERSION,
             request_id,
@@ -158,7 +154,10 @@ pub(crate) fn dispatch(
     let result = (|| -> Result<Value, BridgeError> {
         match operation {
             Operation::Capabilities => Ok(capabilities()),
-            Operation::MnemonicGenerate { word_count, language } => {
+            Operation::MnemonicGenerate {
+                word_count,
+                language,
+            } => {
                 let language = parse_language(&language)?;
                 let strength = match word_count {
                     12 => 128,
@@ -243,9 +242,10 @@ pub(crate) fn dispatch(
                 let summary = store.lock(&fingerprint)?;
                 Ok(json!({ "account": summary }))
             }
-            Operation::AccountExport { fingerprint, format } => {
-                store.export(&fingerprint, &format)
-            }
+            Operation::AccountExport {
+                fingerprint,
+                format,
+            } => store.export(&fingerprint, &format),
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
@@ -274,11 +274,9 @@ fn import_account(
         ));
     }
 
-    let mut bytes = Zeroizing::new(
-        STANDARD.decode(encoded.as_bytes()).map_err(|_| {
-            BridgeError::new("invalid_base64", "The import payload is not valid Base64.")
-        })?,
-    );
+    let mut bytes = Zeroizing::new(STANDARD.decode(encoded.as_bytes()).map_err(|_| {
+        BridgeError::new("invalid_base64", "The import payload is not valid Base64.")
+    })?);
     if bytes.is_empty() || bytes.len() > MAX_IMPORT_BYTES {
         return Err(BridgeError::new(
             "input_too_large",
@@ -317,27 +315,18 @@ fn import_account(
                 "The ZIP does not contain a valid supported mnemonic recovery backup.",
             )
         })?;
-        return create_recovered_account(
-            store,
-            backup,
-            new_passphrase,
-            label,
-            language_override,
-        );
+        return create_recovered_account(store, backup, new_passphrase, label, language_override);
     }
 
     let kind = classify_json(&bytes)?;
-    let text = Zeroizing::new(
-        String::from_utf8(std::mem::take(&mut *bytes)).map_err(|_| {
-            BridgeError::new("invalid_encoding", "The Majik Key JSON file must be UTF-8.")
-        })?,
-    );
+    let text = Zeroizing::new(String::from_utf8(std::mem::take(&mut *bytes)).map_err(|_| {
+        BridgeError::new("invalid_encoding", "The Majik Key JSON file must be UTF-8.")
+    })?);
 
     match kind {
         ImportKind::EncryptedAccount => {
             reject_new_passphrase(new_passphrase)?;
-            let account =
-                MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
+            let account = MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
             Ok(json!({
                 "format": "encrypted_account_json",
                 "account": store.insert(account)?,
@@ -345,20 +334,13 @@ fn import_account(
             }))
         }
         ImportKind::MnemonicBackup => {
-            let backup =
-                MajikKeyBackup::from_json_str(text.as_str()).map_err(|_| {
-                    BridgeError::new(
-                        "invalid_recovery_backup",
-                        "The JSON is not a valid Majik Key mnemonic recovery backup.",
-                    )
-                })?;
-            create_recovered_account(
-                store,
-                backup,
-                new_passphrase,
-                label,
-                language_override,
-            )
+            let backup = MajikKeyBackup::from_json_str(text.as_str()).map_err(|_| {
+                BridgeError::new(
+                    "invalid_recovery_backup",
+                    "The JSON is not a valid Majik Key mnemonic recovery backup.",
+                )
+            })?;
+            create_recovered_account(store, backup, new_passphrase, label, language_override)
         }
     }
 }
@@ -392,16 +374,14 @@ fn create_recovered_account(
         mnemonic_language: Some(language),
         ..MajikKeyCreateOptions::default()
     };
-    let account = MajikKey::from_mnemonic_json(
-        &mnemonic_json,
-        new_passphrase.as_str(),
-        label,
-        &options,
-    )
-    .map_err(|_| BridgeError::new(
+    let account =
+        MajikKey::from_mnemonic_json(&mnemonic_json, new_passphrase.as_str(), label, &options)
+            .map_err(|_| {
+                BridgeError::new(
         "invalid_recovery_backup",
         "The recovery phrase could not be validated or used to create the local account.",
-    ))?;
+    )
+            })?;
 
     Ok(json!({
         "format": "mnemonic_recovery",
@@ -463,9 +443,8 @@ fn classify_json(bytes: &[u8]) -> Result<ImportKind, BridgeError> {
 /// Rejects PNG-bearing ZIPs before the upstream parser can choose its JSON fallback.
 /// This protects the integrity rule that a co-packaged PNG and JSON must both be checked.
 fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| {
-        BridgeError::new("invalid_zip", "The recovery ZIP archive is malformed.")
-    })?;
+    let mut archive = ZipArchive::new(Cursor::new(bytes))
+        .map_err(|_| BridgeError::new("invalid_zip", "The recovery ZIP archive is malformed."))?;
     if archive.len() > MAX_ZIP_ENTRIES {
         return Err(BridgeError::new(
             "invalid_zip",
@@ -476,7 +455,10 @@ fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
     let mut total_uncompressed = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| {
-            BridgeError::new("invalid_zip", "A recovery ZIP entry could not be inspected.")
+            BridgeError::new(
+                "invalid_zip",
+                "A recovery ZIP entry could not be inspected.",
+            )
         })?;
         if entry.is_dir() {
             continue;
@@ -490,9 +472,14 @@ fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
                 "A recovery ZIP entry exceeds the size limit.",
             ));
         }
-        total_uncompressed = total_uncompressed.checked_add(uncompressed).ok_or_else(|| {
-            BridgeError::new("invalid_zip", "The recovery ZIP size calculation overflowed.")
-        })?;
+        total_uncompressed = total_uncompressed
+            .checked_add(uncompressed)
+            .ok_or_else(|| {
+                BridgeError::new(
+                    "invalid_zip",
+                    "The recovery ZIP size calculation overflowed.",
+                )
+            })?;
         if total_uncompressed > MAX_ZIP_TOTAL_BYTES {
             return Err(BridgeError::new(
                 "invalid_zip",
@@ -511,10 +498,12 @@ fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
 
         let mut signature = [0u8; 8];
         let read = entry.read(&mut signature).map_err(|_| {
-            BridgeError::new("invalid_zip", "A recovery ZIP entry could not be decompressed.")
+            BridgeError::new(
+                "invalid_zip",
+                "A recovery ZIP entry could not be decompressed.",
+            )
         })?;
-        if read == signature.len()
-            && signature == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        if read == signature.len() && signature == [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
         {
             return Ok(true);
         }
@@ -607,13 +596,19 @@ mod tests {
         assert!(classify_json(br#"{"id":"x"}"#).is_err());
         assert!(classify_json(br#"[]"#).is_err());
         assert!(classify_json(br#"not-json"#).is_err());
-        assert!(classify_json(br#"{"id":"x","seed":[],"fingerprint":"f","salt":"s","backup":"b"}"#).is_err());
+        assert!(classify_json(
+            br#"{"id":"x","seed":[],"fingerprint":"f","salt":"s","backup":"b"}"#
+        )
+        .is_err());
     }
 
     #[test]
     fn default_hybrid_profile_requires_both_signing_key_ids() {
         assert_eq!(
-            REQUIRED_SIGNING_KEYS.iter().map(KeyId::as_str).collect::<Vec<_>>(),
+            REQUIRED_SIGNING_KEYS
+                .iter()
+                .map(KeyId::as_str)
+                .collect::<Vec<_>>(),
             vec!["classic:ed25519", "pq:ml-dsa-87"]
         );
     }
@@ -628,18 +623,16 @@ mod tests {
     #[test]
     fn zip_preflight_detects_png_payloads_without_decoding_them() {
         use std::io::Write;
-        use zip::{
-            write::SimpleFileOptions,
-            CompressionMethod,
-            ZipWriter,
-        };
+        use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
         let mut cursor = Cursor::new(Vec::new());
         {
             let mut writer = ZipWriter::new(&mut cursor);
-            let options = SimpleFileOptions::default()
-                .compression_method(CompressionMethod::Stored);
-            writer.start_file("backup.png", options).expect("start PNG entry");
+            let options =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            writer
+                .start_file("backup.png", options)
+                .expect("start PNG entry");
             writer
                 .write_all(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
                 .expect("write PNG signature");
@@ -652,18 +645,16 @@ mod tests {
     #[test]
     fn zip_preflight_allows_archives_without_png_payloads() {
         use std::io::Write;
-        use zip::{
-            write::SimpleFileOptions,
-            CompressionMethod,
-            ZipWriter,
-        };
+        use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
         let mut cursor = Cursor::new(Vec::new());
         {
             let mut writer = ZipWriter::new(&mut cursor);
-            let options = SimpleFileOptions::default()
-                .compression_method(CompressionMethod::Stored);
-            writer.start_file("backup.json", options).expect("start JSON entry");
+            let options =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            writer
+                .start_file("backup.json", options)
+                .expect("start JSON entry");
             writer.write_all(b"{}").expect("write JSON entry");
             writer.finish().expect("finish ZIP");
         }

@@ -65,11 +65,12 @@ fn run() -> Result<(), BridgeError> {
 
         // A mnemonic-generation response is intentionally sensitive. Encode it
         // once, clear its JSON value, write the response, then zeroize the buffer.
-        let mut encoded = Zeroizing::new(
-            serde_json::to_vec(&response).map_err(|_| {
-                BridgeError::new("response_failed", "The bridge could not encode its response.")
-            })?,
-        );
+        let mut encoded = Zeroizing::new(serde_json::to_vec(&response).map_err(|_| {
+            BridgeError::new(
+                "response_failed",
+                "The bridge could not encode its response.",
+            )
+        })?);
         if let Some(result) = response.result.as_mut() {
             zeroize_json_value(result);
         }
@@ -88,9 +89,9 @@ fn run() -> Result<(), BridgeError> {
     }
 
     accounts.lock_all();
-    output.flush().map_err(|_| {
-        BridgeError::new("output_failed", "The bridge could not flush stdout.")
-    })?;
+    output
+        .flush()
+        .map_err(|_| BridgeError::new("output_failed", "The bridge could not flush stdout."))?;
     Ok(())
 }
 
@@ -174,7 +175,9 @@ mod tests {
         let first = read_bounded_line(&mut reader)
             .expect("read first")
             .expect("first record");
-        assert!(std::str::from_utf8(&first).unwrap().contains("capabilities"));
+        assert!(std::str::from_utf8(&first)
+            .unwrap()
+            .contains("capabilities"));
 
         let second = read_bounded_line(&mut reader)
             .expect("read second")
@@ -191,7 +194,9 @@ mod tests {
         let record = read_bounded_line(&mut reader)
             .expect("read record")
             .expect("record");
-        assert!(std::str::from_utf8(&record).unwrap().contains("capabilities"));
+        assert!(std::str::from_utf8(&record)
+            .unwrap()
+            .contains("capabilities"));
     }
 
     #[test]

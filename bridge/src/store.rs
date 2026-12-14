@@ -64,7 +64,11 @@ impl AccountStore {
 
             // Never follow symlinks or load directories as account files.
             if !file_type.is_file()
-                || entry.path().extension().and_then(|extension| extension.to_str()) != Some("json")
+                || entry
+                    .path()
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    != Some("json")
             {
                 continue;
             }
@@ -191,9 +195,7 @@ impl AccountStore {
                 if let Value::Object(ref mut fields) = summary {
                     fields.insert(
                         "selected".to_string(),
-                        Value::Bool(
-                            self.selected.as_deref() == Some(fingerprint.as_str()),
-                        ),
+                        Value::Bool(self.selected.as_deref() == Some(fingerprint.as_str())),
                     );
                 }
                 summary
@@ -208,7 +210,10 @@ impl AccountStore {
     /// Selects a known local account without unlocking it.
     pub(crate) fn select(&mut self, fingerprint: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get(fingerprint).ok_or_else(|| {
-            BridgeError::new("account_not_found", "The requested local account was not found.")
+            BridgeError::new(
+                "account_not_found",
+                "The requested local account was not found.",
+            )
         })?;
         self.selected = Some(fingerprint.to_string());
         Ok(account_summary(account))
@@ -223,7 +228,10 @@ impl AccountStore {
             )
         })?;
         let account = self.accounts.get(fingerprint).ok_or_else(|| {
-            BridgeError::new("account_not_found", "The requested local account was not found.")
+            BridgeError::new(
+                "account_not_found",
+                "The requested local account was not found.",
+            )
         })?;
         Ok(account_summary(account))
     }
@@ -235,7 +243,10 @@ impl AccountStore {
         passphrase: &str,
     ) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
-            BridgeError::new("account_not_found", "The requested local account was not found.")
+            BridgeError::new(
+                "account_not_found",
+                "The requested local account was not found.",
+            )
         })?;
         if account.is_locked() {
             account.unlock(passphrase).map_err(|_| {
@@ -251,32 +262,32 @@ impl AccountStore {
     /// Locks an account and purges its store-owned decrypted secret material.
     pub(crate) fn lock(&mut self, fingerprint: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
-            BridgeError::new("account_not_found", "The requested local account was not found.")
+            BridgeError::new(
+                "account_not_found",
+                "The requested local account was not found.",
+            )
         })?;
         account.lock();
         Ok(account_summary(account))
     }
 
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.
-    pub(crate) fn export(
-        &mut self,
-        fingerprint: &str,
-        format: &str,
-    ) -> Result<Value, BridgeError> {
+    pub(crate) fn export(&mut self, fingerprint: &str, format: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
-            BridgeError::new("account_not_found", "The requested local account was not found.")
+            BridgeError::new(
+                "account_not_found",
+                "The requested local account was not found.",
+            )
         })?;
 
         match format {
             "json" => {
-                let contents = Zeroizing::new(
-                    account.to_json_string(true).map_err(|_| {
-                        BridgeError::new(
-                            "account_export_failed",
-                            "The encrypted account JSON could not be serialized.",
-                        )
-                    })?,
-                );
+                let contents = Zeroizing::new(account.to_json_string(true).map_err(|_| {
+                    BridgeError::new(
+                        "account_export_failed",
+                        "The encrypted account JSON could not be serialized.",
+                    )
+                })?);
                 Ok(json!({
                     "format": "application/json",
                     "data": contents.as_str(),
@@ -309,7 +320,10 @@ impl AccountStore {
         self.accounts
             .get_mut(fingerprint)
             .ok_or_else(|| {
-                BridgeError::new("account_not_found", "The requested local account was not found.")
+                BridgeError::new(
+                    "account_not_found",
+                    "The requested local account was not found.",
+                )
             })?
             .lock();
 
@@ -339,7 +353,6 @@ impl AccountStore {
         self.root.join(format!("{encoded}.json"))
     }
 }
-
 
 impl Drop for AccountStore {
     /// Ensure in-memory private key material is locked even on an unexpected early return.
@@ -431,6 +444,10 @@ mod tests {
         let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         let path = store.account_path("../unexpected/../fingerprint");
         assert_eq!(path.parent(), Some(directory.path()));
-        assert!(path.file_name().unwrap().to_string_lossy().ends_with(".json"));
+        assert!(path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(".json"));
     }
 }
