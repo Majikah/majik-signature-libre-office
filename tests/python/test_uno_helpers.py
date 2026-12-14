@@ -1,7 +1,9 @@
 """Tests for UNO frame initialization and window-peer handling."""
 
+import sys
 import types
 import unittest
+from unittest.mock import patch
 
 from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
@@ -25,12 +27,29 @@ class UnoFrameHelpersTests(unittest.TestCase):
         self.assertIsNone(frame_from_initialization_arguments(()))
         self.assertIsNone(frame_from_initialization_arguments((object(),)))
 
-    def test_returns_window_peer_not_container_window(self):
+    def test_queries_window_peer_from_container_window(self):
+        peer_type = type("XWindowPeer", (), {})
         peer = object()
-        container_window = types.SimpleNamespace(getPeer=lambda: peer)
+        container_window = object()
         frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
+        uno_module = types.ModuleType("uno")
+        uno_module.queryInterface = lambda interface, window: peer if (
+            interface is peer_type and window is container_window
+        ) else None
+        awt_module = types.ModuleType("com.sun.star.awt")
+        awt_module.XWindowPeer = peer_type
+        modules = {
+            "uno": uno_module,
+            "com": types.ModuleType("com"),
+            "com.sun": types.ModuleType("com.sun"),
+            "com.sun.star": types.ModuleType("com.sun.star"),
+            "com.sun.star.awt": awt_module,
+        }
+        for name in ("com", "com.sun", "com.sun.star"):
+            modules[name].__path__ = []
 
-        self.assertIs(window_peer_from_frame(frame), peer)
+        with patch.dict(sys.modules, modules):
+            self.assertIs(window_peer_from_frame(frame), peer)
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
