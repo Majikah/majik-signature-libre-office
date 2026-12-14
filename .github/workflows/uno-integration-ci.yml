@@ -1,0 +1,104 @@
+name: LibreOffice UNO Integration
+
+on:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "extension/**"
+      - "scripts/package_oxt.py"
+      - "tests/integration/**"
+      - "tests/python/**"
+      - ".github/workflows/uno-integration-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uno-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed-oxt-integration:
+    name: Installed OXT UNO integration (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge -> bridge/target
+
+      - name: Build the Linux Rust bridge
+        run: cargo build --manifest-path bridge/Cargo.toml --locked --release
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile Python sources
+        env:
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
+        run: python -m compileall -q extension/python tests/python tests/integration scripts/package_oxt.py
+
+      - name: Run Python unit tests
+        env:
+          PYTHONPATH: extension/python:scripts
+        run: python -m unittest discover -s tests/python -v
+
+      - name: Build and validate Linux OXT
+        run: |
+          mkdir -p dist
+          python scripts/package_oxt.py \
+            --extension-root extension \
+            --bridge-binary bridge/target/release/majik-signature-office-bridge \
+            --target linux-x86_64 \
+            --output dist
+
+      - name: Install LibreOffice and Python UNO
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libreoffice-writer libreoffice-script-provider-python python3-uno
+
+      - name: Install OXT and exercise live UNO integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/majik-lo-home"
+          mkdir -p "$HOME"
+
+          UNOPKG="$(readlink -f "$(command -v unopkg)")"
+          OXT="$(find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -name '*.oxt' -print -quit)"
+          test -n "$OXT"
+
+          (
+            cd "$(dirname "$UNOPKG")"
+            "$UNOPKG" add --verbose "$OXT"
+            "$UNOPKG" list org.majikah.signature.libreoffice | tee "$RUNNER_TEMP/majik-unopkg-list.txt"
+          )
+          grep -q "org.majikah.signature.libreoffice" "$RUNNER_TEMP/majik-unopkg-list.txt"
+
+          OXT_ROOT="$(find "$HOME" -type d -path '*/uno_packages/cache/uno_packages/*/majik-signature-libreoffice-*.oxt' -print -quit)"
+          test -n "$OXT_ROOT"
+          test -f "$OXT_ROOT/python/majik_signature/component.py"
+          test -x "$OXT_ROOT/bridge/bin/linux-x86_64/majik-signature-office-bridge"
+          export MAJIK_OXT_ROOT="$OXT_ROOT"
+
+          soffice --headless --nologo --nodefault --nofirststartwizard \
+            --accept="socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext" \
+            > "$RUNNER_TEMP/majik-soffice.log" 2>&1 &
+          SOFFICE_PID=$!
+          cleanup() {
+            kill "$SOFFICE_PID" 2>/dev/null || true
+            wait "$SOFFICE_PID" 2>/dev/null || true
+            "$UNOPKG" remove org.majikah.signature.libreoffice >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_extension_dispatch.py"
+          /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_writer_signing.py"
