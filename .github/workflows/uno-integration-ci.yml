@@ -24,7 +24,7 @@ jobs:
     env:
       # Keep Python imports from writing bytecode into extension sources.
       PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
+      PYTHONPYCACHEPREFIX: /tmp/majik-signature-libreoffice-python-cache
     steps:
       - name: Check out source
         uses: actions/checkout@v4
