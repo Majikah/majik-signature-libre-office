@@ -97,10 +97,12 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
     def test_posix_log_folder_opener_uses_an_argument_array_without_a_shell(self):
         expected_directory = tempfile.gettempdir()
-        with patch("majik_signature.uno_helpers.os.name", "posix"), \\
-             patch("majik_signature.uno_helpers.sys.platform", "linux"), \\
-             patch("majik_signature.uno_helpers.shutil.which", return_value="/usr/bin/xdg-open"), \\
-             patch("majik_signature.uno_helpers.subprocess.Popen") as popen:
+        with (
+            patch("majik_signature.uno_helpers.os.name", "posix"),
+            patch("majik_signature.uno_helpers.sys.platform", "linux"),
+            patch("majik_signature.uno_helpers.shutil.which", return_value="/usr/bin/xdg-open"),
+            patch("majik_signature.uno_helpers.subprocess.Popen") as popen,
+        ):
             opened = open_diagnostic_log_directory()
 
         self.assertEqual(opened, expected_directory)
@@ -112,8 +114,10 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
     def test_windows_log_folder_opener_uses_os_startfile(self):
         expected_directory = tempfile.gettempdir()
-        with patch("majik_signature.uno_helpers.os.name", "nt"), \\
-             patch("majik_signature.uno_helpers.os.startfile", create=True) as startfile:
+        with (
+            patch("majik_signature.uno_helpers.os.name", "nt"),
+            patch("majik_signature.uno_helpers.os.startfile", create=True) as startfile,
+        ):
             opened = open_diagnostic_log_directory()
 
         self.assertEqual(opened, expected_directory)
