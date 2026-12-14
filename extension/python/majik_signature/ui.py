@@ -17,6 +17,7 @@ from .uno_helpers import (
     log_diagnostic,
     log_exception,
     open_diagnostic_log_directory,
+    stable_error_code,
     window_peer_from_frame,
 )
 
@@ -59,15 +60,48 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     return control
 
 
-def _listener(dialog, callback):
-    """Create a real UNO XActionListener without importing UNO during unit tests."""
+def _report_action_error(context, frame, operation, error):
+    """Show a user-visible report when a nested UNO control callback fails."""
+    code = stable_error_code("ui", "ACTION_CALLBACK")
+    log_exception("error code={} operation={!r}".format(code, operation), error)
+    try:
+        open_error(
+            context,
+            frame,
+            "Majik Signature encountered an unexpected error",
+            code,
+            "Majik Signature couldn't complete this action. No successful result "
+            "should be assumed. Close this message to open the diagnostic folder.",
+            "Subsystem: LibreOffice Python/UNO control callback\n"
+            "Action: {}\n"
+            "Exception type: {}\n"
+            "The complete traceback and recent lifecycle checkpoints are recorded "
+            "in the diagnostic log.".format(operation, type(error).__name__),
+            auto_open_log_folder=True,
+        )
+    except Exception as report_error:
+        log_exception("error_dialog.failed while reporting {}".format(code), report_error)
+        try:
+            open_diagnostic_log_directory()
+        except Exception as folder_error:
+            log_exception("diagnostic_folder.fallback_open_failed", folder_error)
+
+
+def _listener(dialog, callback, context=None, frame=None, operation="UI action"):
+    """Create a guarded UNO XActionListener that contains callback exceptions."""
     import unohelper
     from com.sun.star.awt import XActionListener
 
     class ActionListener(unohelper.Base, XActionListener):
         def actionPerformed(self, event):
-            dialog.endExecute()
-            callback()
+            try:
+                dialog.endExecute()
+                callback()
+            except Exception as error:
+                if context is not None:
+                    _report_action_error(context, frame, operation, error)
+                else:
+                    log_exception("ui.action_listener.failure operation={!r}".format(operation), error)
 
         def disposing(self, event):
             return None
@@ -263,6 +297,8 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
     _activate_dialog(dialog, model, toolkit, parent)
     for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
         if name in callbacks:
-            dialog.getControl(name).addActionListener(_listener(dialog, callbacks[name]))
+            dialog.getControl(name).addActionListener(
+                _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
+            )
     dialog.execute()
     dialog.dispose()
