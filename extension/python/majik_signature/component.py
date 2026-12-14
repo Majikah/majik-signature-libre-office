@@ -15,7 +15,7 @@ from majik_signature.ui import open_home, open_information
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
 
-PROTOCOL = "org.majikah.majiksignature:"
+PROTOCOL = "org.majikah.majiksignature"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
 SERVICE_NAMES = ("com.sun.star.frame.ProtocolHandler",)
 
