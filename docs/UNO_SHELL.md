@@ -15,7 +15,7 @@ The UNO shell connects to one persistent Rust bridge process. Its native account
 
 ## UI-thread dispatch
 
-Protocol-handler `dispatch()` calls must not construct or execute native controls directly on the dispatch callback thread. The handler posts every menu command through `com.sun.star.awt.AsyncCallback`, and the callback runs the complete command (including bridge access and dialog creation) on the LibreOffice UI event loop. Unexpected Python exceptions are contained at the callback boundary and written to the local temporary file `majik-signature-libreoffice.log`; no document contents, key material, or passphrases are intentionally logged.
+Protocol-handler `dispatch()` calls must not construct or execute native controls directly on the dispatch callback thread. The handler posts every menu command through `com.sun.star.awt.AsyncCallback`, and the callback runs the complete command (including bridge access and dialog creation) on the LibreOffice UI event loop. `XInitialization` supplies the `XFrame` directly as its first argument; the handler retains that frame and queries `XWindowPeer` from its container `XWindow` before creating parented controls. Unexpected Python exceptions and non-sensitive lifecycle checkpoints are written to the local temporary file `majik-signature-libreoffice.log`; no document contents, key material, or passphrases are intentionally logged. The installed-OXT integration smoke test dispatches a non-visual probe through a live UNO session to verify both frame initialization and the real asynchronous callback path.
 
 ## Manual smoke test target
 
