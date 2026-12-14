@@ -94,10 +94,34 @@ jobs:
           )
           grep -q "org.majikah.signature.libreoffice" "$RUNNER_TEMP/majik-unopkg-list.txt"
 
-          OXT_ROOT="$(find "$HOME" -type d -path '*/uno_packages/cache/uno_packages/*/majik-signature-libreoffice-*.oxt' -print -quit)"
-          test -n "$OXT_ROOT"
-          test -f "$OXT_ROOT/python/majik_signature/component.py"
-          test -x "$OXT_ROOT/bridge/bin/linux-x86_64/majik-signature-office-bridge"
+          # LibreOffice's cache layout varies across distributions. The
+          # registered URL proves installation; locate the unpacked package
+          # by its unique OXT directory name rather than assuming parent paths.
+          echo "Locating the registered Majik Signature OXT under HOME=$HOME"
+          OXT_ROOT="$(find "$HOME" -type d -name 'majik-signature-libreoffice-*.oxt' -print -quit)"
+          if [[ -z "$OXT_ROOT" ]]; then
+            echo "::error::LibreOffice registered the extension but its unpacked OXT directory was not found."
+            echo "UNO package cache directories:"
+            find "$HOME" -type d -path '*uno_packages*' -print | head -n 100 || true
+            exit 1
+          fi
+          echo "Installed OXT root: $OXT_ROOT"
+          if [[ ! -f "$OXT_ROOT/python/majik_signature/component.py" ]]; then
+            echo "::error::Installed OXT is missing python/majik_signature/component.py"
+            find "$OXT_ROOT" -maxdepth 4 -type f -print | head -n 100 || true
+            exit 1
+          fi
+          BRIDGE_BINARY="$OXT_ROOT/bridge/bin/linux-x86_64/majik-signature-office-bridge"
+          if [[ ! -f "$BRIDGE_BINARY" ]]; then
+            echo "::error::Installed OXT is missing its Linux Rust bridge: $BRIDGE_BINARY"
+            find "$OXT_ROOT/bridge" -maxdepth 4 -type f -print 2>/dev/null || true
+            exit 1
+          fi
+          if [[ ! -x "$BRIDGE_BINARY" ]]; then
+            echo "::error::Installed Rust bridge lost its executable permission"
+            ls -l "$BRIDGE_BINARY"
+            exit 1
+          fi
           export MAJIK_OXT_ROOT="$OXT_ROOT"
 
           soffice --headless --nologo --nodefault --nofirststartwizard \
