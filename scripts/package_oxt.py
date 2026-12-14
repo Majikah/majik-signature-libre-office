@@ -121,7 +121,10 @@ def build_package(extension_root, bridge_binary, target, output_path):
         raise PackageError("Unsupported OXT target: {}".format(target))
     binary_name, platform_name = SUPPORTED_TARGETS[target]
     source_root = Path(extension_root).resolve()
-    binary_source = Path(bridge_binary).resolve()
+    binary_candidate = Path(bridge_binary)
+    if binary_candidate.is_symlink():
+        raise PackageError("The Rust bridge binary must not be a symbolic link")
+    binary_source = binary_candidate.resolve()
     output = Path(output_path).resolve()
 
     _validate_source_tree(source_root)
@@ -181,7 +184,7 @@ def build_package(extension_root, bridge_binary, target, output_path):
     validate_package(output, target)
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     digest_path = output.with_suffix(output.suffix + ".sha256")
-    digest_path.write_text("{}  {}\\n".format(digest, output.name), encoding="ascii")
+    digest_path.write_text("{}  {}\n".format(digest, output.name), encoding="ascii")
     return output, digest_path, digest
 
 
