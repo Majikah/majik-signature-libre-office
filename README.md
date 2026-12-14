@@ -5,9 +5,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 ![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
 
-Majik Signature for LibreOffice is a planned LibreOffice extension that will let users sign and verify office documents using the existing Majik Signature cryptographic ecosystem.
+Majik Signature for LibreOffice is a pre-alpha LibreOffice extension integrating the existing Majik Signature cryptographic ecosystem with Writer, Calc, and Impress.
 
-The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The native UNO shell now connects to the persistent Rust key-lifecycle bridge in source. The account manager supports new 12/24-word keys with recovery confirmation, direct phrase restoration, supported backup/account imports, account selection, unlock, and lock. A platform-specific OXT packager and Linux install/dispatch smoke-test workflow are now in source. The workflow builds Linux x86-64, Windows x86-64, and macOS arm64 packages with their matching Rust bridge binaries. PNG codec and document signing/verification remain outstanding; platform runtime validation is still a CI release gate.**
+The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. **This branch adds the Writer detached-signing MVP:** the dashboard enables signing only for a selected unlocked account with Ed25519 + ML-DSA-87 private keys; the user must save a local Writer document; Rust streams the exact saved bytes and writes an adjacent `.mjksig` sidecar without overwriting an existing one or modifying the source. Detached verification, Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
@@ -88,6 +88,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
 - [OXT packaging](./docs/OXT_PACKAGING.md) — native target matrix, deterministic archive build, checksums, and installation tests.
+- [Writer signing](./docs/WRITER_SIGNING.md) — save-before-sign workflow, bounded streaming behavior, sidecar safety, and current limits.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
@@ -97,11 +98,12 @@ The supported document extensions and LibreOffice versions will be declared only
 | Area | Status |
 | --- | --- |
 | Repository scaffold and project plan | Complete |
-| Majik Key onboarding and account manager | Rust lifecycle and UNO account UI implemented in source; packaged bridge binary pending |
-| Rust process bridge | Phase 1 implemented; persistent UNO client wired in source |
-| UNO extension | Native shell prototype; bridge and workflow wiring pending |
-| Detached signing and verification | Not started |
-| `.oxt` packaging and install tests | Platform-specific build and Linux unopkg/UNO smoke-test workflow added; awaiting CI validation |
+| Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
+| Rust process bridge | Persistent JSONL bridge with account lifecycle and Writer detached-signing operation |
+| UNO extension | Native shell with Writer-only detached signing MVP |
+| Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented; CI and interactive GUI validation are in progress |
+| Detached verification | Next milestone |
+| `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
 | Official catalog submission | Not started |
 
 ## License
