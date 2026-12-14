@@ -86,7 +86,7 @@ Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_mod
 
 Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
 
-The first UNO integration supports saved local Writer documents only. Calc/Impress, detached verification, live progress, and in-flight cancellation are not implemented by this operation.
+The first UNO integration supports saved local Writer documents only. Calc/Impress, live progress, and in-flight cancellation are not implemented by this signing operation.
 
 ## Detached Writer verification
 
