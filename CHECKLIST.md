@@ -129,7 +129,12 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Reject unsaved/modified, remote, non-Writer, symlink/reparse-point, malformed, missing, and oversized inputs.
 - [x] Keep verification read-only; never save or modify the active Writer document or sidecar.
 - [x] Add Rust and Python tests for identity pinning, mismatched local account, integrity-only verification, tampering, missing/malformed sidecars, symlink rejection, and no-save behavior.
-- [ ] Add a separate trusted-public-key manager for multiple trusted signers and external trust sources.
+- [x] Persist a separate public-only trusted-signer store with bounded/schema-validated entries and atomic no-clobber writes.
+- [x] Add explicit UNO trust/untrust confirmations and allow multiple signer identities independently of the selected account.
+- [x] Derive signer public keys from locked local/imported Majik Key accounts; never copy private keys, recovery phrases, or passphrases.
+- [x] Keep trust entries independent from account removal and never auto-trust envelope-embedded keys.
+- [x] Test trust persistence, safe metadata listing, algorithm coverage, duplicate rejection, invalid public keys, removal, and trusted-store verification.
+- [ ] Add a user-supplied public-key/contact import format and integrations with external trust directories.
 - [ ] Verify historical multi-revision sidecars using archived revision bytes; the current MVP rejects more than one document revision.
 - [ ] Add an explicit sidecar chooser and recovery flow for moved/swapped sidecars.
 - [ ] Add a headless LibreOffice end-to-end test and interactive Writer verification tests.

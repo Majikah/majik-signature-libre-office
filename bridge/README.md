@@ -16,9 +16,10 @@ The bridge implements the Rust-side Majik Key lifecycle and the first Writer det
 - Verify adjacent `.mjksig` sidecars by streaming the saved Writer document through every V2 signature-record verifier.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
-- Persist only passphrase-encrypted account JSON in the per-user data directory.
+- Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
+- Pin multiple signer identities from local/imported Majik Key accounts after an explicit confirmation; no unlock is required to read public keys.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, multi-revision archive-assisted verification, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
+Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, multi-revision archive-assisted verification, sidecar selection/recovery, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -72,6 +73,9 @@ Other operations:
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
+    {"protocol_version":1,"op":"trust_signer_list"}
+    {"protocol_version":1,"op":"trust_signer_add","fingerprint":"<local Majik Key fingerprint>"}
+    {"protocol_version":1,"op":"trust_signer_remove","signer_id":"<pinned signer fingerprint>"}
     {"protocol_version":1,"op":"shutdown"}
 
 ## Import classification
@@ -101,7 +105,7 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 
 ## Detached verification trust
 
-The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. A selected local account is used as an independent caller trust source only when its fingerprint and public-key set match the signature record. Public keys remain available when the account is locked, so verification does not unlock private keys. If no matching local account is selected, the SDK verifies using public keys carried by the envelope and the result is labeled integrity_only; embedded public keys never establish identity.
+The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. The selected local account remains an independent caller trust source when it matches the signer. In addition, the persistent trusted-signer store can pin multiple signers independently of the selected account. Users explicitly add an account through Manage Trusted Signers; the bridge extracts every supported signature public key from that account while locked and stores only the signer ID, label, algorithm IDs, and public-key descriptors. Removing an account does not remove its trust entry. Embedded public keys are still used only for integrity-only verification unless they independently match a pinned trust descriptor.
 
 ## Security boundaries
 
@@ -109,6 +113,8 @@ The verify_document_detached operation streams the saved Writer file against its
 - Raw JSONL request, decoded import, and serialized response buffers use zeroizing storage.
 - The generated mnemonic response is plaintext by design; the UI must keep it transient and clear it when the recovery flow ends.
 - Account files contain only the upstream Majik Key passphrase-encrypted account JSON.
+- Trusted-signer files contain public verification keys only and are stored separately from account vaults. They are written atomically with owner-only POSIX permissions; trust is never inferred from an embedded signature key.
+- The trusted-signer UI requires explicit confirmation to add or remove a pin. Trust entries survive local account removal until explicitly removed.
 - The bridge does not write mnemonics or passphrases to disk.
 - Never put secrets in argv, environment variables, UNO preferences, logs, or temporary files.
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.

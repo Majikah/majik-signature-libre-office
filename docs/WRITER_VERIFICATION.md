@@ -12,7 +12,7 @@ The first implementation supports a current document revision. It rejects envelo
 2. Open the Majik Signature dashboard and choose Verify Document.
 3. The extension resolves the local file path and asks the Rust bridge to inspect the adjacent sidecar. For report.odt, the sidecar name is report.odt.mjksig.
 4. Rust validates the source and sidecar paths, parses the MJKSIG container, checks envelope integrity, and streams the exact saved document bytes through each signer record's verifier.
-5. The UI reports whether cryptographic integrity passed and separately whether signer identities were pinned to the selected local Majik Key account.
+5. The UI reports whether cryptographic integrity passed and separately whether signer identities were pinned to the selected local account or the persistent trusted-signer store.
 
 The verification workflow never calls store() or saves the active document. Unsaved changes are rejected so that the displayed document state cannot be confused with the bytes being verified. Read-only documents may be verified.
 
@@ -21,11 +21,13 @@ The verification workflow never calls store() or saves the active document. Unsa
 The result includes these fields:
 
 - integrity_valid: the signer records verified against the supplied document bytes, and the applicable envelope policy, revision, and seal integrity checks passed.
-- identity_trusted: every signer record matched the independently selected local Majik Key account's fingerprint and public keys.
+- identity_trusted: every signer record matched an independent local trust source: the selected Majik Key account or a persistent trusted-signer entry.
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
-- signatures: per-signer validity, algorithm list, and key source (caller or embedded).
+- signatures: per-signer validity, algorithm list, and key source (caller, trusted_store, or embedded).
 
-A selected local account is used as a trust source only when the signer fingerprint matches. Other signers are checked using the public keys carried in the envelope, but those keys are not treated as trusted identities. A valid signature using only embedded public keys is reported as integrity_only, not identity-verified. A selected local account that does not match the signer does not make that signer trusted.
+A selected local account is used as a caller trust source only when the signer fingerprint and algorithm-indexed public-key set match. The persistent trusted-signer store can independently pin multiple signer identities, so verification no longer depends on which account is selected. Users add an account through **Manage Trusted Signers** and confirm the pin explicitly. The Rust bridge extracts all supported signature public keys from the account while it is locked and persists only the signer ID, non-secret label, algorithm IDs, and public-key descriptors. Private keys, phrases, and passphrases are never copied. Imported encrypted account JSON or MJKKEY files can therefore be used as external signer sources without unlocking them.
+
+Trust entries are independent of the local account list: removing an account does not remove its explicit trust entry. Users must separately remove a pin through the trust manager. Embedded keys remain integrity-only unless they exactly match an independently pinned signer descriptor; an envelope can never add its own signer to the trust store.
 
 ## Resource and file-safety behavior
 
@@ -41,22 +43,22 @@ A selected local account is used as a trust source only when the signer fingerpr
 
 | trust_status | Meaning |
 | --- | --- |
-| identity_pinned | All signer records verified and every signer matched the selected local account trust source. |
-| partially_trusted | Cryptographic integrity passed, but only some signer identities matched the selected local account. |
+| identity_pinned | All signer records verified and every signer matched an independent local trust source. |
+| partially_trusted | Cryptographic integrity passed, but only some signer identities matched the selected account or persistent trusted-signer store. |
 | integrity_only | Cryptographic integrity passed using envelope public keys, but no signer identity was independently pinned. |
 | invalid | A document digest, signature, policy, revision, or seal check failed. |
 
-A successful integrity-only result does not establish a person's identity, authority, affiliation, or legal status. The selected local account is a user-controlled trust input, not a certificate authority or external identity provider.
+A successful integrity-only result does not establish a person's identity, authority, affiliation, or legal status. The selected local account and persistent trusted-signer store are user-controlled trust inputs, not a certificate authority or external identity provider.
 
 ## Current limitations and follow-up
 
 - One adjacent sidecar is discovered automatically; no sidecar picker or swapped-artifact recovery flow is provided.
 - Historical multi-revision envelopes are rejected until archived-revision verification is integrated.
-- Public-key trust is sourced from the selected local account only. A separate trusted-public-key manager is not implemented.
+- The local trust store is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider. Protect the operating-system user account; same-user malware or a user with write access can alter local trust data.
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
 - Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
 - Calc/Impress and embedded-envelope verification are not included.
 
 ## Tests
 
-Rust tests cover selected-account identity pinning, integrity-only verification with embedded keys, document tampering, missing/malformed sidecars, and sidecar symlink rejection. Python tests cover saved/unchanged Writer state, refusal of unsaved edits, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
+Rust tests cover selected-account and trusted-store identity pinning, trust-store persistence and validation, integrity-only verification with embedded keys, document tampering, missing/malformed sidecars, and sidecar symlink rejection. Python tests cover saved/unchanged Writer state, refusal of unsaved edits, remote/non-Writer inputs, confirmation that verification never saves or mutates the document, and metadata-only trust dialog rendering.

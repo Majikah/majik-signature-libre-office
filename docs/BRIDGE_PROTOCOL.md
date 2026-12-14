@@ -38,7 +38,10 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
-| verify_document_detached | source_path | Verifies the adjacent .mjksig sidecar by streaming the saved document bytes; uses the selected local account as a caller trust source only for matching signer fingerprints. |
+| verify_document_detached | source_path | Verifies the adjacent .mjksig sidecar using the selected local account and independently pinned trusted signers; embedded keys remain integrity-only. |
+| trust_signer_list | — | Lists locally pinned signer metadata without exposing public-key bytes. |
+| trust_signer_add | fingerprint | Explicitly pins supported signature public keys from an existing local Majik Key account; the account may be locked. |
+| trust_signer_remove | signer_id | Removes a local trust decision without removing or changing the source account. |
 | shutdown | — | Locks all in-memory accounts and terminates the process. |
 
 ## Recovery vs existing-account import
@@ -83,7 +86,7 @@ Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_mod
 
 Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
 
-The first UNO integration supports saved local Writer documents only. Calc/Impress, detached verification, live progress, and in-flight cancellation are not implemented by this operation.
+The first UNO integration supports saved local Writer documents only. Calc/Impress, live progress, and in-flight cancellation are not implemented by this signing operation.
 
 ## Detached Writer verification
 
@@ -100,6 +103,7 @@ The bridge automatically resolves the adjacent sidecar as report.odt.mjksig. The
 - Streams the exact document bytes through every V2 signature record verifier using 1 MiB chunks; documents are capped at 100 GiB.
 - Checks envelope structure, policy integrity, revision integrity, version-chain integrity, and seal integrity when a seal is present.
 - Uses the selected local Majik Key as an independent caller trust source only when the signer fingerprint matches and its public-key set matches the signature algorithms.
+- Checks the persistent trusted-signer store for an explicit signer-ID pin and requires complete public-key coverage for the algorithms in that record.
 - Checks other signature records against the public keys carried by the envelope but labels those keys as embedded/untrusted.
 - Rechecks source file identity, size, and modification state. It does not modify the source or sidecar.
 
@@ -112,7 +116,7 @@ Success includes:
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
 - signatures: per-signer validity, key_source (caller or embedded), algorithm list, timestamp, and reason.
 
-An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted.
+An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted. A match from the persistent trusted-signer store is reported with key_source=trusted_store; the selected account retains key_source=caller. A multi-signer result can contain both sources and is reported as mixed.
 
 Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, revision_history_not_supported, document_too_large, and document_changed_during_verification.
 
@@ -136,6 +140,8 @@ Clients branch on stable error codes, not English error messages.
 - The raw JSONL request buffer is zeroized after parsing.
 - Decoded import bytes and response buffers use zeroizing storage where available.
 - Mnemonic generation returns recovery words by design; the UI must keep them transient and clear them when the recovery flow ends.
-- Only passphrase-encrypted account JSON is written to local storage.
+- Only passphrase-encrypted account JSON is written to the account store.
+- The separate trusted-signer directory stores public verification-key descriptors only. Entries are written atomically, bounded, schema-validated, and are never populated automatically from embedded signature data.
+- Imported encrypted Majik Key accounts can be explicitly pinned while locked; removing the imported account does not erase the independent trust decision.
 - The upstream MJKKEY serializer locks the account before export.
 - Removing an encrypted file is not forensic erasure.

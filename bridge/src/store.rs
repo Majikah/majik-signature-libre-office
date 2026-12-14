@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
-use crate::BridgeError;
+use crate::{trust::TrustedSignerStore, BridgeError};
+use majik_signature::{MajikSignature, SignatureHandlerRegistry};
 
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const REQUIRED_SIGNING_KEYS: [KeyId; 2] = [KeyId::Ed25519, KeyId::MlDsa87];
@@ -22,6 +23,7 @@ pub(crate) struct AccountStore {
     root: PathBuf,
     accounts: BTreeMap<String, MajikKey>,
     selected: Option<String>,
+    trusted_signers: TrustedSignerStore,
 }
 
 impl AccountStore {
@@ -119,10 +121,12 @@ impl AccountStore {
             }
         }
 
+        let trusted_signers = TrustedSignerStore::open(root.join("trusted-signers"))?;
         Ok(Self {
             root,
             accounts,
             selected: None,
+            trusted_signers,
         })
     }
 
@@ -304,13 +308,57 @@ impl AccountStore {
         crate::document::sign_document_detached(source_path, account)
     }
 
-    /// Verifies an adjacent detached sidecar using the selected local account as an optional trust source.
+    /// Explicitly pins all supported signature public keys from a local account, including when locked.
+    pub(crate) fn trust_signer_from_account(
+        &mut self,
+        fingerprint: &str,
+    ) -> Result<Value, BridgeError> {
+        let account = self.accounts.get(fingerprint).ok_or_else(|| {
+            BridgeError::new(
+                "account_not_found",
+                "The requested local Majik Key account was not found.",
+            )
+        })?;
+        let available = account.available_keys(None);
+        let algorithms = SignatureHandlerRegistry::list()
+            .iter()
+            .filter(|algorithm| available.iter().any(|key| key.as_str() == algorithm.id))
+            .map(|algorithm| algorithm.id.to_owned())
+            .collect::<Vec<_>>();
+        if algorithms.is_empty() {
+            return Err(BridgeError::new(
+                "trusted_signer_keys_missing",
+                "This account does not contain any signing public keys supported by the current Signature SDK.",
+            ));
+        }
+        let signer = MajikSignature::expected_signer_from_key_with_algorithms(account, &algorithms)
+            .map_err(|_| {
+                BridgeError::new(
+                    "trusted_signer_keys_unavailable",
+                    "The account's supported signing public keys could not be read safely.",
+                )
+            })?;
+        self.trusted_signers.add(signer, account.label().to_owned())
+    }
+
+    /// List independently approved trusted signers without exposing their public-key bytes.
+    pub(crate) fn trusted_signers_list(&self) -> Vec<Value> {
+        self.trusted_signers.list()
+    }
+
+    /// Remove a pinned signer. This operation does not modify the corresponding local account.
+    pub(crate) fn untrust_signer(&mut self, signer_id: &str) -> Result<(), BridgeError> {
+        self.trusted_signers.remove(signer_id)
+    }
+
+    /// Verify using the selected account and every explicitly pinned public signer descriptor.
     pub(crate) fn verify_document_detached(&self, source_path: &str) -> Result<Value, BridgeError> {
         let trusted_key = self
             .selected
             .as_deref()
             .and_then(|fingerprint| self.accounts.get(fingerprint));
-        crate::document::verify_document_detached(source_path, trusted_key)
+        let trusted_signers = self.trusted_signers.descriptors();
+        crate::document::verify_document_detached(source_path, trusted_key, &trusted_signers)
     }
 
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.
