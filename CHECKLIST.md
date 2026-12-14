@@ -131,7 +131,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Distinguish integrity-only, partially trusted, identity-pinned, and invalid results.
 - [x] Reject unsaved/modified, remote, non-Writer, symlink/reparse-point, malformed, missing, and oversized inputs.
 - [x] Keep verification read-only; never save or modify the active Writer document or sidecar.
-- [x] Add Rust and Python tests for identity pinning, mismatched local account, integrity-only verification, tampering, missing/malformed sidecars, symlink rejection, and no-save behavior.
+- [x] Add Rust and Python tests for identity pinning, mismatched local account, integrity-only verification, tampering, missing/malformed sidecars, selected-sidecar recovery, symlink rejection, and no-save behavior.
 - [x] Persist a separate public-only trusted-signer store with bounded/schema-validated entries and atomic no-clobber writes.
 - [x] Add explicit UNO trust/untrust confirmations and allow multiple signer identities independently of the selected account.
 - [x] Derive signer public keys from locked local/imported Majik Key accounts; never copy private keys, recovery phrases, or passphrases.
@@ -139,7 +139,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Test trust persistence, safe metadata listing, algorithm coverage, duplicate rejection, invalid public keys, removal, and trusted-store verification.
 - [ ] Add a user-supplied public-key/contact import format and integrations with external trust directories.
 - [x] Verify historical multi-revision sidecars using retained prior files and bounded-memory streaming; older revisions remain commitment-only until matching original bytes are supplied.
-- [ ] Add an explicit sidecar chooser and recovery flow for moved/swapped sidecars.
+- [x] Offer an explicit, per-verification sidecar recovery picker for moved, renamed, or incorrectly paired sidecars; verify selected paths without replacing or persisting them.
 - [ ] Add a headless LibreOffice end-to-end test and interactive Writer verification tests.
 - [ ] Add live progress and in-flight cancellation to the bridge transport.
 - [ ] Add explicit format-handler fixtures for ODT and DOCX; expand only after compatibility tests.

@@ -38,8 +38,8 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
-| verify_document_detached | source_path | Verifies latest document bytes and historical signed commitments in the adjacent .mjksig sidecar using the selected local account and independently pinned trusted signers. |
-| verify_document_revision_history | source_path, revision_paths | Streams retained historical files, matches their content hashes to the envelope revision chain, and verifies the associated signed digests. |
+| verify_document_detached | source_path, optional sidecar_path | Verifies latest document bytes and historical signed commitments. Uses the adjacent .mjksig by default or validates an explicitly selected sidecar path. |
+| verify_document_revision_history | source_path, revision_paths, optional sidecar_path | Streams retained historical files against the revision chain, using the adjacent sidecar by default or the explicitly selected sidecar path. |
 | trust_signer_list | — | Lists locally pinned signer metadata without exposing public-key bytes. |
 | trust_signer_add | fingerprint | Explicitly pins supported signature public keys from an existing local Majik Key account; the account may be locked. |
 | trust_signer_remove | signer_id | Removes a local trust decision without removing or changing the source account. |
@@ -96,11 +96,12 @@ The first UNO integration supports saved local Writer documents only. Calc/Impre
 Request:
 
     {"protocol_version":1,"request_id":"r3","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
+    {"protocol_version":1,"request_id":"r3b","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
 
-The bridge automatically resolves the adjacent sidecar as report.odt.mjksig. The operation:
+The bridge resolves the adjacent sidecar as report.odt.mjksig unless the request includes an explicit sidecar_path. An explicit sidecar path is intended for moved or incorrectly paired artifacts; the bridge independently validates it as a separate regular local file. The operation:
 
 - Requires an absolute path to an unchanged local regular file and rejects final-component symlinks/reparse points.
-- Opens the adjacent sidecar as a regular local file and rejects symlinks, special files, missing sidecars, malformed envelopes, and oversized sidecars.
+- Opens the selected or adjacent sidecar as a regular local file and rejects symlinks, special files, source/sidecar aliasing, missing files, malformed envelopes, and oversized sidecars.
 - Streams the exact current document bytes through the V2 signature records associated with the latest revision using 1 MiB chunks; documents are capped at 100 GiB.
 - Verifies older records as signed commitments against the envelope revision chain. This checks the signature over the digest but does not claim to verify unavailable historical file bytes.
 - Checks envelope structure, policy integrity, revision integrity, version-chain integrity, and seal integrity when a seal is present.
@@ -109,7 +110,7 @@ The bridge automatically resolves the adjacent sidecar as report.odt.mjksig. The
 - Checks other signature records against the public keys carried by the envelope but labels those keys as embedded/untrusted.
 - Rechecks source file identity, size, and modification state. It does not modify the source or sidecar.
 
-The operation accepts at most 32 signer records and 16 MiB sidecars. For multi-revision envelopes it verifies the latest document and reports older signature records as commitment-only until prior file bytes are supplied. The response includes revision_count, history_verification_status, history_verification_complete, historical_revisions, and archive_files.
+The operation accepts at most 32 signer records and 16 MiB sidecars. The optional sidecar_path must be absolute and resolve to a separate regular local file; it is opened without following the final symlink/reparse point and rechecked after verification. For multi-revision envelopes it verifies the latest document and reports older signature records as commitment-only until prior file bytes are supplied. The response includes revision_count, history_verification_status, history_verification_complete, historical_revisions, and archive_files.
 
 Success includes:
 
@@ -120,7 +121,13 @@ Success includes:
 
 An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted. A match from the persistent trusted-signer store is reported with key_source=trusted_store; the selected account retains key_source=caller. A multi-signer result can contain both sources and is reported as mixed.
 
-Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, document_too_large, and document_changed_during_verification.
+Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, invalid_signature_sidecar_path, signature_sidecar_is_document, document_too_large, and document_changed_during_verification.
+
+### Explicit sidecar selection
+
+For a moved, renamed, or incorrectly paired sidecar, the extension may ask the user to select another file and send its absolute path in sidecar_path. This field is optional for both verification operations; older clients that omit it continue to use the adjacent sidecar. A selected sidecar is never copied, moved, renamed, or overwritten by verification.
+
+The selected path must resolve to a regular local file separate from the document. The bridge rejects symbolic links/reparse points, special files, and paths that identify the document itself. It enforces the same 16 MiB limit, parses and validates the envelope, verifies the exact current document bytes, and checks the sidecar's identity and modification state after processing. A different candidate is not accepted merely because it was selected; its signatures must verify against the open document.
 
 ### verify_document_revision_history
 

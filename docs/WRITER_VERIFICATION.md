@@ -6,16 +6,18 @@ The Writer verifier supports detached .mjksig sidecars with one or more V2 docum
 
 There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous Writer documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
 
-Calc, Impress, embedded-envelope verification, and sidecar browsing/recovery are not included.
+Calc, Impress, and embedded-envelope verification are not included.
 
 ## User workflow
 
 1. Open the Writer document and save it. It must have no unsaved changes.
 2. Open the Majik Signature dashboard and choose Verify Document.
-3. The extension locates the adjacent sidecar. For report.odt, this is report.odt.mjksig.
+3. The extension first checks the adjacent sidecar. For report.odt, this is report.odt.mjksig. If it is missing or malformed, LibreOffice asks whether to locate another sidecar. If the adjacent sidecar has a structurally sound envelope but its signature does not match this document, the user may also explicitly request an alternate-sidecar check.
 4. Rust validates the file paths and envelope, verifies the latest saved document bytes using bounded streaming reads, and checks the policy, revision, version-chain, and optional seal integrity.
 5. For an envelope with historical revisions, the bridge also verifies each older signature as a signed commitment. The UI reports that these earlier files are not yet content-verified.
 6. The extension offers a multi-select file picker for retained historical document versions. Selecting files starts a separate archive-assisted streaming verification. Cancelling or selecting no files preserves the commitment-only result.
+
+An alternate sidecar is used only for the current verification request; it is not copied, moved, renamed, or set as a persistent default. The bridge validates the selected absolute path as a regular local file separate from the Writer document, rejects symbolic links/reparse points and special files, and rechecks file identity and modification state after reading. A selected file is not accepted simply because the user chose it: its signatures still have to verify against the exact saved document bytes.
 
 Filenames and selection order are not trusted as proof that a file is a revision. Rust hashes each supplied regular file and matches its algorithm-tagged digest to the signed revision chain. Only a matching digest can upgrade a historical revision to content-verified.
 
@@ -75,7 +77,7 @@ A failed current-document, signature, policy, revision-chain, or seal check prod
 
 ## Current limitations and follow-up
 
-- One adjacent sidecar is discovered automatically; no sidecar picker or moved/swapped-artifact recovery flow is provided.
+- An alternate sidecar can be selected for an individual recovery attempt. The extension does not repair, copy, move, or persist a replacement sidecar path.
 - The user must retain historical file copies outside the sidecar and select them for archive-assisted verification. No previous file data is reconstructed from the envelope.
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
 - Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
@@ -84,4 +86,4 @@ A failed current-document, signature, policy, revision-chain, or seal check prod
 
 ## Tests
 
-Rust tests cover single-revision detached verification, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, selected-account and trusted-store identity pinning, trust-store persistence, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged Writer state, multi-select historical file selection, cancellation, duplicate/current-file rejection, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
+Rust tests cover single-revision detached verification, explicit moved/renamed sidecar verification, document/sidecar alias rejection, selected-sidecar symlink rejection, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, selected-account and trusted-store identity pinning, trust-store persistence, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged Writer state, missing/mismatched-sidecar recovery prompts, alternate-sidecar path selection, cancellation, multi-select historical file selection, duplicate/current-file rejection, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
