@@ -1,6 +1,6 @@
 # Majik Signature for LibreOffice — Masterplan
 
-**Status:** Scaffold / pre-alpha  
+**Status:** Phase 1 Rust key-lifecycle bridge proof of concept / pre-alpha  
 **Repository:** [Majikah/majik-signature-libre-office](https://github.com/Majikah/majik-signature-libre-office)  
 **Distribution goal:** Installable LibreOffice `.oxt` package and a listing in the official LibreOffice Extensions catalog.
 
@@ -184,6 +184,8 @@ When no usable account exists, guide the user through **Create New Key** or **Im
 **Gate:** approved architecture notes, key-source compatibility matrix, dependency inventory, and explicit unresolved decisions.
 
 ### Phase 1 — Majik Key lifecycle and Rust bridge proof of concept
+
+**Current implementation on feat/rust-bridge-key-lifecycle:** a Rust JSONL process, versioned request/response model, direct Majik Key API integration, phrase generation and account creation, mnemonic backup JSON and JSON-only ZIP recovery, encrypted account JSON and MJKKEY import, local encrypted persistence, account list/select/lock/unlock/export/remove, and Ed25519 + ML-DSA-87 readiness reporting. The MajikByte PNG codec, GUI/UNO integration, signing commands, cancellation, and OS credential-store integration remain outstanding. The branch CI workflow must pass before merging this phase.
 
 - Build a local Rust bridge around the existing Majik Key and Majik Signature crates.
 - Support create/restore from direct 12/24-word mnemonics with a new vault passphrase.
