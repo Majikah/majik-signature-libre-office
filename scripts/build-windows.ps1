@@ -112,6 +112,19 @@ if ($RepositoryRootComparison.StartsWith(
     throw "OutputDirectory cannot be a parent of the repository because the build clears it before starting."
 }
 
+foreach ($ProtectedDirectory in @(".git", "bridge", "extension", "tests", "scripts", "docs")) {
+    $ProtectedPath = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $ProtectedDirectory)).TrimEnd([char[]]@('', '/'))
+    if (
+        [string]::Equals($OutputPathComparison, $ProtectedPath, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $OutputPathComparison.StartsWith(
+            ($ProtectedPath + [System.IO.Path]::DirectorySeparatorChar),
+            [System.StringComparison]::OrdinalIgnoreCase
+        )
+    ) {
+        throw "OutputDirectory cannot be inside a source or repository metadata directory: $ProtectedDirectory"
+    }
+}
+
 if (Test-Path -LiteralPath $OutputPath) {
     $ExistingOutput = Get-Item -LiteralPath $OutputPath -Force
     if (-not $ExistingOutput.PSIsContainer) {
