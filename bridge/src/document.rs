@@ -780,7 +780,7 @@ mod tests {
                 let original = b"writer detached verification fixture\n";
                 fs::write(&document, original).expect("write source document");
 
-                let key = ready_key();
+                let mut key = ready_key();
                 sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
                     .expect("create detached sidecar");
 
