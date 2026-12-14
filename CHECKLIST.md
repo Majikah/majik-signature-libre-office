@@ -73,7 +73,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Keep passphrases and recovery phrases out of command-line arguments, environment variables, logs, and persistent files.
 - [x] Implement protected input channel for secret material.
 - [ ] Minimize secret copies and zeroize/lock secret material after use, error, cancellation, and session exit.
-- [ ] Use Rust file/stream APIs and bounded memory.
+- [x] Use Rust file/stream APIs and bounded memory for detached Writer signing (100 GiB ceiling, 1 MiB chunks).
 - [ ] Support cancellation and deterministic process cleanup.
 - [ ] Add bridge protocol and security tests.
 
@@ -86,23 +86,37 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [ ] Implement import wizard: backup picker or manual phrase/account input.
 - [ ] Add key account manager and active-account selector.
 - [ ] Display supported key profile and account lock/readiness state.
-- [ ] Implement active-document and URL validation.
-- [ ] Handle unsaved documents and save prompts.
+- [x] Implement active Writer document and local file URL validation.
+- [x] Reject unsaved documents and store pending edits before reading the saved file.
 - [ ] Add accessible dialogs and actionable error states.
 - [ ] Keep Python free of cryptographic implementation and private-key parsing.
 - [ ] Avoid runtime package installation and undeclared system-Python assumptions.
 
 ## Signing
 
-- [ ] Gate signing on a selected, unlocked account.
-- [ ] Check selected profile's required private key IDs before starting.
+- [x] Gate signing on a selected, unlocked account.
+- [x] Check selected profile's required private key IDs before starting.
 - [ ] Implement protected key unlocking.
-- [ ] Use default Ed25519 + ML-DSA-87 hybrid profile when key material supports it.
-- [ ] Sign exact saved document bytes with detached signing.
-- [ ] Create a `.mjksig` sidecar without modifying the source document.
-- [ ] Protect existing sidecars from accidental overwrite.
-- [ ] Recheck source identity/metadata around file processing to detect replacement races.
+- [x] Use the default Ed25519 + ML-DSA-87 hybrid profile when key material supports it.
+- [x] Sign exact saved document bytes with the V2 streaming detached-signing API.
+- [x] Create an adjacent `.mjksig` sidecar without modifying the source document.
+- [x] Protect existing sidecars from accidental overwrite using no-clobber commit semantics.
+- [x] Recheck source identity/metadata around file processing to detect replacement races.
 - [ ] Display signer and operation details without implying identity trust.
+
+## Phase 3 — Writer detached signing MVP
+
+- [x] Add the Rust JSONL operation for detached signing of one local file.
+- [x] Enforce selected account, unlocked state, and Ed25519 + ML-DSA-87 key readiness in Rust.
+- [x] Stream exact saved document bytes through the Majik Signature V2 detached batch API.
+- [x] Add an adjacent .mjksig sidecar using atomic no-clobber commit semantics.
+- [x] Preserve the source document and reject symlink/reparse-point sources.
+- [x] Detect source file identity, size, or modification changes during signing.
+- [x] Save pending Writer edits and reject unsaved, read-only, remote, and non-Writer documents.
+- [x] Enable the dashboard signing action only when the selected account is hybrid-ready.
+- [ ] Add live progress and in-flight cancellation to the bridge transport.
+- [ ] Add a headless LibreOffice end-to-end test that drives the signing action with an unlocked test account.
+- [ ] Complete interactive Writer testing on supported desktop platforms.
 
 ## Verification
 
@@ -129,7 +143,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [ ] Decide multi-platform bundle vs per-platform package strategy.
 - [ ] Build native Rust helpers reproducibly for declared targets.
 - [ ] Test install, update, disable, enable, and uninstall with Extension Manager/`unopkg`.
-- [ ] Add Python unit tests and Rust bridge tests.
+- [x] Add Python document-adapter unit tests and Rust detached-signing/verification tests.
 - [ ] Add key import, backup codec, MJKKEY, and TypeScript/Rust interoperability tests.
 - [ ] Add LibreOffice headless/UNO integration tests.
 - [ ] Add cross-platform CI and supported-version matrix.
@@ -168,7 +182,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Register Majik Signature menu commands for Writer, Calc, and Impress.
 - [x] Add a native UNO dashboard with the Majik Signature palette.
 - [x] Request Fira Sans through UNO FontDescriptor with host font fallback.
-- [x] Keep signing and verification disabled until real workflows are wired.
+- [x] Enable Sign Document only for an unlocked hybrid-ready account; keep Verify Document disabled until verification is implemented.
 - [ ] Validate Addons.xcu registration and dialogs in real LibreOffice installations.
 - [x] Connect the persistent Rust bridge process and expose live account state in the UNO source (platform binary staging is tracked under packaging).
 - [x] Implement native create, direct phrase restore, supported file import, select, unlock, and lock dialogs.
@@ -199,7 +213,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Add Linux x86-64, Windows x86-64, and macOS arm64 OXT build targets.
 - [x] Add OXT SHA-256 sidecar generation.
 - [x] Add a headless LibreOffice installation and UNO protocol-handler lookup smoke test on Linux.
-- [ ] Obtain a green multi-platform package workflow run.
+- [x] Obtain a green multi-platform package workflow run (PR #5 baseline).
 - [ ] Verify Writer/Calc/Impress menus and dialogs in interactive LibreOffice on supported desktop OSes.
 - [ ] Commit the generated Cargo.lock before producing any tagged/reproducible release build.
 - [ ] Confirm binary redistribution notices and target OS compatibility requirements.
