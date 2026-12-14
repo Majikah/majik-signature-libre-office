@@ -340,6 +340,14 @@ impl AccountStore {
     }
 }
 
+
+impl Drop for AccountStore {
+    /// Ensure in-memory private key material is locked even on an unexpected early return.
+    fn drop(&mut self) {
+        self.lock_all();
+    }
+}
+
 fn account_summary(account: &MajikKey) -> Value {
     let available = account
         .available_keys(None)
