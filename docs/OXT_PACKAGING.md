@@ -44,6 +44,8 @@ The final package name includes the extension version and target, for example:
 
 ## Automated validation
 
+The three-platform OXT matrix runs only on pushes to `main` (normally the result of merging a pull request). It does not run for pull-request events, other branches, or manual dispatches. Pull requests still receive the separate Rust bridge CI and UNO shell checks, avoiding duplicate native OXT builds on every proposed change.
+
 Every target build runs Rust formatting, tests, Clippy, release compilation, Python syntax compilation, OXT construction, and archive validation.
 
 The Linux x86-64 job also installs LibreOffice Writer and the Python UNO runtime, then:

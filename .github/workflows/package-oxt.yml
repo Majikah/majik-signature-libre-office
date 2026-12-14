@@ -1,24 +1,17 @@
 name: Build LibreOffice OXT
 
 on:
-  pull_request:
-    paths:
-      - "bridge/**"
-      - "extension/**"
-      - "scripts/package_oxt.py"
-      - "tests/**"
-      - ".github/workflows/package-oxt.yml"
+  # Build platform OXT artifacts only after changes reach main.
+  # Pull requests are covered by the separate Rust bridge and Python shell CI workflows.
   push:
     branches:
       - main
-      - build/oxt-packaging-matrix
     paths:
       - "bridge/**"
       - "extension/**"
       - "scripts/package_oxt.py"
       - "tests/**"
       - ".github/workflows/package-oxt.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
