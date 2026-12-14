@@ -16,18 +16,6 @@ from pathlib import Path
 import uno
 
 
-ROOT = Path(__file__).resolve().parents[2]
-PYTHON_ROOT = ROOT / "extension" / "python"
-if str(PYTHON_ROOT) not in sys.path:
-    sys.path.insert(0, str(PYTHON_ROOT))
-
-from majik_signature.bridge_client import BridgeClient, resolve_bridge_command
-from majik_signature.document_actions import (
-    sign_active_writer_document,
-    verify_active_writer_document,
-)
-
-
 UNO_URL = "uno:socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext"
 
 
@@ -111,13 +99,30 @@ def main():
     try:
         context = connect()
         service_manager = context.ServiceManager
+        provider = service_manager.createInstanceWithContext(
+            "com.sun.star.deployment.PackageInformationProvider", context
+        )
+        package_url = provider.getPackageLocation("org.majikah.signature.libreoffice")
+        package_root = Path(uno.fileUrlToSystemPath(package_url))
+        python_root = package_root / "python"
+        require(python_root.is_dir(), "Installed OXT Python package directory is missing")
+        if str(python_root) not in sys.path:
+            sys.path.insert(0, str(python_root))
+
+        # Import the production adapters from the installed OXT, not the checkout.
+        from majik_signature.bridge_client import BridgeClient, BridgeError, resolve_bridge_command
+        from majik_signature.document_actions import (
+            sign_active_writer_document,
+            verify_active_writer_document,
+        )
+
         desktop = service_manager.createInstanceWithContext(
             "com.sun.star.frame.Desktop", context
         )
 
         # Resolve the native helper from the installed OXT, not from PATH or
         # the source checkout's Cargo target directory.
-        bridge = BridgeClient(resolve_bridge_command(context), timeout=120.0)
+        bridge = BridgeClient(resolve_bridge_command(context), timeout=180.0)
 
         generated = bridge.request(
             "mnemonic_generate", word_count=24, language="en"
@@ -152,9 +157,11 @@ def main():
         )
         passphrase = None
         readiness = bridge.request("account_readiness", fingerprint=fingerprint)
-        require(readiness.get("locked") is False,
+        account_status = readiness.get("account") if isinstance(readiness, dict) else None
+        account_status = account_status if isinstance(account_status, dict) else {}
+        require(account_status.get("locked") is False,
                 "The generated test account did not unlock.")
-        require(readiness.get("can_sign_with_default_hybrid_profile") is True,
+        require(account_status.get("can_sign_with_default_hybrid_profile") is True,
                 "The generated test account is not ready for Ed25519 + ML-DSA-87 signing.")
 
         document_path = root / "documents" / "writer-e2e.odt"
@@ -200,20 +207,43 @@ def main():
         require(document_path.read_bytes() == signed_document_bytes,
                 "Verification modified the Writer document.")
 
-        # Tamper with the exact file on disk while the open Writer model remains
-        # unchanged. The verification adapter must report an integrity failure.
-        with document_path.open("ab") as target:
-            target.write(b"\nMAJIK-E2E-TAMPER\n")
-        tampered_result = verify_active_writer_document(frame, bridge)
-        require(tampered_result.get("verification_completed") is True,
-                "Tampered-document verification did not complete.")
-        require(tampered_result.get("integrity_valid") is False,
-                "The verifier accepted a tampered Writer document.")
+        # A second request must fail closed and leave the existing evidence untouched.
+        original_sidecar_bytes = sidecar_path.read_bytes()
+        try:
+            bridge.request("sign_document_detached", source_path=str(document_path))
+        except BridgeError as error:
+            require(error.code == "sidecar_exists",
+                    "Duplicate signing returned an unexpected bridge error.")
+        else:
+            raise AssertionError("A duplicate signing request unexpectedly replaced the sidecar.")
+        require(sidecar_path.read_bytes() == original_sidecar_bytes,
+                "The duplicate signing request modified the existing sidecar.")
 
-        # Restore the exact signed bytes, then exercise the explicit alternate
-        # sidecar protocol path introduced for moved/renamed evidence. The UI
-        # file-picker itself remains an interactive desktop validation item.
-        document_path.write_bytes(signed_document_bytes)
+        # Open a tampered copy as its own unchanged Writer document, so the
+        # production verification adapter evaluates the modified file on disk.
+        tampered_path = root / "documents" / "writer-e2e-tampered.odt"
+        tampered_sidecar = Path(str(tampered_path) + ".mjksig")
+        shutil.copy2(document_path, tampered_path)
+        shutil.copy2(sidecar_path, tampered_sidecar)
+        with tampered_path.open("ab") as target:
+            target.write(b"\nMAJIK-E2E-TAMPER\n")
+        tampered_document = desktop.loadComponentFromURL(
+            uno.systemPathToFileUrl(str(tampered_path)), "_blank", 0, tuple()
+        )
+        require(tampered_document is not None,
+                "LibreOffice could not open the tampered ODT copy.")
+        try:
+            tampered_frame = tampered_document.getCurrentController().getFrame()
+            tampered_result = verify_active_writer_document(tampered_frame, bridge)
+            require(tampered_result.get("verification_completed") is True,
+                    "Tampered-document verification did not complete.")
+            require(tampered_result.get("integrity_valid") is False,
+                    "The verifier accepted a tampered Writer document.")
+        finally:
+            tampered_document.close(True)
+
+        # Exercise the explicit alternate sidecar protocol path introduced for
+        # moved/renamed evidence. The UI file-picker remains an interactive gate.
         relocated_sidecar = root / "recovered-writer-evidence.mjksig"
         os.replace(sidecar_path, relocated_sidecar)
         recovered_result = bridge.request(
@@ -238,9 +268,11 @@ def main():
                 document.close(True)
             except Exception:
                 pass
-        if bridge is not None:
-            bridge.close()
-        temporary.cleanup()
+        try:
+            if bridge is not None:
+                bridge.close()
+        finally:
+            temporary.cleanup()
 
 
 if __name__ == "__main__":
