@@ -107,10 +107,13 @@ def _confirm_phrase(context, frame, mnemonic):
         164, 143, 58, 18, "Continue", DefaultButton=True, PushButtonType=1,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("continue").addActionListener(_ActionListener(dialog, lambda: None))
-    accepted = dialog.execute() != 0
+    accepted = {"continue": False}
+    dialog.getControl("continue").addActionListener(
+        _ActionListener(dialog, lambda: accepted.update(continue=True))
+    )
+    dialog.execute()
     dialog.dispose()
-    if not accepted:
+    if not accepted["continue"]:
         return False
 
     fields = [
@@ -152,9 +155,10 @@ def _create_account(context, frame, client):
     values = _form(
         context, frame, "Create a new Majik Key",
         [("label", "Account label (optional)", False, ""),
+         ("word_count", "Recovery phrase length (12 or 24)", False, "12"),
          ("passphrase", "New vault passphrase", True, ""),
          ("confirm", "Confirm passphrase", True, "")],
-        instructions="A new 12-word recovery phrase will be generated. Keep it offline; it is the root recovery secret.",
+        instructions="A new recovery phrase will be generated. Keep it offline; it is the root recovery secret.",
     )
     if values is None:
         return False
@@ -166,10 +170,17 @@ def _create_account(context, frame, client):
         if passphrase != values["confirm"]:
             _show(context, frame, "Passphrases do not match", "The two passphrase entries must match.")
             return False
-        generated = client.request("mnemonic_generate", word_count=12, language="en")
+        try:
+            word_count = int(values["word_count"].strip())
+        except (TypeError, ValueError):
+            word_count = 0
+        if word_count not in (12, 24):
+            _show(context, frame, "Invalid recovery length", "Choose either 12 or 24 words.")
+            return False
+        generated = client.request("mnemonic_generate", word_count=word_count, language="en")
         mnemonic = str(generated.get("mnemonic") or "")
-        if len(mnemonic.split()) != 12:
-            raise BridgeError("invalid_mnemonic_response", "The bridge did not return a valid 12-word phrase.")
+        if len(mnemonic.split()) != word_count:
+            raise BridgeError("invalid_mnemonic_response", "The bridge did not return the requested recovery phrase length.")
         confirmed = _confirm_phrase(context, frame, mnemonic)
         if not confirmed:
             _show(context, frame, "Recovery confirmation failed",
@@ -193,6 +204,8 @@ def _create_account(context, frame, client):
         passphrase = ""
         values.clear()
         mnemonic = ""
+        if "generated" in locals():
+            generated.clear()
 
 
 def _choose_import_file(context, frame):
