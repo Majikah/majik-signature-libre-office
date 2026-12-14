@@ -4,7 +4,7 @@ This is the local Rust process used by the LibreOffice extension to call the exi
 
 ## Current implementation
 
-The bridge implements the Rust-side Majik Key lifecycle and the first Writer signing operation:
+The bridge implements the Rust-side Majik Key lifecycle and the first Writer detached-signing and verification operations:
 
 - Generate 12- and 24-word recovery phrases using Majik Key-supported BIP-39 languages.
 - Create a new encrypted local account from a user-supplied or generated phrase.
@@ -97,7 +97,11 @@ The default hybrid signing profile requires:
 - classic:ed25519
 - pq:ml-dsa-87
 
-The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the result is not an independent identity trust decision.
+The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the signing result is not an independent identity trust decision.
+
+## Detached verification trust
+
+The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar. A selected local account is used as an independent caller trust source only when its fingerprint and public-key set match the signature record. Public keys remain available when the account is locked, so verification does not unlock private keys. If no matching local account is selected, the SDK verifies using public keys carried by the envelope and the result is labeled integrity_only; embedded public keys never establish identity.
 
 ## Security boundaries
 
