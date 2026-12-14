@@ -5,6 +5,8 @@ on:
     paths:
       - "bridge/**"
       - "docs/BRIDGE_PROTOCOL.md"
+      - "docs/BUILDING_ON_WINDOWS.md"
+      - "scripts/build-windows.ps1"
       - ".github/workflows/bridge-ci.yml"
   push:
     branches:
@@ -13,6 +15,8 @@ on:
     paths:
       - "bridge/**"
       - "docs/BRIDGE_PROTOCOL.md"
+      - "docs/BUILDING_ON_WINDOWS.md"
+      - "scripts/build-windows.ps1"
       - ".github/workflows/bridge-ci.yml"
   workflow_dispatch:
 
@@ -37,6 +41,24 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Validate local Windows OXT build script syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $scriptPath = Join-Path $env:GITHUB_WORKSPACE "scripts/build-windows.ps1"
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+              $scriptPath,
+              [ref]$tokens,
+              [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Error $_.Message }
+              exit 1
+          }
+          Write-Host "PowerShell build script syntax is valid."
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable

@@ -1,11 +1,22 @@
 # Build and validation scripts
 
-This directory will contain reproducible scripts for:
+## Windows local OXT build
 
-- Building the Rust bridge for declared targets.
-- Assembling the `.oxt` package.
-- Validating `description.xml`, `META-INF/manifest.xml`, and archive contents.
-- Installing/testing/removing the package in clean LibreOffice profiles.
-- Generating checksums and release metadata.
+Run the native Windows x86-64 build from the repository root:
 
-Scripts must fail closed on missing build inputs and must never package local secrets, user documents, caches, or untracked binaries.
+~~~powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+.\scripts\build-windows.ps1
+~~~
+
+The script builds the Rust bridge for x86_64-pc-windows-msvc, runs Rust formatting/tests/Clippy, compiles Python sources, runs Python unit tests, validates the extension XML, and packages/validates the Windows OXT with a SHA-256 sidecar.
+
+See [Building on Windows](../docs/BUILDING_ON_WINDOWS.md) for prerequisites, Visual Studio C++/Windows SDK setup, step-by-step instructions, output verification, installation, and troubleshooting.
+
+## Package builder
+
+package_oxt.py assembles the extension source tree with exactly one target-native Rust executable and validates the resulting archive. It supports the targets documented in [OXT packaging](../docs/OXT_PACKAGING.md).
+
+## Script requirements
+
+Scripts must fail closed on missing build inputs and must never package local secrets, user documents, caches, or arbitrary local binaries.

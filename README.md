@@ -88,6 +88,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
 - [OXT packaging](./docs/OXT_PACKAGING.md) — native target matrix, deterministic archive build, checksums, and installation tests.
+- [Local Windows build](./docs/BUILDING_ON_WINDOWS.md) — Windows requirements, PowerShell build steps, checksum verification, and LibreOffice installation.
 - [Writer signing](./docs/WRITER_SIGNING.md) — save-before-sign workflow, bounded streaming behavior, sidecar safety, and current limits.
 - [Writer verification](./docs/WRITER_VERIFICATION.md) — streaming sidecar verification, integrity vs identity trust, and current limitations.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
