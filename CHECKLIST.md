@@ -1,0 +1,158 @@
+# Project Checklist
+
+This checklist tracks delivery. Mark an item complete only when the implementation and its evidence exist.
+
+## Repository and requirements
+
+- [ ] Review and merge the initial scaffold.
+- [ ] Confirm project license and third-party license inventory.
+- [ ] Confirm the current LibreOffice Extensions catalog submission rules.
+- [ ] Define the minimum supported LibreOffice version.
+- [ ] Define initial operating systems and CPU architectures.
+- [ ] Inventory Majik Key create/import/unlock/backup APIs and Majik Signature signing APIs.
+- [ ] Review the Majik Signature Desktop and Majikah Solutions create/import onboarding flows.
+- [ ] Record bridge, account storage, key-unlock, PNG codec, Python-runtime, and packaging decisions.
+
+## Majik Key account lifecycle
+
+### Create from a phrase
+
+- [ ] Generate new 12-word BIP-39 mnemonic.
+- [ ] Generate new 24-word BIP-39 mnemonic.
+- [ ] Accept direct user-supplied 12-word mnemonic.
+- [ ] Accept direct user-supplied 24-word mnemonic.
+- [ ] Validate word count, wordlist language, and BIP-39 checksum before deriving keys.
+- [ ] Require a new vault passphrase when creating/recovering from a mnemonic.
+- [ ] Follow setup → reveal → confirm UX; require random-word confirmation for newly generated phrases.
+- [ ] Verify deterministic identity/fingerprint after recovery.
+- [ ] Create the account using the Rust Majik Key API and verify core/signing key availability.
+- [ ] Offer a deliberate recovery-backup export with clear plaintext mnemonic warnings.
+
+### Import existing accounts and backups
+
+- [ ] Import MajikByte PNG recovery backup.
+- [ ] Implement or adopt a compatible Rust `PngCodec`; the Rust crate currently provides the trait but not the codec.
+- [ ] Add TypeScript/Rust PNG interoperability fixtures and test vectors.
+- [ ] Import mnemonic backup JSON and validate its backup schema.
+- [ ] Import encrypted Majik Key account JSON and unlock with its existing passphrase.
+- [ ] Import portable `.mjkkey` account container and unlock with its existing passphrase.
+- [ ] Import desktop-compatible ZIP backup containing `backup.json`, `backup.png`, and README.
+- [ ] Bound ZIP input size, entry count, per-entry size, aggregate decompressed size, and compression ratio.
+- [ ] Reject duplicate/conflicting ZIP entries and mismatched JSON/PNG backup identities.
+- [ ] Detect mnemonic backup JSON vs encrypted account JSON by validated content/schema, not extension alone.
+- [ ] Never interpret a plaintext mnemonic backup as an encrypted account file or vice versa.
+- [ ] Preserve encrypted account identity/material when importing `.mjkkey` or encrypted account JSON.
+- [ ] Test corrupt, truncated, oversized, wrong-version, malformed, and wrong-passphrase files.
+
+### Account manager and readiness
+
+- [ ] Support multiple local Majik Key accounts.
+- [ ] Select an active account explicitly.
+- [ ] Display non-secret label, fingerprint, lock state, and available key IDs.
+- [ ] Add unlock, lock, remove, and account-switch flows.
+- [ ] Persist only encrypted account data and non-secret preferences/metadata.
+- [ ] Do not persist recovery phrases or passphrases.
+- [ ] Enforce the default hybrid profile's Ed25519 + ML-DSA-87 private-key requirements.
+- [ ] Check required key IDs for every selected profile before enabling signing.
+- [ ] Detect legacy/incomplete accounts and explain when the original mnemonic is required to add missing key material.
+- [ ] Test auto-lock/session cleanup and lock on shutdown.
+
+## Rust bridge
+
+- [ ] Specify and version the request/response contract.
+- [ ] Use Majik Key and Majik Signature Rust library APIs directly for key and signing operations.
+- [ ] Evaluate the existing `majik-key` CLI for standalone management, supported automation, diagnostics, and parity tests.
+- [ ] Do not invoke CLI operations that require plaintext mnemonic temp files or secret-bearing argv/environment variables.
+- [ ] Implement strict request validation and structured error codes.
+- [ ] Keep stdout machine-readable and send safe diagnostics to stderr.
+- [ ] Avoid shell execution and user-controlled command construction.
+- [ ] Keep passphrases and recovery phrases out of command-line arguments, environment variables, logs, and persistent files.
+- [ ] Implement protected input channel for secret material.
+- [ ] Minimize secret copies and zeroize/lock secret material after use, error, cancellation, and session exit.
+- [ ] Use Rust file/stream APIs and bounded memory.
+- [ ] Support cancellation and deterministic process cleanup.
+- [ ] Add bridge protocol and security tests.
+
+## LibreOffice extension shell and onboarding UI
+
+- [ ] Create the Python/UNO extension structure.
+- [ ] Register the Majik Signature menu and commands.
+- [ ] Implement first-run gate when no usable Majik Key exists.
+- [ ] Implement create wizard: setup → reveal → confirm.
+- [ ] Implement import wizard: backup picker or manual phrase/account input.
+- [ ] Add key account manager and active-account selector.
+- [ ] Display supported key profile and account lock/readiness state.
+- [ ] Implement active-document and URL validation.
+- [ ] Handle unsaved documents and save prompts.
+- [ ] Add accessible dialogs and actionable error states.
+- [ ] Keep Python free of cryptographic implementation and private-key parsing.
+- [ ] Avoid runtime package installation and undeclared system-Python assumptions.
+
+## Signing
+
+- [ ] Gate signing on a selected, unlocked account.
+- [ ] Check selected profile's required private key IDs before starting.
+- [ ] Implement protected key unlocking.
+- [ ] Use default Ed25519 + ML-DSA-87 hybrid profile when key material supports it.
+- [ ] Sign exact saved document bytes with detached signing.
+- [ ] Create a `.mjksig` sidecar without modifying the source document.
+- [ ] Protect existing sidecars from accidental overwrite.
+- [ ] Recheck source identity/metadata around file processing to detect replacement races.
+- [ ] Display signer and operation details without implying identity trust.
+
+## Verification
+
+- [ ] Implement detached envelope discovery/selection.
+- [ ] Implement integrity verification.
+- [ ] Support expected signer public keys from a trusted source.
+- [ ] Distinguish integrity-only success from identity-pinned success.
+- [ ] Display invalid, tampered, malformed, unsupported, and untrusted-key outcomes clearly.
+- [ ] Test swapped sidecars, changed documents, wrong keys, malformed envelopes, and version mismatch.
+- [ ] Ensure inspection never masquerades as verification.
+
+## Document module coverage
+
+- [ ] Writer: ODT and DOCX representative fixtures.
+- [ ] Calc: ODS and XLSX representative fixtures.
+- [ ] Impress: ODP and PPTX representative fixtures.
+- [ ] Decide whether Draw is in scope.
+- [ ] Publish only formats and workflows supported by actual tests.
+
+## Packaging and quality
+
+- [ ] Build valid `.oxt` with `description.xml` and `META-INF/manifest.xml`.
+- [ ] Validate menu/configuration registration files.
+- [ ] Decide multi-platform bundle vs per-platform package strategy.
+- [ ] Build native Rust helpers reproducibly for declared targets.
+- [ ] Test install, update, disable, enable, and uninstall with Extension Manager/`unopkg`.
+- [ ] Add Python unit tests and Rust bridge tests.
+- [ ] Add key import, backup codec, MJKKEY, and TypeScript/Rust interoperability tests.
+- [ ] Add LibreOffice headless/UNO integration tests.
+- [ ] Add cross-platform CI and supported-version matrix.
+- [ ] Test large documents, cancellation, read-only paths, missing files, permission errors, and concurrent operations.
+- [ ] Review accessibility and localization.
+- [ ] Run dependency and license audits.
+- [ ] Verify no secrets, private keys, real customer documents, or generated local artifacts are committed.
+
+## Release and official catalog
+
+- [ ] Finalize user documentation and troubleshooting.
+- [ ] Finalize key recovery, privacy, and security documentation.
+- [ ] Prepare changelog, version, checksums, and release provenance.
+- [ ] Prepare catalog title, categories, summary, and full description.
+- [ ] Prepare contact, homepage, documentation, source, and issue-tracker URLs.
+- [ ] Prepare logo and screenshots.
+- [ ] Confirm license selection and compatibility claims with current catalog rules.
+- [ ] Upload `.oxt` file(s) and verify download links.
+- [ ] Submit for catalog review.
+- [ ] Address review feedback and confirm public listing.
+
+## Initial scaffold PR acceptance
+
+- [ ] README describes the project accurately as pre-alpha.
+- [ ] Masterplan covers architecture, key onboarding, security boundaries, phases, and release gates.
+- [ ] Checklist is actionable and does not imply unimplemented work is complete.
+- [ ] Key onboarding documentation distinguishes recovery backups from encrypted account files.
+- [ ] Architecture and catalog-publishing documentation are present.
+- [ ] Contribution, security, and PR guidance are present.
+- [ ] No cryptographic implementation or unsupported compatibility claims are introduced.
