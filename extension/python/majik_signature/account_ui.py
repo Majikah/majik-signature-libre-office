@@ -77,7 +77,7 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None))
-    dialog.getControl("continue").addActionListener(_ActionListener(dialog, accept))
+    dialog.getControl("continue").addActionListener(_listener(dialog, accept))
     dialog.execute()
     values = None
     if action["accepted"]:
@@ -109,7 +109,7 @@ def _confirm_phrase(context, frame, mnemonic):
     _activate_dialog(dialog, model, toolkit, parent)
     accepted = {"continue": False}
     dialog.getControl("continue").addActionListener(
-        _ActionListener(dialog, lambda: accepted.update({"continue": True}))
+        _listener(dialog, lambda: accepted.update({"continue": True}))
     )
     dialog.execute()
     dialog.dispose()
@@ -396,7 +396,7 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
             callback = lambda: state.update(action="close")
         else:
             callback = lambda selected_action=name: state.update(action=selected_action)
-        dialog.getControl(name).addActionListener(_ActionListener(dialog, callback))
+        dialog.getControl(name).addActionListener(_listener(dialog, callback))
     dialog.execute()
     selected_index = -1
     try:
