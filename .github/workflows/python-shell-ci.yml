@@ -25,7 +25,7 @@ jobs:
         run: |
           python - <<'PY'
           import xml.etree.ElementTree as ET
-          for path in ('extension/Addons.xcu', 'extension/META-INF/manifest.xml', 'extension/description.xml'):
+          for path in ('extension/Addons.xcu', 'extension/META-INF/manifest.xml', 'extension/ProtocolHandler.xcu', 'extension/description.xml'):
               ET.parse(path)
               print('valid:', path)
           PY
