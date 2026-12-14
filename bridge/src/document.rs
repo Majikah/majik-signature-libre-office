@@ -527,7 +527,7 @@ pub(crate) fn verify_document_detached(
         let signer_id = record.signer_id().to_owned();
         let algorithms = record.algorithms();
         let caller_signer = trusted_key
-            .filter(|key| key.fingerprint().to_string() == signer_id)
+            .filter(|key| key.fingerprint() == signer_id.as_str())
             .and_then(|key| {
                 MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms).ok()
             });
