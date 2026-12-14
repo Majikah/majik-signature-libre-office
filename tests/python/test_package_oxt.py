@@ -82,11 +82,11 @@ class PackageOxtTests(unittest.TestCase):
 
     def test_validates_windows_package_without_named_temporary_file(self):
         bridge = self.root / "majik-signature-office-bridge.exe"
-        fake_pe = bytearray(b"\\x00" * 2048)
+        fake_pe = bytearray(2048)
         fake_pe[:2] = b"MZ"
         fake_pe[0x3C:0x40] = (0x80).to_bytes(4, "little")
-        fake_pe[0x80:0x84] = b"PE\\x00\\x00"
-        fake_pe[0x84:0x86] = b"\\x64\\x86"
+        fake_pe[0x80:0x84] = bytes((0x50, 0x45, 0x00, 0x00))
+        fake_pe[0x84:0x86] = bytes((0x64, 0x86))
         bridge.write_bytes(fake_pe)
 
         package_path = self.output / "majik-signature-windows-test.oxt"
