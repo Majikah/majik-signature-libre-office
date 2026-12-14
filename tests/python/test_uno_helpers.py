@@ -1,12 +1,17 @@
 """Tests for UNO frame initialization and window-peer handling."""
 
+import os
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
 
 from majik_signature.uno_helpers import (
+    diagnostic_log_path,
     frame_from_initialization_arguments,
+    log_exception,
+    stable_error_code,
     window_peer_from_frame,
 )
 
@@ -50,6 +55,43 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
         with patch.dict(sys.modules, modules):
             self.assertIs(window_peer_from_frame(frame), peer)
+
+    def test_error_codes_are_stable_and_namespaced(self):
+        self.assertEqual(
+            stable_error_code("bridge", "bridge_timeout"),
+            "MSLO-BRIDGE-BRIDGE_TIMEOUT",
+        )
+        self.assertEqual(
+            stable_error_code("document", "unsaved_document"),
+            "MSLO-DOC-UNSAVED_DOCUMENT",
+        )
+        self.assertEqual(stable_error_code("ui"), "MSLO-UI-0001")
+        self.assertEqual(
+            stable_error_code("bridge", "bad code / value"),
+            "MSLO-BRIDGE-BAD_CODE_VALUE",
+        )
+
+    def test_diagnostic_log_path_uses_the_system_temporary_directory(self):
+        self.assertEqual(
+            diagnostic_log_path(),
+            os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log"),
+        )
+
+    def test_log_exception_writes_type_and_traceback_without_raising(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch(
+                "majik_signature.uno_helpers.diagnostic_log_path",
+                return_value=os.path.join(directory, "diagnostics.log"),
+            ):
+                try:
+                    raise RuntimeError("synthetic diagnostic failure")
+                except RuntimeError as error:
+                    log_exception("test.failure", error)
+            with open(os.path.join(directory, "diagnostics.log"), encoding="utf-8") as log:
+                content = log.read()
+            self.assertIn("test.failure", content)
+            self.assertIn("RuntimeError", content)
+            self.assertIn("synthetic diagnostic failure", content)
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
