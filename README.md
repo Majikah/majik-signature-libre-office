@@ -66,8 +66,6 @@ The supported document extensions and LibreOffice versions will be declared only
 
 ## Project status
 
-<badge-placeholder/>
-
 | Area | Status |
 | --- | --- |
 | Repository scaffold and project plan | In progress |
