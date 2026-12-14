@@ -189,3 +189,17 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [ ] Build and install a real .oxt in headless/interactive LibreOffice smoke tests.
 - [ ] Validate UI accessibility, font fallback, and platform-specific file picker behavior.
 
+
+
+## Phase 3 — OXT packaging and installation
+
+- [x] Add a standard-library package builder for the extension plus one platform-matched Rust executable.
+- [x] Validate the OXT archive, XML manifest references, extension identifier, duplicate/path traversal entries, native binary presence, and Unix executable permissions.
+- [x] Generate one Cargo.lock per workflow run and reuse it for every platform build.
+- [x] Add Linux x86-64, Windows x86-64, and macOS arm64 OXT build targets.
+- [x] Add OXT SHA-256 sidecar generation.
+- [x] Add a headless LibreOffice installation and UNO protocol-handler lookup smoke test on Linux.
+- [ ] Obtain a green multi-platform package workflow run.
+- [ ] Verify Writer/Calc/Impress menus and dialogs in interactive LibreOffice on supported desktop OSes.
+- [ ] Commit the generated Cargo.lock before producing any tagged/reproducible release build.
+- [ ] Confirm binary redistribution notices and target OS compatibility requirements.
