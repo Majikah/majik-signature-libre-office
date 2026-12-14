@@ -160,8 +160,15 @@ def main():
             / "majik-signature-office-bridge"
         )
         require(
-            bridge_binary.is_file() and os.access(bridge_binary, os.X_OK),
-            "The installed OXT does not contain an executable Linux Rust bridge.",
+            bridge_binary.is_file(),
+            "The installed OXT is missing the Linux Rust bridge at: {}".format(bridge_binary),
+        )
+        bridge_mode = bridge_binary.stat().st_mode & 0o777
+        require(
+            os.access(bridge_binary, os.X_OK),
+            "The installed Rust bridge is present but not executable "
+            "(mode {:04o}): {}. Check its application/vnd.sun.star.executable "
+            "manifest entry.".format(bridge_mode, bridge_binary),
         )
         bridge = BridgeClient([str(bridge_binary)], timeout=180.0)
 
