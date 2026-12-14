@@ -45,7 +45,7 @@ def log_diagnostic(stage):
         path = os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log")
         timestamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
         with open(path, "a", encoding="utf-8") as log:
-            log.write("{} thread={} {}\\n".format(timestamp, threading.get_ident(), stage))
+            log.write("{} thread={} {}\n".format(timestamp, threading.get_ident(), stage))
     except Exception:
         # Logging must never interfere with LibreOffice's UI lifecycle.
         pass
