@@ -48,7 +48,7 @@ def main():
         # PyUNO returns updated inout parameters as tuple values; assigning the
         # return is required to retain the parsed URL fields.
         _, command = transformer.parseStrict(command)
-        expected_protocol = "org.majikah.majiksignature:"
+        expected_protocol = "org.majikah.majiksignature"
         if command.Protocol != expected_protocol:
             raise RuntimeError(
                 "URLTransformer parsed an unexpected protocol: {!r}".format(command.Protocol)
