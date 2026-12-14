@@ -79,10 +79,22 @@ def resolve_bridge_command(context):
     try:
         import uno
 
-        provider = context.ServiceManager.createInstanceWithContext(
-            "com.sun.star.deployment.PackageInformationProvider", context
+        # PackageInformationProvider is a component-context singleton, not a
+        # regular service created by XMultiComponentFactory.
+        provider = context.getValueByName(
+            "/singletons/com.sun.star.deployment.PackageInformationProvider"
         )
+        if provider is None:
+            raise BridgeUnavailable(
+                "package_provider_unavailable",
+                "LibreOffice did not expose its extension package information provider.",
+            )
         package_url = provider.getPackageLocation(_EXTENSION_ID)
+        if not package_url:
+            raise BridgeUnavailable(
+                "extension_location_unavailable",
+                "LibreOffice did not return an installation location for Majik Signature.",
+            )
         package_root = uno.fileUrlToSystemPath(package_url)
         bundle_key, is_windows = _platform_bundle_key()
         binary_name = "majik-signature-office-bridge.exe" if is_windows else "majik-signature-office-bridge"
