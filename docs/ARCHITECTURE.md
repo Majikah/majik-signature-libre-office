@@ -57,7 +57,7 @@ Persist only encrypted account JSON or .mjkkey data and non-secret metadata. Nev
 
 ## Process bridge
 
-The preferred starting point is a local Rust helper that depends on the existing Rust SDK. The existing `mjksig` CLI should be evaluated before creating a new executable, but its terminal-oriented behavior and current passphrase handling must not be assumed to fit the extension.
+The preferred starting point is a local Rust helper that depends on the existing Rust SDKs. Use the Majik Key and Majik Signature Rust library APIs directly for UI-driven account creation, import, unlock, signing, and verification. The existing `majik-key` CLI remains useful for standalone management, diagnostics, and parity tests; the `mjksig` CLI should also be evaluated for supported file operations. Neither CLI's terminal-oriented interface should be assumed to be a safe app IPC protocol.
 
 The bridge contract should be:
 
