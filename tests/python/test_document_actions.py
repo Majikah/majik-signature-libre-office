@@ -75,6 +75,7 @@ class FakeFrame:
 class FakeClient:
     def __init__(self, result=None):
         self.calls = []
+        self.responses = {}
         self.result = result or {
             "signed": True,
             "sidecar_path": "/tmp/report.odt.mjksig",
@@ -83,7 +84,7 @@ class FakeClient:
 
     def request(self, operation, **parameters):
         self.calls.append((operation, parameters))
-        return self.result
+        return self.responses.get(operation, self.result)
 
 
 class DocumentActionsTests(unittest.TestCase):
@@ -174,9 +175,9 @@ class DocumentActionsTests(unittest.TestCase):
             self.call(document)
         self.assertEqual(caught.exception.code, "signing_failed")
 
-    def verify(self, document):
+    def verify(self, document, context=None):
         with patch.dict(sys.modules, {"uno": self.uno}):
-            return verify_active_writer_document(FakeFrame(document), self.client)
+            return verify_active_writer_document(FakeFrame(document), self.client, context)
 
     def test_verifies_unchanged_local_writer_without_saving(self):
         self.client.result = {
@@ -195,6 +196,109 @@ class DocumentActionsTests(unittest.TestCase):
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "verify_document_detached")
         self.assertEqual(parameters["source_path"], str(self.document_path))
+
+
+    def test_requests_streaming_archive_verification_for_selected_prior_files(self):
+        historical = self.root / "report-v1.odt"
+        historical.write_bytes(b"retained first revision")
+        self.client.responses = {
+            "verify_document_detached": {
+                "verification_completed": True,
+                "integrity_valid": True,
+                "identity_trusted": False,
+                "trust_status": "integrity_only",
+                "revision_count": 2,
+                "history_verification_status": "commitment_only",
+                "signatures": [],
+            },
+            "verify_document_revision_history": {
+                "verification_completed": True,
+                "integrity_valid": True,
+                "identity_trusted": False,
+                "trust_status": "integrity_only",
+                "revision_count": 2,
+                "history_verification_status": "archive_verified",
+                "history_verification_complete": True,
+                "signatures": [],
+            },
+        }
+        context = object()
+        with patch(
+            "majik_signature.document_actions._choose_historical_revision_files",
+            return_value=[str(historical)],
+        ) as choose:
+            result = self.verify(FakeDocument(self.document_path), context=context)
+
+        self.assertEqual(result["history_verification_status"], "archive_verified")
+        self.assertEqual(len(self.client.calls), 2)
+        self.assertEqual(self.client.calls[0][0], "verify_document_detached")
+        operation, parameters = self.client.calls[1]
+        self.assertEqual(operation, "verify_document_revision_history")
+        self.assertEqual(parameters["source_path"], str(self.document_path))
+        self.assertEqual(parameters["revision_paths"], [str(historical)])
+        choose.assert_called_once_with(context, str(self.document_path), 1)
+
+    def test_cancelled_historical_file_picker_preserves_commitment_only_result(self):
+        self.client.result = {
+            "verification_completed": True,
+            "integrity_valid": True,
+            "identity_trusted": False,
+            "trust_status": "integrity_only",
+            "revision_count": 3,
+            "history_verification_status": "commitment_only",
+            "signatures": [],
+        }
+        with patch(
+            "majik_signature.document_actions._choose_historical_revision_files",
+            return_value=None,
+        ) as choose:
+            result = self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertEqual(result["history_verification_status"], "commitment_only")
+        self.assertEqual(len(self.client.calls), 1)
+        choose.assert_called_once()
+
+    def test_picker_rejects_current_document_as_an_archive_file(self):
+        from majik_signature.document_actions import _choose_historical_revision_files
+
+        class FakePicker:
+            def initialize(self, _values):
+                pass
+
+            def setTitle(self, _title):
+                pass
+
+            def setMultiSelectionMode(self, enabled):
+                self.multi_selection = enabled
+
+            def appendFilter(self, _title, _pattern):
+                pass
+
+            def execute(self):
+                return 1
+
+            def getSelectedFiles(self):
+                return ["file:///selected"]
+
+            def dispose(self):
+                pass
+
+        picker = FakePicker()
+        context = types.SimpleNamespace(
+            ServiceManager=types.SimpleNamespace(
+                createInstanceWithContext=lambda _service, _context: picker
+            )
+        )
+        fake_uno = types.SimpleNamespace(
+            getConstantByName=lambda _name: 0,
+            fileUrlToSystemPath=lambda _url: str(self.document_path),
+        )
+        with patch.dict(sys.modules, {"uno": fake_uno}):
+            with self.assertRaises(DocumentActionError) as caught:
+                _choose_historical_revision_files(context, str(self.document_path), 1)
+
+        self.assertEqual(caught.exception.code, "revision_archive_duplicate")
+        self.assertTrue(picker.multi_selection)
 
     def test_rejects_unsaved_writer_before_verification(self):
         document = FakeDocument(self.document_path, located=False)

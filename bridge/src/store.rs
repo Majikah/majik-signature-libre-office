@@ -361,6 +361,25 @@ impl AccountStore {
         crate::document::verify_document_detached(source_path, trusted_key, &trusted_signers)
     }
 
+    /// Verify historical document files against the detached sidecar using bounded streaming reads.
+    pub(crate) fn verify_document_revision_history(
+        &self,
+        source_path: &str,
+        revision_paths: &[String],
+    ) -> Result<Value, BridgeError> {
+        let trusted_key = self
+            .selected
+            .as_deref()
+            .and_then(|fingerprint| self.accounts.get(fingerprint));
+        let trusted_signers = self.trusted_signers.descriptors();
+        crate::document::verify_document_revision_history(
+            source_path,
+            revision_paths,
+            trusted_key,
+            &trusted_signers,
+        )
+    }
+
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.
     pub(crate) fn export(&mut self, fingerprint: &str, format: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
