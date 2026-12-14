@@ -1,0 +1,257 @@
+# Majik Signature for LibreOffice — Masterplan
+
+**Status:** Scaffold / pre-alpha  
+**Repository:** [Majikah/majik-signature-libre-office](https://github.com/Majikah/majik-signature-libre-office)  
+**Distribution goal:** Installable LibreOffice `.oxt` package and a listing in the official LibreOffice Extensions catalog.
+
+This document is the project roadmap and the source of truth for scope and release gates. Update it when an architectural decision changes.
+
+## 1. Vision
+
+Allow LibreOffice users to sign and verify office documents with Majik Signature directly from the application, without requiring users to understand the cryptographic command line.
+
+The extension should feel native to LibreOffice while retaining the protocol behavior, key handling, and cryptographic implementation of the existing Majikah SDKs.
+
+The long-term target includes **Writer, Calc, and Impress**, with an installable and maintainable extension package that can be submitted to the official LibreOffice Extensions catalog.
+
+A catalog listing is an independent extension listing. It must not be represented as inclusion in LibreOffice core software or endorsement by The Document Foundation.
+
+## 2. Product and engineering principles
+
+1. **Reuse, do not re-port.** Rust `majik-signature` is the cryptographic source of truth. Reuse the Rust Majik Signature and Majik Key crates. Python/UNO is an integration adapter, not a new cryptographic implementation.
+2. **Keep the UNO layer thin.** It owns menus, dialogs, active-document state, and user feedback. It must not implement signature algorithms, key derivation, hashing, or envelope parsing itself.
+3. **Sign saved bytes.** The extension must ensure the current document is saved, then sign the exact bytes on disk. A visual representation, clipboard export, or unsaved in-memory view is not a substitute for the original file.
+4. **Detached by default.** The first release creates a separate `.mjksig` artifact and leaves the source document unchanged. Embedded signatures and format-specific modification are future work.
+5. **Separate integrity from identity.** A cryptographically valid envelope does not independently prove a real-world identity. Verification must support caller-supplied trusted signer public keys and clearly distinguish unpinned integrity checks from identity-pinned verification.
+6. **Local-first.** Signing and verification should work locally. No document upload, telemetry, or network call is required for core operations.
+7. **No secret leakage.** Never pass passphrases as command-line arguments, environment variables, document metadata, logs, crash details, or persistent UNO configuration. Do not create plaintext temporary key files.
+8. **Safe process execution.** Invoke a local bridge with a fixed executable path and argument array; never construct shell commands from document paths or user input. Validate paths and handle symlinks, replacement races, cancellation, and process failures.
+9. **Bounded memory.** Use Rust SDK file/stream APIs where available. Do not move whole documents through UNO/Python objects or JSON IPC.
+10. **Reproducible distribution.** Build the `.oxt` and native bridge from source, version them together, record checksums, and test installation and removal.
+
+## 3. Target architecture
+
+```text
+┌──────────────────────────────────────────────────────┐
+│ LibreOffice Writer / Calc / Impress                  │
+│ Active document, save state, document URL, UI events │
+└──────────────────────────┬───────────────────────────┘
+                           │ UNO
+┌──────────────────────────▼───────────────────────────┐
+│ Python extension adapter                             │
+│ Menu/actions · dialogs · validation · progress       │
+│ No cryptographic operations or private-key parsing  │
+└──────────────────────────┬───────────────────────────┘
+                           │ local structured IPC
+┌──────────────────────────▼───────────────────────────┐
+│ Rust bridge / host executable                         │
+│ Request validation · key unlock boundary · file I/O  │
+│ Stable JSON request/response contract                 │
+└──────────────────────────┬───────────────────────────┘
+                           │ Rust API
+┌──────────────────────────▼───────────────────────────┐
+│ majik-signature + majik-key Rust crates               │
+│ Protocol V2 · signature/hash registries · streaming  │
+│ detached .mjksig · trusted-signer verification        │
+└──────────────────────────────────────────────────────┘
+```
+
+The bridge is a local helper process, not a remote service. The initial implementation should evaluate whether the existing `mjksig` CLI can meet the IPC and secret-handling requirements or whether a dedicated, narrowly scoped bridge executable is needed. Do not assume the current interactive CLI is automatically suitable for UNO subprocess use.
+
+### Architectural decisions to resolve before implementation
+
+| Decision | Required investigation | Exit criterion |
+| --- | --- | --- |
+| Bridge protocol | Existing CLI vs dedicated Rust host; JSON over stdin/stdout vs another local IPC mechanism | Versioned contract, no shell, no secret in argv/env/logs, bounded file processing |
+| Key unlocking | How a selected Majik Key backup is located, unlocked, and kept in memory | No plaintext key export or persistent passphrase storage; error and cancellation behavior tested |
+| Binary distribution | One multi-platform `.oxt`, platform-specific `.oxt` builds, or catalog release files per OS | Clean install and correct binary selection on every declared platform |
+| LibreOffice Python runtime | Supported LibreOffice releases and their bundled Python/UNO behavior | A documented minimum version and repeatable tests |
+| Catalog license and workflow | Current Extension Center terms, accepted license choices, account and submission flow | License confirmed and current submission process recorded |
+| Format coverage | Actual Rust SDK handlers and document fixtures | Explicit tested list; no unsupported-format claims |
+
+## 4. User-facing experience
+
+### Initial menu
+
+Add a **Majik Signature** menu, with commands such as:
+
+- **Sign Document** — sign the currently saved document and create a detached sidecar.
+- **Verify Document** — select or discover a detached `.mjksig` sidecar and verify it against the document.
+- **Signature Details** — inspect signer records, protocol version, algorithm identifiers, hash identifier, timestamp metadata, and verification outcome.
+- **Select Signing Key** — choose a locally available Majik Key source.
+- **Settings** — configure safe defaults, sidecar location, and trusted signer sources.
+
+The exact menu placement and dialog behavior should be tested against LibreOffice UI conventions and keyboard accessibility.
+
+### Signing flow
+
+1. Detect the active document and its URL. Reject unsupported or unsaved locations with a clear save-first prompt.
+2. Ask LibreOffice to save pending changes and confirm the save completed.
+3. Obtain a stable filesystem path and verify that the source is a regular file.
+4. Let the user select a Majik Key and signing profile. Use the SDK's default hybrid profile unless the selected key/profile explicitly supports another registered combination.
+5. Unlock the key through a protected input channel. Do not put secrets in process arguments or environment variables.
+6. Ask the Rust bridge to sign the exact saved file bytes using the detached signing API.
+7. Write the `.mjksig` sidecar safely without overwriting an existing artifact unless the user explicitly approves.
+8. Report the output path and signing result. Do not modify the original document.
+
+### Verification flow
+
+1. Resolve the original document and its detached signature artifact.
+2. Select a trusted signer source or use a clearly labeled integrity-only verification mode.
+3. Verify the exact current document bytes against the detached envelope.
+4. Show distinct outcomes: invalid/tampered, cryptographically valid with a trusted signer match, or cryptographically valid but signer identity not independently pinned.
+5. Display relevant metadata without treating self-reported names, timestamps, or embedded public keys as a trust anchor.
+
+## 5. Scope
+
+### Initial release
+
+- LibreOffice Writer integration first.
+- Detached signing and detached verification.
+- Local Rust bridge using the existing Majik Signature Rust SDK.
+- Majik Key selection and protected unlocking flow.
+- Clear trust-state and failure UX.
+- `.oxt` packaging, install/update/uninstall tests, and release documentation.
+- Supported operating systems and LibreOffice versions declared from actual test results.
+
+### Follow-on releases
+
+- Calc and Impress commands using the same document adapter and bridge contract.
+- Multi-signer workflows and supported signing policies.
+- Trusted timestamp display and supported timestamp workflows.
+- Signing profiles and configurable trusted signer sources.
+- Localized interface, accessibility improvements, and richer diagnostics.
+- Format-specific embedded signatures only after separate interoperability design and testing.
+
+### Explicit non-goals for the first release
+
+- A new cryptographic language port.
+- A new signature protocol or envelope format.
+- Reimplementation of Majik Key or signature algorithms in Python.
+- Automatic upload of documents or keys to Majikah services.
+- Claiming compatibility with LibreOffice's native X.509/XML digital-signature panel.
+- Modifying source documents by default.
+- Guaranteeing that every format opened by LibreOffice is supported by a dedicated SDK format handler.
+
+## 6. Delivery phases and gates
+
+### Phase 0 — Repository and requirements
+
+- Establish architecture, security principles, contribution workflow, and project-wide checklist.
+- Inventory the Rust SDK APIs and current CLI behavior.
+- Confirm current official catalog license and submission requirements.
+- Define initial operating-system and LibreOffice test targets.
+
+**Gate:** approved architecture notes, dependency inventory, and an explicit list of unresolved decisions.
+
+### Phase 1 — Rust bridge proof of concept
+
+- Prototype a versioned request/response protocol.
+- Reuse Rust SDK detached-file signing and verification.
+- Prove streaming/file-path processing and structured errors.
+- Design protected key selection/unlocking and cancellation.
+- Ensure stdout is machine-readable only; diagnostics go to stderr and contain no secret or document content.
+- Add bridge contract tests and negative tests for malformed requests, invalid paths, missing keys, and tampering.
+
+**Gate:** a local test harness can sign and verify a fixture without a shell, secret-bearing argv/env, plaintext temporary key exports, or loading the full document into Python memory.
+
+### Phase 2 — LibreOffice extension shell
+
+- Implement the Python/UNO extension entry points and command registration.
+- Add the Majik Signature menu, basic dialogs, and safe active-document detection.
+- Build a minimal valid `.oxt` with `description.xml`, `META-INF/manifest.xml`, and required configuration.
+- Validate installation, disable/enable, update, and removal.
+
+**Gate:** clean installation in a supported LibreOffice build and working UI commands with mocked bridge results.
+
+### Phase 3 — Writer signing MVP
+
+- Handle save prompts, URL/path validation, and unsaved documents.
+- Connect key selection and the Rust signing bridge.
+- Create detached `.mjksig` sidecars with overwrite protection.
+- Report progress, cancellation, success, and actionable errors.
+- Verify source document bytes remain unchanged.
+
+**Gate:** end-to-end Writer workflow signs a fixture and produces an independently verifiable sidecar.
+
+### Phase 4 — Verification and trust UX
+
+- Add detached verification and signer pinning.
+- Display metadata and distinguish integrity-only from identity-pinned results.
+- Test tampered documents, swapped sidecars, wrong trusted keys, malformed envelopes, and unsupported versions.
+- Ensure metadata inspection is never presented as cryptographic verification.
+
+**Gate:** security-focused verification test suite passes and the UI does not overstate identity or trust.
+
+### Phase 5 — Calc and Impress
+
+- Add Calc and Impress document adapters.
+- Reuse the same bridge request contract and signature format.
+- Test representative ODS/XLSX and ODP/PPTX files, save behavior, and sidecar workflows.
+- Add Draw support only after an explicit scope decision.
+
+**Gate:** each declared module passes the same signing and verification acceptance tests.
+
+### Phase 6 — Product hardening
+
+- Improve accessibility, keyboard navigation, localization, and error handling.
+- Add cancellation and progress reporting for large files.
+- Test document replacement races, permissions, symlinks, path edge cases, interrupted operations, and concurrent invocation.
+- Add privacy and security documentation.
+
+**Gate:** complete threat-model review and no unresolved high-severity security defects.
+
+### Phase 7 — Packaging, compatibility, and CI
+
+- Build reproducible `.oxt` artifacts.
+- Finalize native bridge packaging for supported operating systems and CPU architectures.
+- Validate package metadata and manifest entries.
+- Test with `unopkg` and the LibreOffice Extension Manager.
+- Automate Python tests, Rust tests, package validation, and integration tests across the declared matrix.
+- Generate checksums and release provenance.
+
+**Gate:** clean install/use/update/uninstall on every platform and LibreOffice version claimed in release metadata.
+
+### Phase 8 — Public release and official catalog submission
+
+- Review Apache-2.0 and third-party dependency notices against current catalog requirements.
+- Prepare project title, categories, summary, full description, contact, homepage, docs, source repository, issue tracker, logo, and screenshots.
+- Prepare release version, release summary, changelog, license, tested compatibility, and platform-specific download files.
+- Publish release assets and verify checksums/download links.
+- Submit the project/release to the official LibreOffice Extensions catalog.
+- Respond to catalog review feedback and update the compatibility declaration.
+
+**Gate:** public release artifacts are reproducible, installable, documented, and accepted for catalog publication.
+
+## 7. Definition of done for a public release
+
+A release is not complete merely because the Rust SDK can sign a file. It must satisfy all of the following:
+
+- The installable `.oxt` passes package validation and installs through the Extension Manager.
+- The extension identifies unsupported LibreOffice/platform combinations instead of failing unpredictably.
+- Writer signing uses the exact saved file bytes and preserves the original file.
+- Verification supports independently trusted signer keys and communicates trust limitations.
+- Secrets and private keys do not appear in arguments, environment variables, configuration, logs, temporary files, or documents.
+- Large-file operations are bounded, cancellable where practical, and return actionable outcomes.
+- Unit, bridge, integration, tampering, and installation tests pass.
+- Third-party notices, license, documentation, changelog, checksums, and release metadata are included.
+- Every advertised OS, LibreOffice version, and document format has test evidence.
+- Catalog submission details are checked against the current official process.
+
+## 8. Upstream dependency policy
+
+- Keep Rust SDK dependencies explicit and pinned through Cargo lockfiles for application builds.
+- Prefer released SDK versions for public release; use temporary Git dependencies only during coordinated development.
+- Track TypeScript/Rust protocol compatibility, but do not duplicate TypeScript implementation code in this repository.
+- Upgrade Majik Signature and Majik Key dependencies deliberately, with protocol and interoperability tests.
+- Do not copy cryptographic logic into Python.
+
+## 9. Project references
+
+- [LibreOffice Extensions catalog](https://extensions.libreoffice.org/)
+- [LibreOffice Extension Manager help](https://help.libreoffice.org/latest/en-US/text/shared/01/packagemanager.html)
+- [LibreOffice SDK documentation](https://api.libreoffice.org/)
+- [Majik Signature Rust SDK](https://github.com/Majikah/majik-signature-rs)
+- [Majik Signature TypeScript SDK](https://github.com/Majikah/majik-signature)
+- [Majik Key Rust SDK](https://github.com/Majikah/majik-key-rs)
+- [Official catalog publishing notes](./docs/OFFICIAL_PUBLISHING.md)

@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Rust
+target/
+Cargo.lock
+# Keep Cargo.lock for application/bridge binaries once the bridge workspace is added.
+!bridge/Cargo.lock
+
+# Build artifacts
+dist/
+build/
+*.oxt
+*.zip
+*.sha256
+*.log
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.mjkkey
+*.majikkey.json
+secrets/
+private/
+test-output/
+
+# LibreOffice local profile / lock files
+.lo-profile/
+.~lock.*
