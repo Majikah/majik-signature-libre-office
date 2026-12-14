@@ -386,10 +386,10 @@ mod tests {
                 fs::write(&document, original).expect("write document");
 
                 let key = ready_key();
-                let result = sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
-                    .expect("sign detached document");
-                let sidecar =
-                    PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
+                let result =
+                    sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
+                        .expect("sign detached document");
+                let sidecar = PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
 
                 assert_eq!(fs::read(&document).expect("read original"), original);
                 assert!(sidecar.is_file());
@@ -399,8 +399,7 @@ mod tests {
                     .to_string_lossy()
                     .ends_with(".txt.mjksig"));
 
-                let envelope =
-                    EnvelopeInputV2::Mjksig(fs::read(&sidecar).expect("read sidecar"));
+                let envelope = EnvelopeInputV2::Mjksig(fs::read(&sidecar).expect("read sidecar"));
                 let trusted_signer = MajikSignature::expected_signer_from_key(&key)
                     .expect("derive independent trust descriptor");
                 let verify_options = VerifyFileV2Options {
@@ -410,9 +409,12 @@ mod tests {
                     force_fallback: true,
                     ..Default::default()
                 };
-                let verification =
-                    MajikSignature::verify_file_detached(original, &envelope, Some(&verify_options))
-                        .expect("verify detached evidence");
+                let verification = MajikSignature::verify_file_detached(
+                    original,
+                    &envelope,
+                    Some(&verify_options),
+                )
+                .expect("verify detached evidence");
                 assert!(verification.valid, "{:?}", verification.reason);
             })
             .expect("spawn high-stack signing test")
