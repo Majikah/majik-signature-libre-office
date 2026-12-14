@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Build and validate a platform-specific LibreOffice OXT package."""
+
+import argparse
+import datetime as dt
+import hashlib
+import os
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+
+SUPPORTED_TARGETS = {
+    "linux-x86_64": ("majik-signature-office-bridge", "linux"),
+    "windows-x86_64": ("majik-signature-office-bridge.exe", "windows"),
+    "macos-aarch64": ("majik-signature-office-bridge", "macos"),
+}
+MANIFEST_NS = "{http://openoffice.org/2001/manifest}"
+DESCRIPTION_NS = "{http://openoffice.org/extensions/description/2006}"
+EXTENSION_ID = "org.majikah.signature.libreoffice"
+COMPONENT_PATH = "python/majik_signature/component.py"
+MAX_PACKAGE_FILE_BYTES = 128 * 1024 * 1024
+
+
+class PackageError(RuntimeError):
+    """Raised when an extension package cannot be built safely."""
+
+
+def _safe_relative(path):
+    parsed = PurePosixPath(path)
+    if parsed.is_absolute() or ".." in parsed.parts or not parsed.parts:
+        raise PackageError("Unsafe extension package path: {}".format(path))
+    return parsed.as_posix()
+
+
+def _read_descriptor(root):
+    descriptor = root / "description.xml"
+    if not descriptor.is_file():
+        raise PackageError("extension/description.xml is missing")
+    try:
+        document = ET.parse(str(descriptor)).getroot()
+    except ET.ParseError as error:
+        raise PackageError("description.xml is invalid XML: {}".format(error))
+    identifier = document.find(DESCRIPTION_NS + "identifier")
+    version = document.find(DESCRIPTION_NS + "version")
+    if identifier is None or identifier.get("value") != EXTENSION_ID:
+        raise PackageError("description.xml has an unexpected extension identifier")
+    if version is None or not version.get("value"):
+        raise PackageError("description.xml must declare a non-empty version")
+    return version.get("value")
+
+
+def _manifest_entries(root):
+    manifest = root / "META-INF" / "manifest.xml"
+    if not manifest.is_file():
+        raise PackageError("META-INF/manifest.xml is missing")
+    try:
+        document = ET.parse(str(manifest)).getroot()
+    except ET.ParseError as error:
+        raise PackageError("manifest.xml is invalid XML: {}".format(error))
+    entries = []
+    for entry in document.findall(MANIFEST_NS + "file-entry"):
+        path = entry.get(MANIFEST_NS + "full-path")
+        media_type = entry.get(MANIFEST_NS + "media-type")
+        if not path or not media_type:
+            raise PackageError("Every manifest file-entry needs full-path and media-type")
+        relative = _safe_relative(path)
+        if relative == "/":
+            continue
+        if not (root / relative).is_file():
+            raise PackageError("Manifest references a missing file: {}".format(relative))
+        entries.append((relative, media_type))
+    required = {
+        "Addons.xcu": "application/vnd.sun.star.configuration-data",
+        "ProtocolHandler.xcu": "application/vnd.sun.star.configuration-data",
+        COMPONENT_PATH: "application/vnd.sun.star.uno-component;type=Python",
+    }
+    for path, media_type in required.items():
+        if (path, media_type) not in entries:
+            raise PackageError("Manifest is missing required registration: {}".format(path))
+    return entries
+
+
+def _validate_source_tree(root):
+    if not root.is_dir():
+        raise PackageError("Extension source directory does not exist")
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise PackageError("Symbolic links are not allowed in the OXT source tree")
+        if path.is_file():
+            relative = path.relative_to(root).as_posix()
+            _safe_relative(relative)
+            if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo"):
+                raise PackageError("Python cache files must not be packaged: {}".format(relative))
+            if path.stat().st_size > MAX_PACKAGE_FILE_BYTES:
+                raise PackageError("Source file exceeds the package file size limit: {}".format(relative))
+    for required in ("Addons.xcu", "ProtocolHandler.xcu", "description.xml",
+                     "META-INF/manifest.xml", COMPONENT_PATH,
+                     "python/majik_signature/bridge_client.py",
+                     "python/majik_signature/account_ui.py",
+                     "python/majik_signature/ui.py"):
+        if not (root / required).is_file():
+            raise PackageError("Required extension source is missing: {}".format(required))
+
+
+def _zip_timestamp():
+    epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "315532800"))
+    epoch = max(epoch, 315532800)
+    maximum = int(dt.datetime(2107, 12, 31, 23, 59, 58, tzinfo=dt.timezone.utc).timestamp())
+    epoch = min(epoch, maximum)
+    value = dt.datetime.fromtimestamp(epoch, tz=dt.timezone.utc)
+    return (value.year, value.month, value.day, value.hour, value.minute, value.second - value.second % 2)
+
+
+def build_package(extension_root, bridge_binary, target, output_path):
+    """Build one OXT containing the extension sources and target-native bridge binary."""
+    if target not in SUPPORTED_TARGETS:
+        raise PackageError("Unsupported OXT target: {}".format(target))
+    binary_name, platform_name = SUPPORTED_TARGETS[target]
+    source_root = Path(extension_root).resolve()
+    binary_source = Path(bridge_binary).resolve()
+    output = Path(output_path).resolve()
+
+    _validate_source_tree(source_root)
+    version = _read_descriptor(source_root)
+    _manifest_entries(source_root)
+    if not binary_source.is_file() or binary_source.is_symlink():
+        raise PackageError("The Rust bridge binary is missing or is a symbolic link")
+    if binary_source.stat().st_size < 1024:
+        raise PackageError("The Rust bridge binary is unexpectedly small")
+    if platform_name != "windows" and not os.access(str(binary_source), os.X_OK):
+        raise PackageError("The Unix Rust bridge binary must be executable")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.resolve()
+    with tempfile.TemporaryDirectory(prefix="majik-oxt-") as temporary:
+        stage = Path(temporary) / "package"
+        shutil.copytree(str(source_root), str(stage))
+        bridge_destination = stage / "bridge" / "bin" / target / binary_name
+        bridge_destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(binary_source), str(bridge_destination))
+        if platform_name != "windows":
+            bridge_destination.chmod(0o755)
+
+        # Validate the staged tree again, including the exact platform-specific executable.
+        _validate_source_tree(stage)
+        _manifest_entries(stage)
+        relative_files = sorted(
+            path.relative_to(stage).as_posix()
+            for path in stage.rglob("*")
+            if path.is_file()
+        )
+        package_name = "majik-signature-libreoffice-{}-{}.oxt".format(version, target)
+        if output.is_dir():
+            output = output / package_name
+        if output.suffix.lower() != ".oxt":
+            raise PackageError("Output filename must end in .oxt")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        timestamp = _zip_timestamp()
+
+        with zipfile.ZipFile(str(output), "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+            ordered = ["META-INF/manifest.xml"] + [
+                item for item in relative_files if item != "META-INF/manifest.xml"
+            ]
+            for relative in ordered:
+                source = stage / relative
+                data = source.read_bytes()
+                info = zipfile.ZipInfo(relative, date_time=timestamp)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                mode = stat.S_IMODE(source.stat().st_mode)
+                if relative == "bridge/bin/{}/{}".format(target, binary_name) and platform_name != "windows":
+                    mode = 0o755
+                else:
+                    mode = mode or 0o644
+                info.external_attr = (stat.S_IFREG | mode) << 16
+                archive.writestr(info, data)
+
+    validate_package(output, target)
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    digest_path = output.with_suffix(output.suffix + ".sha256")
+    digest_path.write_text("{}  {}\\n".format(digest, output.name), encoding="ascii")
+    return output, digest_path, digest
+
+
+def validate_package(package_path, target):
+    """Validate archive safety, metadata, manifest references, and its bridge payload."""
+    if target not in SUPPORTED_TARGETS:
+        raise PackageError("Unsupported OXT target: {}".format(target))
+    binary_name, platform_name = SUPPORTED_TARGETS[target]
+    expected_binary = "bridge/bin/{}/{}".format(target, binary_name)
+    try:
+        with zipfile.ZipFile(str(package_path), "r") as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)):
+                raise PackageError("OXT contains duplicate archive entries")
+            for name in names:
+                _safe_relative(name)
+            if "META-INF/manifest.xml" not in names:
+                raise PackageError("OXT is missing META-INF/manifest.xml")
+            manifest_root = ET.fromstring(archive.read("META-INF/manifest.xml"))
+            for entry in manifest_root.findall(MANIFEST_NS + "file-entry"):
+                path = entry.get(MANIFEST_NS + "full-path")
+                if path and path != "/" and _safe_relative(path) not in names:
+                    raise PackageError("OXT manifest references absent archive member: {}".format(path))
+            if expected_binary not in names:
+                raise PackageError("OXT does not contain its target-native Rust bridge binary")
+            descriptor = ET.fromstring(archive.read("description.xml"))
+            identifier = descriptor.find(DESCRIPTION_NS + "identifier")
+            if identifier is None or identifier.get("value") != EXTENSION_ID:
+                raise PackageError("OXT extension identifier is invalid")
+            if platform_name != "windows":
+                info = archive.getinfo(expected_binary)
+                mode = (info.external_attr >> 16) & 0o777
+                if mode & 0o111 == 0:
+                    raise PackageError("OXT did not preserve executable permissions for the Rust bridge")
+            if archive.testzip() is not None:
+                raise PackageError("OXT archive CRC verification failed")
+    except zipfile.BadZipFile as error:
+        raise PackageError("OXT is not a valid ZIP archive: {}".format(error))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extension-root", required=True, help="Directory containing description.xml")
+    parser.add_argument("--bridge-binary", required=True, help="Cargo release binary for this target")
+    parser.add_argument("--target", required=True, choices=sorted(SUPPORTED_TARGETS))
+    parser.add_argument("--output", required=True, help="Output .oxt filename or output directory")
+    args = parser.parse_args()
+    try:
+        output, checksum, digest = build_package(
+            args.extension_root, args.bridge_binary, args.target, args.output
+        )
+    except PackageError as error:
+        parser.error(str(error))
+    print("Built: {}".format(output))
+    print("SHA-256: {}".format(digest))
+    print("Checksum: {}".format(checksum))
+
+
+if __name__ == "__main__":
+    main()
