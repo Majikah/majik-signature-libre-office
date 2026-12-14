@@ -403,7 +403,12 @@ pub(crate) fn verify_document_revision_history(
             "Select at least one retained historical document file to verify revision history.",
         ));
     }
-    verify_document_detached_with_history_files(source_path, revision_paths, trusted_key, trusted_signers)
+    verify_document_detached_with_history_files(
+        source_path,
+        revision_paths,
+        trusted_key,
+        trusted_signers,
+    )
 }
 
 fn verify_document_detached_with_history_files(
@@ -610,7 +615,10 @@ fn verify_document_detached_with_history_files(
         let (valid, reason, timestamp, content_type) = if revision_mapping_invalid {
             (
                 false,
-                Some("The signer record does not map to a revision in the envelope chain.".to_owned()),
+                Some(
+                    "The signer record does not map to a revision in the envelope chain."
+                        .to_owned(),
+                ),
                 record.timestamp().to_owned(),
                 record.to_json().content_type,
             )
@@ -632,7 +640,12 @@ fn verify_document_detached_with_history_files(
                     cancellation: None,
                     on_progress: None,
                 };
-                record.verify_reader_with_options(&mut source, &expected_signer, None, &mut streaming)
+                record.verify_reader_with_options(
+                    &mut source,
+                    &expected_signer,
+                    None,
+                    &mut streaming,
+                )
             };
 
             match verification {
@@ -725,7 +738,8 @@ fn verify_document_detached_with_history_files(
                 "The detached sidecar does not contain any earlier revisions to verify.",
             ));
         }
-        if revision_paths.len() > latest_index || revision_paths.len() > MAX_REVISION_ARCHIVE_FILES {
+        if revision_paths.len() > latest_index || revision_paths.len() > MAX_REVISION_ARCHIVE_FILES
+        {
             return Err(BridgeError::new(
                 "revision_archive_count_exceeded",
                 "Select no more than one retained file per historical revision.",
@@ -807,20 +821,22 @@ fn verify_document_detached_with_history_files(
                         cancellation: None,
                         on_progress: None,
                     };
-                    let hashed = hash_reader_with_algorithm(&mut revision_file, *algorithm, &mut streaming)
-                        .map_err(|_| {
-                            BridgeError::new(
-                                "revision_file_read_failed",
-                                "A selected historical document could not be hashed safely.",
-                            )
-                        })?;
+                    let hashed =
+                        hash_reader_with_algorithm(&mut revision_file, *algorithm, &mut streaming)
+                            .map_err(|_| {
+                                BridgeError::new(
+                                    "revision_file_read_failed",
+                                    "A selected historical document could not be hashed safely.",
+                                )
+                            })?;
 
                     for (revision_index, expected_hash) in expected_revision_hashes
                         .iter()
                         .take(latest_index)
                         .enumerate()
                     {
-                        if expected_hash.alg() != *algorithm || !expected_hash.equals(&hashed.hash) {
+                        if expected_hash.alg() != *algorithm || !expected_hash.equals(&hashed.hash)
+                        {
                             continue;
                         }
                         matched_versions.push(versions[revision_index].version);
@@ -837,8 +853,12 @@ fn verify_document_detached_with_history_files(
                             let record = &records[*record_index];
                             let (expected_signer, key_source) =
                                 resolve_expected_signer(record, trusted_key, trusted_signers);
-                            let verification =
-                                MajikSignature::verify_digest(&hashed.hash, record, &expected_signer, None);
+                            let verification = MajikSignature::verify_digest(
+                                &hashed.hash,
+                                record,
+                                &expected_signer,
+                                None,
+                            );
                             let (valid, reason) = match verification {
                                 Ok(result) => (result.valid, result.reason),
                                 Err(_) => (
@@ -851,11 +871,18 @@ fn verify_document_detached_with_history_files(
                             }
                             if let Some(result) = signer_results[*record_index].as_object_mut() {
                                 result.insert("valid".to_owned(), json!(valid));
-                                result.insert("identity_trusted".to_owned(), json!(key_source != "embedded" && valid));
+                                result.insert(
+                                    "identity_trusted".to_owned(),
+                                    json!(key_source != "embedded" && valid),
+                                );
                                 result.insert("commitment_only".to_owned(), json!(false));
                                 result.insert(
                                     "revision_verification".to_owned(),
-                                    json!(if valid { "archive_verified" } else { "archive_invalid" }),
+                                    json!(if valid {
+                                        "archive_verified"
+                                    } else {
+                                        "archive_invalid"
+                                    }),
                                 );
                                 result.insert("reason".to_owned(), json!(reason));
                             }
@@ -873,9 +900,16 @@ fn verify_document_detached_with_history_files(
                             result.insert("content_verified".to_owned(), json!(true));
                             result.insert(
                                 "verified_signature_count".to_owned(),
-                                json!(if all_signatures_valid { record_indices.len() } else { 0 }),
+                                json!(if all_signatures_valid {
+                                    record_indices.len()
+                                } else {
+                                    0
+                                }),
                             );
-                            result.insert("archive_file".to_owned(), json!(revision_path.file_name().unwrap_or_default().to_string_lossy()));
+                            result.insert(
+                                "archive_file".to_owned(),
+                                json!(revision_path.file_name().unwrap_or_default().to_string_lossy()),
+                            );
                         }
                     }
                 }
@@ -988,8 +1022,8 @@ fn verify_document_detached_with_history_files(
         .iter()
         .filter(|revision| revision["verification_status"] == "verified")
         .count();
-    let history_complete = historical_revision_count > 0
-        && historically_verified_count == historical_revision_count;
+    let history_complete =
+        historical_revision_count > 0 && historically_verified_count == historical_revision_count;
     let history_verification_status = if historical_revision_count == 0 {
         "not_applicable"
     } else if history_complete {
@@ -1006,8 +1040,13 @@ fn verify_document_detached_with_history_files(
             reasons.push("Some earlier revision files were not supplied or did not match the signed revision chain.");
         }
     }
-    if archive_file_results.iter().any(|file| file["matched"] == false) {
-        reasons.push("One or more selected historical files did not match any signed revision content hash.");
+    if archive_file_results
+        .iter()
+        .any(|file| file["matched"] == false)
+    {
+        reasons.push(
+            "One or more selected historical files did not match any signed revision content hash.",
+        );
     }
 
     Ok(json!({
@@ -1375,7 +1414,9 @@ mod tests {
                     current_bytes,
                     &second_key,
                     Some(&SignFileV2Options {
-                        existing_envelope: Some(EnvelopeInputV2::Envelope(Box::new(first_envelope))),
+                        existing_envelope: Some(EnvelopeInputV2::Envelope(Box::new(
+                            first_envelope,
+                        ))),
                         mime_type: Some("text/plain".to_owned()),
                         force_fallback: true,
                         ..Default::default()
@@ -1395,11 +1436,23 @@ mod tests {
                 .expect("verify latest bytes and prior signature commitment");
                 assert_eq!(commitment_only["integrity_valid"], true);
                 assert_eq!(commitment_only["revision_count"], 2);
-                assert_eq!(commitment_only["history_verification_status"], "commitment_only");
+                assert_eq!(
+                    commitment_only["history_verification_status"],
+                    "commitment_only"
+                );
                 assert_eq!(commitment_only["history_verification_complete"], false);
-                assert_eq!(commitment_only["historical_revisions"][0]["content_verified"], false);
-                assert_eq!(commitment_only["historical_revisions"][0]["verified_signature_count"], 0);
-                assert_eq!(commitment_only["historical_revisions"][0]["verification_status"], "commitment_only");
+                assert_eq!(
+                    commitment_only["historical_revisions"][0]["content_verified"],
+                    false
+                );
+                assert_eq!(
+                    commitment_only["historical_revisions"][0]["verified_signature_count"],
+                    0
+                );
+                assert_eq!(
+                    commitment_only["historical_revisions"][0]["verification_status"],
+                    "commitment_only"
+                );
 
                 let archive_verified = verify_document_revision_history(
                     document.to_str().expect("UTF-8 document path"),
@@ -1409,11 +1462,20 @@ mod tests {
                 )
                 .expect("verify retained historical bytes");
                 assert_eq!(archive_verified["integrity_valid"], true);
-                assert_eq!(archive_verified["history_verification_status"], "archive_verified");
+                assert_eq!(
+                    archive_verified["history_verification_status"],
+                    "archive_verified"
+                );
                 assert_eq!(archive_verified["history_verification_complete"], true);
                 assert_eq!(archive_verified["historically_verified_revision_count"], 1);
-                assert_eq!(archive_verified["historical_revisions"][0]["content_verified"], true);
-                assert_eq!(archive_verified["historical_revisions"][0]["verification_status"], "verified");
+                assert_eq!(
+                    archive_verified["historical_revisions"][0]["content_verified"],
+                    true
+                );
+                assert_eq!(
+                    archive_verified["historical_revisions"][0]["verification_status"],
+                    "verified"
+                );
                 assert_eq!(archive_verified["archive_files"][0]["matched"], true);
 
                 fs::write(&historical, b"tampered historical file bytes\n")
@@ -1427,12 +1489,14 @@ mod tests {
                 .expect("return an explicit unmatched-file result");
                 assert_eq!(unmatched_archive["integrity_valid"], true);
                 assert_eq!(unmatched_archive["history_verification_complete"], false);
-                assert_eq!(unmatched_archive["historical_revisions"][0]["verification_status"], "commitment_only");
+                assert_eq!(
+                    unmatched_archive["historical_revisions"][0]["verification_status"],
+                    "commitment_only"
+                );
                 assert_eq!(unmatched_archive["archive_files"][0]["matched"], false);
             })
             .expect("spawn high-stack historical revision test")
             .join()
             .expect("historical revision test thread should finish");
     }
-
 }
