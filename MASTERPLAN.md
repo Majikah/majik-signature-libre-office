@@ -18,16 +18,18 @@ A catalog listing is an independent extension listing. It must not be represente
 
 ## 2. Product and engineering principles
 
-1. **Reuse, do not re-port.** Rust `majik-signature` is the cryptographic source of truth. Reuse the Rust Majik Signature and Majik Key crates. Python/UNO is an integration adapter, not a new cryptographic implementation.
-2. **Keep the UNO layer thin.** It owns menus, dialogs, active-document state, and user feedback. It must not implement signature algorithms, key derivation, hashing, or envelope parsing itself.
-3. **Sign saved bytes.** The extension must ensure the current document is saved, then sign the exact bytes on disk. A visual representation, clipboard export, or unsaved in-memory view is not a substitute for the original file.
-4. **Detached by default.** The first release creates a separate `.mjksig` artifact and leaves the source document unchanged. Embedded signatures and format-specific modification are future work.
-5. **Separate integrity from identity.** A cryptographically valid envelope does not independently prove a real-world identity. Verification must support caller-supplied trusted signer public keys and clearly distinguish unpinned integrity checks from identity-pinned verification.
-6. **Local-first.** Signing and verification should work locally. No document upload, telemetry, or network call is required for core operations.
-7. **No secret leakage.** Never pass passphrases as command-line arguments, environment variables, document metadata, logs, crash details, or persistent UNO configuration. Do not create plaintext temporary key files.
-8. **Safe process execution.** Invoke a local bridge with a fixed executable path and argument array; never construct shell commands from document paths or user input. Validate paths and handle symlinks, replacement races, cancellation, and process failures.
-9. **Bounded memory.** Use Rust SDK file/stream APIs where available. Do not move whole documents through UNO/Python objects or JSON IPC.
-10. **Reproducible distribution.** Build the `.oxt` and native bridge from source, version them together, record checksums, and test installation and removal.
+1. **Reuse, do not re-port.** Rust Majik Signature and Majik Key are the primary implementation dependencies. Python/UNO is an integration adapter, not a new cryptographic implementation.
+2. **Keep the UNO layer thin.** It owns menus, dialogs, active-document state, and user feedback. It must not implement signature algorithms, key derivation, hashing, mnemonic derivation, backup decoding, or envelope parsing.
+3. **Key onboarding comes first.** Users must be able to create, restore, select, inspect, unlock, and lock Majik Key accounts before signing is offered.
+4. **Distinguish key formats by meaning.** Mnemonic backup JSON and encrypted account JSON are different data types with different recovery and passphrase semantics.
+5. **Sign saved bytes.** The extension must ensure the current document is saved, then sign the exact bytes on disk. A visual representation, clipboard export, or unsaved in-memory view is not a substitute for the original file.
+6. **Detached by default.** The first release creates a separate .mjksig artifact and leaves the source document unchanged. Embedded signatures and format-specific modification are future work.
+7. **Separate integrity from identity.** A cryptographically valid envelope does not independently prove a real-world identity. Verification must support caller-supplied trusted signer public keys and clearly distinguish unpinned integrity checks from identity-pinned verification.
+8. **Local-first.** Signing and verification should work locally. No document upload, telemetry, or network call is required for core operations.
+9. **No secret leakage.** Never pass passphrases or recovery phrases as command-line arguments, environment variables, document metadata, logs, crash details, or persistent UNO configuration. Do not create plaintext temporary key files.
+10. **Safe process execution.** Invoke a local bridge with a fixed executable path and argument array; never construct shell commands from document paths or user input. Validate paths and handle symlinks, replacement races, cancellation, and process failures.
+11. **Bounded memory and zeroization.** Use Rust SDK file/stream APIs where available. Minimize secret copies and lock/clear secret material after use and on cancellation.
+12. **Reproducible distribution.** Build the .oxt and native bridge from source, version them together, record checksums, and test installation and removal.
 
 ## 3. Target architecture
 
@@ -174,31 +176,39 @@ When no usable account exists, guide the user through **Create New Key** or **Im
 ### Phase 0 — Repository and requirements
 
 - Establish architecture, security principles, contribution workflow, and project-wide checklist.
-- Inventory the Rust SDK APIs and current CLI behavior.
+- Inventory Majik Key create/import/unlock/backup APIs, Majik Signature APIs, and both CLIs.
+- Review existing Majik Signature Desktop and Majikah Solutions onboarding flows as UX references.
 - Confirm current official catalog license and submission requirements.
 - Define initial operating-system and LibreOffice test targets.
 
-**Gate:** approved architecture notes, dependency inventory, and an explicit list of unresolved decisions.
+**Gate:** approved architecture notes, key-source compatibility matrix, dependency inventory, and explicit unresolved decisions.
 
-### Phase 1 — Rust bridge proof of concept
+### Phase 1 — Majik Key lifecycle and Rust bridge proof of concept
 
-- Prototype a versioned request/response protocol.
-- Reuse Rust SDK detached-file signing and verification.
-- Prove streaming/file-path processing and structured errors.
-- Design protected key selection/unlocking and cancellation.
-- Ensure stdout is machine-readable only; diagnostics go to stderr and contain no secret or document content.
-- Add bridge contract tests and negative tests for malformed requests, invalid paths, missing keys, and tampering.
+- Build a local Rust bridge around the existing Majik Key and Majik Signature crates.
+- Support create/restore from direct 12/24-word mnemonics with a new vault passphrase.
+- Support mnemonic backup JSON and ZIP restore.
+- Support encrypted account JSON and portable .mjkkey loading and unlock using the existing passphrase.
+- Implement or adopt a MajikByte-compatible Rust PngCodec and TypeScript/Rust interoperability tests.
+- Validate required signing key IDs and report missing key material.
+- Implement account metadata, list/select, lock/unlock, and safe encrypted persistence.
+- Prototype versioned IPC, structured errors, cancellation, and bounded file processing.
+- Keep secrets out of argv, environment variables, logs, and temporary plaintext files; zeroize temporary secret buffers.
 
-**Gate:** a local test harness can sign and verify a fixture without a shell, secret-bearing argv/env, plaintext temporary key exports, or loading the full document into Python memory.
+**Gate:** an integration harness creates/imports every declared key source, unlocks the account, confirms signing-key availability, locks it again, and passes negative/security tests. PNG is not considered supported until cross-language fixtures pass.
 
-### Phase 2 — LibreOffice extension shell
+### Phase 2 — LibreOffice extension shell and onboarding UI
 
-- Implement the Python/UNO extension entry points and command registration.
-- Add the Majik Signature menu, basic dialogs, and safe active-document detection.
-- Build a minimal valid `.oxt` with `description.xml`, `META-INF/manifest.xml`, and required configuration.
-- Validate installation, disable/enable, update, and removal.
+- Implement Python/UNO entry points and command registration.
+- Add the Majik Signature menu and accessible dialogs.
+- Implement first-run onboarding gate and account manager.
+- Implement create wizard (setup → reveal → confirm).
+- Implement import wizard for direct phrase, PNG, mnemonic JSON, encrypted JSON, .mjkkey, and ZIP backup.
+- Add account picker, key availability, and lock-state display.
+- Build a minimal valid .oxt with description.xml, META-INF/manifest.xml, and required UNO configuration.
+- Validate install, disable/enable, update, and removal.
 
-**Gate:** clean installation in a supported LibreOffice build and working UI commands with mocked bridge results.
+**Gate:** clean installation in a supported LibreOffice build; create/import flows work through a mocked bridge and display correct key state.
 
 ### Phase 3 — Writer signing MVP
 
