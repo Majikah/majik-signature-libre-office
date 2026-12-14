@@ -177,7 +177,7 @@ def open_trusted_signer_manager(context, frame, client):
                 label = str(account.get("label") or "Majik Key")
                 available = ", ".join(str(item) for item in account.get("available_keys") or [])
                 details = (
-                    "Account: {}\\nFingerprint: {}\\nAvailable key IDs: {}\\n\\n"
+                    "Account: {}\nFingerprint: {}\nAvailable key IDs: {}\n\n"
                     "Only public keys for algorithms supported by Majik Signature will be saved. "
                     "Private keys, recovery phrases, and passphrases are never copied. "
                     "This action remains valid if the account is locked or later removed."
@@ -191,7 +191,7 @@ def open_trusted_signer_manager(context, frame, client):
                 signer = result.get("signer") or {}
                 _show(
                     context, frame, "Trusted signer added",
-                    "The public signing keys for {} were pinned locally.\\nFingerprint: {}\\nAlgorithms: {}".format(
+                    "The public signing keys for {} were pinned locally.\nFingerprint: {}\nAlgorithms: {}".format(
                         signer.get("label") or label,
                         signer.get("signer_id") or fingerprint,
                         ", ".join(signer.get("algorithms") or []),
@@ -204,7 +204,7 @@ def open_trusted_signer_manager(context, frame, client):
                 signer = trusted_signers[trusted_index]
                 signer_id = str(signer.get("signer_id") or "")
                 details = (
-                    "Remove the local trust decision for {}?\\nFingerprint: {}\\n\\n"
+                    "Remove the local trust decision for {}?\nFingerprint: {}\n\n"
                     "The corresponding Majik Key account, if present, will not be changed."
                 ).format(signer.get("label") or "Trusted signer", signer_id)
                 if not _confirm(
