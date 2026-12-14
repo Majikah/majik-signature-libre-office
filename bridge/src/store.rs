@@ -309,7 +309,10 @@ impl AccountStore {
     }
 
     /// Explicitly pins all supported signature public keys from a local account, including when locked.
-    pub(crate) fn trust_signer_from_account(&mut self, fingerprint: &str) -> Result<Value, BridgeError> {
+    pub(crate) fn trust_signer_from_account(
+        &mut self,
+        fingerprint: &str,
+    ) -> Result<Value, BridgeError> {
         let account = self.accounts.get(fingerprint).ok_or_else(|| {
             BridgeError::new(
                 "account_not_found",
@@ -329,10 +332,12 @@ impl AccountStore {
             ));
         }
         let signer = MajikSignature::expected_signer_from_key_with_algorithms(account, &algorithms)
-            .map_err(|_| BridgeError::new(
-                "trusted_signer_keys_unavailable",
-                "The account's supported signing public keys could not be read safely.",
-            ))?;
+            .map_err(|_| {
+                BridgeError::new(
+                    "trusted_signer_keys_unavailable",
+                    "The account's supported signing public keys could not be read safely.",
+                )
+            })?;
         self.trusted_signers.add(signer, account.label().to_owned())
     }
 

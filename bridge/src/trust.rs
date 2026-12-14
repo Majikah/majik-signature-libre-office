@@ -16,10 +16,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine as _,
 };
-use majik_signature::{
-    protocol::v2::ExpectedSignerV2,
-    SignatureHandlerRegistry,
-};
+use majik_signature::{protocol::v2::ExpectedSignerV2, SignatureHandlerRegistry};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tempfile::NamedTempFile;
@@ -71,7 +68,10 @@ impl TrustedSignerStore {
 
             let mut file = File::open(&path).map_err(|_| storage_error())?;
             let before = file.metadata().map_err(|_| storage_error())?;
-            if !before.is_file() || before.len() == 0 || before.len() > MAX_TRUSTED_SIGNER_FILE_BYTES as u64 {
+            if !before.is_file()
+                || before.len() == 0
+                || before.len() > MAX_TRUSTED_SIGNER_FILE_BYTES as u64
+            {
                 return Err(BridgeError::new(
                     "trusted_signer_storage_invalid",
                     "A trusted-signer entry is empty, non-regular, or exceeds the size limit.",
@@ -254,7 +254,11 @@ impl TrustedSignerStore {
         }
         let mut keys = Vec::with_capacity(algorithms.len());
         for algorithm in algorithms {
-            let key = entry.signer.keys.iter().find(|item| item.id == algorithm.as_str())?;
+            let key = entry
+                .signer
+                .keys
+                .iter()
+                .find(|item| item.id == algorithm.as_str())?;
             keys.push(key.clone());
         }
         keys.sort_by(|left, right| left.id.cmp(&right.id));

@@ -535,14 +535,26 @@ pub(crate) fn verify_document_detached(
                 MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms).ok()
             });
         let stored_signer = if caller_signer.is_none() {
-            trusted_signers.iter().find(|signer| signer.signer_id == signer_id).and_then(|signer| {
-                let mut keys = Vec::with_capacity(algorithms.len());
-                for algorithm in &algorithms {
-                    keys.push(signer.keys.iter().find(|key| key.id == algorithm.as_str())?.clone());
-                }
-                keys.sort_by(|left, right| left.id.cmp(&right.id));
-                Some(ExpectedSignerV2 { signer_id: signer_id.clone(), keys })
-            })
+            trusted_signers
+                .iter()
+                .find(|signer| signer.signer_id == signer_id)
+                .and_then(|signer| {
+                    let mut keys = Vec::with_capacity(algorithms.len());
+                    for algorithm in &algorithms {
+                        keys.push(
+                            signer
+                                .keys
+                                .iter()
+                                .find(|key| key.id == algorithm.as_str())?
+                                .clone(),
+                        );
+                    }
+                    keys.sort_by(|left, right| left.id.cmp(&right.id));
+                    Some(ExpectedSignerV2 {
+                        signer_id: signer_id.clone(),
+                        keys,
+                    })
+                })
         } else {
             None
         };
@@ -555,10 +567,13 @@ pub(crate) fn verify_document_detached(
             trusted_signer_count += 1;
             (signer, "trusted_store")
         } else {
-            (ExpectedSignerV2 {
-                signer_id: signer_id.clone(),
-                keys: record.to_json().keys,
-            }, "embedded")
+            (
+                ExpectedSignerV2 {
+                    signer_id: signer_id.clone(),
+                    keys: record.to_json().keys,
+                },
+                "embedded",
+            )
         };
 
         source.seek(SeekFrom::Start(0)).map_err(|_| {
@@ -887,8 +902,9 @@ mod tests {
         let document = directory.path().join("unsigned.odt");
         fs::write(&document, b"unsigned writer fixture").expect("write source document");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
-            .expect_err("missing sidecar must not be accepted");
+        let error =
+            verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
+                .expect_err("missing sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_missing");
     }
@@ -901,8 +917,9 @@ mod tests {
         fs::write(&document, b"document bytes").expect("write source document");
         fs::write(&sidecar, b"not a MJKSIG container").expect("write malformed sidecar");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
-            .expect_err("malformed sidecar must not be accepted");
+        let error =
+            verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
+                .expect_err("malformed sidecar must not be accepted");
 
         assert_eq!(error.code, "signature_sidecar_invalid");
     }
@@ -920,8 +937,9 @@ mod tests {
         fs::write(&real_sidecar, b"not a real sidecar").expect("write sidecar fixture");
         symlink(&real_sidecar, &sidecar).expect("create sidecar symlink");
 
-        let error = verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
-            .expect_err("symlink sidecar must be rejected");
+        let error =
+            verify_document_detached(document.to_str().expect("UTF-8 test path"), None, &[])
+                .expect_err("symlink sidecar must be rejected");
 
         assert_eq!(error.code, "signature_sidecar_not_regular");
     }
