@@ -7,7 +7,7 @@
 
 Majik Signature for LibreOffice is a pre-alpha LibreOffice extension integrating the existing Majik Signature cryptographic ecosystem with Writer, Calc, and Impress.
 
-The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. **This branch adds the Writer detached-signing MVP:** the dashboard enables signing only for a selected unlocked account with Ed25519 + ML-DSA-87 private keys; the user must save a local Writer document; Rust streams the exact saved bytes and writes an adjacent `.mjksig` sidecar without overwriting an existing one or modifying the source. Detached verification, Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. **This branch adds the Writer detached-verification MVP alongside detached signing:** Rust streams the saved local Writer document against its adjacent `.mjksig` sidecar, separates cryptographic integrity from independently pinned signer identity, and never modifies the document. A matching selected local Majik Key can pin signer identity; embedded-only keys produce an integrity-only result. Historical multi-revision sidecars, a persistent trusted-signer manager, Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
@@ -89,6 +89,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
 - [OXT packaging](./docs/OXT_PACKAGING.md) — native target matrix, deterministic archive build, checksums, and installation tests.
 - [Writer signing](./docs/WRITER_SIGNING.md) — save-before-sign workflow, bounded streaming behavior, sidecar safety, and current limits.
+- [Writer verification](./docs/WRITER_VERIFICATION.md) — streaming sidecar verification, integrity vs identity trust, and current limitations.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
@@ -99,10 +100,10 @@ The supported document extensions and LibreOffice versions will be declared only
 | --- | --- |
 | Repository scaffold and project plan | Complete |
 | Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
-| Rust process bridge | Persistent JSONL bridge with account lifecycle and Writer detached-signing operation |
-| UNO extension | Native shell with Writer-only detached signing MVP |
-| Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented; CI and interactive GUI validation are in progress |
-| Detached verification | Next milestone |
+| Rust process bridge | Persistent JSONL bridge with account lifecycle, Writer detached signing, and detached verification |
+| UNO extension | Native shell with Writer detached signing and verification MVP |
+| Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented |
+| Detached verification | Current-revision Writer sidecar verification implemented; trust state is reported separately from integrity |
 | `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
 | Official catalog submission | Not started |
 
