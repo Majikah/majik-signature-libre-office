@@ -107,6 +107,8 @@ jobs:
           python-version: "3.11"
 
       - name: Compile extension Python sources
+        env:
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
         run: python -m compileall -q extension/python scripts/package_oxt.py
 
       - name: Build and verify platform-specific OXT
