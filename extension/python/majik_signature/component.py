@@ -26,14 +26,12 @@ from majik_signature.document_actions import (
 )
 
 
-
-
 def _log_dispatch_failure(command, error):
     """Write unexpected dispatch failures to a local temporary diagnostic log."""
     try:
         log_path = os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log")
         with open(log_path, "a", encoding="utf-8") as log:
-            log.write("\\n[Majik Signature] command={!r}: {}: {}\\n".format(
+            log.write("\n[Majik Signature] command={!r}: {}: {}\n".format(
                 command, type(error).__name__, error
             ))
             log.write(traceback.format_exc())
@@ -136,8 +134,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._verify_active_document()
         elif command == "About":
             open_information(self._context, self._frame, "About Majik Signature",
-                "Majik Signature for LibreOffice\\n\\nLocal-first document signing and verification, "
-                "powered by Majikah's Rust SDKs.\\n\\nPre-alpha · Apache-2.0")
+                "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
+                "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
 
     def _open_account_manager(self):
         try:
