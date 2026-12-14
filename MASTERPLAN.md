@@ -1,6 +1,6 @@
 # Majik Signature for LibreOffice — Masterplan
 
-**Status:** Phase 2 native UNO shell prototype / pre-alpha  
+**Status:** Phase 2 Rust bridge and UNO account-management integration / pre-alpha  
 **Repository:** [Majikah/majik-signature-libre-office](https://github.com/Majikah/majik-signature-libre-office)  
 **Distribution goal:** Installable LibreOffice `.oxt` package and a listing in the official LibreOffice Extensions catalog.
 
@@ -315,3 +315,8 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 ## Current Phase 2 implementation note
 
 The native UNO shell prototype adds a Majik Signature menu and branded dashboard using the desktop palette (#EA7F05, #F8EEE2, #F2E0CB) and Fira Sans as a best-effort host font request. The shell is intentionally a navigation/UI layer only. It does not yet launch the bridge, manage accounts, sign documents, or verify signatures. Signing and verification remain disabled until the bridge and document workflow are connected. See docs/UNO_SHELL.md and docs/BRANDING_AND_UI.md.
+
+
+## Current Phase 2 bridge-integration implementation note
+
+The UNO source now launches one persistent, fixed-path Rust bridge process per LibreOffice Python runtime. Requests use versioned JSONL over stdin/stdout, no shell, and no secret-bearing command-line arguments. The native account manager supports account listing/selection, unlock/lock, new 12/24-word phrase creation with a three-word confirmation challenge, direct phrase restoration, and file import for formats the Rust bridge accepts. Secret buffers are minimized and mutable request/response transport buffers are overwritten where possible; Python cannot guarantee zeroization of all immutable string/parser copies. The expected packaged helper path is `bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]`. This PR wires the source code but does not yet stage native release binaries or build/install an OXT. PNG imports remain unsupported, and signing/verification are not implemented.
