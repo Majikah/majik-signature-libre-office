@@ -189,6 +189,48 @@ fn resolve_source_path(source_path: &str) -> Result<PathBuf, BridgeError> {
     Ok(resolved)
 }
 
+fn resolve_sidecar_path(sidecar_path: &str) -> Result<PathBuf, BridgeError> {
+    let requested = Path::new(sidecar_path);
+    if !requested.is_absolute() {
+        return Err(BridgeError::new(
+            "invalid_signature_sidecar_path",
+            "The selected signature sidecar must be an absolute local file path.",
+        ));
+    }
+    let file_name = requested.file_name().ok_or_else(|| {
+        BridgeError::new(
+            "invalid_signature_sidecar_path",
+            "The selected signature sidecar path is invalid.",
+        )
+    })?;
+    let parent = requested.parent().ok_or_else(|| {
+        BridgeError::new(
+            "invalid_signature_sidecar_path",
+            "The selected signature sidecar path is invalid.",
+        )
+    })?;
+    let canonical_parent = fs::canonicalize(parent).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_missing",
+            "The selected signature sidecar could not be found at its local path.",
+        )
+    })?;
+    let resolved = canonical_parent.join(file_name);
+    let metadata = fs::symlink_metadata(&resolved).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_missing",
+            "The selected signature sidecar could not be found at its local path.",
+        )
+    })?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(BridgeError::new(
+            "signature_sidecar_not_regular",
+            "The selected signature sidecar must be a regular local file, not a link or special file.",
+        ));
+    }
+    Ok(resolved)
+}
+
 fn open_source_file(path: &Path) -> Result<File, BridgeError> {
     #[cfg(unix)]
     {
@@ -383,7 +425,29 @@ pub(crate) fn verify_document_detached(
     trusted_key: Option<&MajikKey>,
     trusted_signers: &[ExpectedSignerV2],
 ) -> Result<Value, BridgeError> {
-    verify_document_detached_with_history_files(source_path, &[], trusted_key, trusted_signers)
+    verify_document_detached_with_history_files(
+        source_path,
+        None,
+        &[],
+        trusted_key,
+        trusted_signers,
+    )
+}
+
+/// Verify using a user-selected detached sidecar rather than the adjacent default.
+pub(crate) fn verify_document_detached_with_sidecar(
+    source_path: &str,
+    sidecar_path: &str,
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> Result<Value, BridgeError> {
+    verify_document_detached_with_history_files(
+        source_path,
+        Some(sidecar_path),
+        &[],
+        trusted_key,
+        trusted_signers,
+    )
 }
 
 /// Verify a detached sidecar using caller-supplied historical files as a streaming archive.
@@ -397,6 +461,39 @@ pub(crate) fn verify_document_revision_history(
     trusted_key: Option<&MajikKey>,
     trusted_signers: &[ExpectedSignerV2],
 ) -> Result<Value, BridgeError> {
+    verify_document_revision_history_with_optional_sidecar(
+        source_path,
+        None,
+        revision_paths,
+        trusted_key,
+        trusted_signers,
+    )
+}
+
+/// Verify retained historical files against a user-selected sidecar.
+pub(crate) fn verify_document_revision_history_with_sidecar(
+    source_path: &str,
+    sidecar_path: &str,
+    revision_paths: &[String],
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> Result<Value, BridgeError> {
+    verify_document_revision_history_with_optional_sidecar(
+        source_path,
+        Some(sidecar_path),
+        revision_paths,
+        trusted_key,
+        trusted_signers,
+    )
+}
+
+fn verify_document_revision_history_with_optional_sidecar(
+    source_path: &str,
+    sidecar_path: Option<&str>,
+    revision_paths: &[String],
+    trusted_key: Option<&MajikKey>,
+    trusted_signers: &[ExpectedSignerV2],
+) -> Result<Value, BridgeError> {
     if revision_paths.is_empty() {
         return Err(BridgeError::new(
             "revision_files_missing",
@@ -405,6 +502,7 @@ pub(crate) fn verify_document_revision_history(
     }
     verify_document_detached_with_history_files(
         source_path,
+        sidecar_path,
         revision_paths,
         trusted_key,
         trusted_signers,
@@ -413,12 +511,16 @@ pub(crate) fn verify_document_revision_history(
 
 fn verify_document_detached_with_history_files(
     source_path: &str,
+    requested_sidecar_path: Option<&str>,
     revision_paths: &[String],
     trusted_key: Option<&MajikKey>,
     trusted_signers: &[ExpectedSignerV2],
 ) -> Result<Value, BridgeError> {
     let path = resolve_source_path(source_path)?;
-    let sidecar_path = sidecar_path_for(&path)?;
+    let sidecar_path = match requested_sidecar_path {
+        Some(selected_path) => resolve_sidecar_path(selected_path)?,
+        None => sidecar_path_for(&path)?,
+    };
 
     let mut source = open_source_file(&path)?;
     let source_before = source
@@ -469,13 +571,19 @@ fn verify_document_detached_with_history_files(
     validate_regular_file(&sidecar_before).map_err(|_| {
         BridgeError::new(
             "signature_sidecar_not_regular",
-            "The adjacent .mjksig sidecar is not a regular local file.",
+            "The selected .mjksig sidecar is not a regular local file.",
         )
     })?;
+    if same_file_identity(&source_before, &sidecar_before) {
+        return Err(BridgeError::new(
+            "signature_sidecar_is_document",
+            "The selected signature sidecar must be a separate file from the Writer document.",
+        ));
+    }
     if sidecar_before.len() == 0 || sidecar_before.len() > MAX_SIGNATURE_SIDECAR_BYTES {
         return Err(BridgeError::new(
             "signature_sidecar_size_invalid",
-            "The adjacent .mjksig sidecar is empty or exceeds the 16 MiB safety limit.",
+            "The selected .mjksig sidecar is empty or exceeds the 16 MiB safety limit.",
         ));
     }
 
@@ -527,7 +635,7 @@ fn verify_document_detached_with_history_files(
     let envelope = MajikSignatureEnvelopeV2::from_mjksig(&sidecar_bytes).map_err(|_| {
         BridgeError::new(
             "signature_sidecar_invalid",
-            "The adjacent .mjksig sidecar is malformed, unsupported, or failed structural validation.",
+            "The selected .mjksig sidecar is malformed, unsupported, or failed structural validation.",
         )
     })?;
     envelope.validate().map_err(|_| {
@@ -1395,7 +1503,9 @@ mod tests {
                 let directory = tempfile::tempdir().expect("test directory");
                 let document = directory.path().join("revision-current.txt");
                 let historical = directory.path().join("revision-original.txt");
-                let sidecar = directory.path().join("revision-current.txt.mjksig");
+                let sidecar_directory = directory.path().join("signature-evidence");
+                fs::create_dir_all(&sidecar_directory).expect("create sidecar directory");
+                let sidecar = sidecar_directory.join("renamed-revision-sidecar.bin");
                 let original_bytes = b"the original saved document revision\n";
                 let current_bytes = b"the current saved document revision\n";
                 let first_key = ready_key();
@@ -1431,8 +1541,9 @@ mod tests {
                 fs::write(&document, &second.blob).expect("write current document bytes");
                 fs::write(&sidecar, &second.mjksig).expect("write revision sidecar");
 
-                let commitment_only = verify_document_detached(
+                let commitment_only = verify_document_detached_with_sidecar(
                     document.to_str().expect("UTF-8 document path"),
+                    sidecar.to_str().expect("UTF-8 sidecar path"),
                     None,
                     &[],
                 )
@@ -1457,8 +1568,9 @@ mod tests {
                     "commitment_only"
                 );
 
-                let archive_verified = verify_document_revision_history(
+                let archive_verified = verify_document_revision_history_with_sidecar(
                     document.to_str().expect("UTF-8 document path"),
+                    sidecar.to_str().expect("UTF-8 sidecar path"),
                     &[historical.to_string_lossy().into_owned()],
                     None,
                     &[],
@@ -1483,8 +1595,9 @@ mod tests {
 
                 fs::write(&historical, b"tampered historical file bytes\n")
                     .expect("tamper retained historical bytes");
-                let unmatched_archive = verify_document_revision_history(
+                let unmatched_archive = verify_document_revision_history_with_sidecar(
                     document.to_str().expect("UTF-8 document path"),
+                    sidecar.to_str().expect("UTF-8 sidecar path"),
                     &[historical.to_string_lossy().into_owned()],
                     None,
                     &[],
@@ -1502,4 +1615,100 @@ mod tests {
             .join()
             .expect("historical revision test thread should finish");
     }
+
+    #[test]
+    fn detached_verification_accepts_a_moved_and_renamed_sidecar() {
+        std::thread::Builder::new()
+            .name("writer-sidecar-recovery-test".to_owned())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("recovered-report.odt");
+                let retained_directory = directory.path().join("signature-evidence");
+                let moved_sidecar = retained_directory.join("previously-exported-evidence.bin");
+                fs::create_dir_all(&retained_directory).expect("create evidence directory");
+                fs::write(&document, b"detached sidecar relocation fixture\n")
+                    .expect("write document");
+
+                let key = ready_key();
+                let signed = sign_document_detached(
+                    document.to_str().expect("UTF-8 document path"),
+                    &key,
+                )
+                .expect("create adjacent sidecar");
+                let adjacent_sidecar = PathBuf::from(
+                    signed["sidecar_path"].as_str().expect("sidecar path"),
+                );
+                fs::rename(&adjacent_sidecar, &moved_sidecar)
+                    .expect("move and rename detached sidecar");
+
+                let missing = verify_document_detached(
+                    document.to_str().expect("UTF-8 document path"),
+                    Some(&key),
+                    &[],
+                )
+                .expect_err("adjacent lookup must not silently find a moved sidecar");
+                assert_eq!(missing.code, "signature_sidecar_missing");
+
+                let recovered = verify_document_detached_with_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    moved_sidecar.to_str().expect("UTF-8 sidecar path"),
+                    Some(&key),
+                    &[],
+                )
+                .expect("verify using explicitly selected sidecar");
+                assert_eq!(recovered["integrity_valid"], true);
+                assert_eq!(recovered["identity_trusted"], true);
+                assert_eq!(
+                    recovered["sidecar_path"],
+                    moved_sidecar.to_string_lossy().as_ref()
+                );
+
+                let same_file = verify_document_detached_with_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    document.to_str().expect("UTF-8 document path"),
+                    Some(&key),
+                    &[],
+                )
+                .expect_err("document cannot be used as its own sidecar");
+                assert_eq!(same_file.code, "signature_sidecar_is_document");
+
+                let relative = verify_document_detached_with_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    "relative-evidence.mjksig",
+                    Some(&key),
+                    &[],
+                )
+                .expect_err("relative sidecar paths must be rejected");
+                assert_eq!(relative.code, "invalid_signature_sidecar_path");
+            })
+            .expect("spawn high-stack sidecar recovery test")
+            .join()
+            .expect("sidecar recovery test should finish");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn detached_verification_rejects_a_selected_symlink_sidecar() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("test directory");
+        let document = directory.path().join("selected-sidecar.odt");
+        let real_sidecar = directory.path().join("real-evidence.mjksig");
+        let linked_sidecar = directory.path().join("linked-evidence.mjksig");
+        fs::write(&document, b"document bytes").expect("write document");
+        fs::write(&real_sidecar, b"not a valid container").expect("write sidecar");
+        symlink(&real_sidecar, &linked_sidecar).expect("create selected sidecar symlink");
+
+        let error = verify_document_detached_with_sidecar(
+            document.to_str().expect("UTF-8 document path"),
+            linked_sidecar.to_str().expect("UTF-8 sidecar path"),
+            None,
+            &[],
+        )
+        .expect_err("selected symlink sidecar must be rejected");
+        assert_eq!(error.code, "signature_sidecar_not_regular");
+    }
+
+
 }

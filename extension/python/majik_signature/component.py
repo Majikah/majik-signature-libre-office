@@ -138,7 +138,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_information(self._context, self._frame, "Could not sign document", error.message)
 
     def _verify_active_document(self):
-        """Verify the saved Writer document against its adjacent detached sidecar."""
+        """Verify the saved Writer document, offering explicit recovery for moved sidecars."""
         try:
             client = get_bridge_client(self._context)
             result = verify_active_writer_document(self._frame, client, self._context)
@@ -182,10 +182,16 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 else:
                     history_text = "Historical revisions: signed commitments and chain integrity were checked, but the original prior file bytes were not fully verified."
             details = "\n".join(signer_lines)
-            message = "{}\n\n{}\n{}\n{}\n{}".format(
+            recovery_text = (
+                "An alternate sidecar was selected and verified for this document."
+                if result.get("sidecar_recovery_used") is True
+                else ""
+            )
+            message = "{}\n\n{}\n{}\n{}\n{}\n{}".format(
                 lead,
                 byte_text,
                 history_text,
+                recovery_text,
                 sidecar,
                 details,
             ).strip()

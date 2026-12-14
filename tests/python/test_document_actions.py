@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from majik_signature.bridge_client import BridgeError
 from majik_signature.document_actions import (
     DocumentActionError,
     can_verify_active_writer_document,
@@ -76,6 +77,7 @@ class FakeClient:
     def __init__(self, result=None):
         self.calls = []
         self.responses = {}
+        self.errors = {}
         self.result = result or {
             "signed": True,
             "sidecar_path": "/tmp/report.odt.mjksig",
@@ -84,7 +86,13 @@ class FakeClient:
 
     def request(self, operation, **parameters):
         self.calls.append((operation, parameters))
-        return self.responses.get(operation, self.result)
+        error = self.errors.pop(operation, None)
+        if error is not None:
+            raise error
+        response = self.responses.get(operation, self.result)
+        if isinstance(response, list):
+            return response.pop(0)
+        return response
 
 
 class DocumentActionsTests(unittest.TestCase):
@@ -299,6 +307,229 @@ class DocumentActionsTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.code, "revision_archive_duplicate")
         self.assertTrue(picker.multi_selection)
+
+
+    def test_recovers_when_adjacent_sidecar_is_missing(self):
+        recovered_sidecar = self.root / "moved-evidence.mjksig"
+        recovered_sidecar.write_bytes(b"candidate sidecar")
+        self.client.errors["verify_document_detached"] = BridgeError(
+            "signature_sidecar_missing",
+            "No adjacent sidecar.",
+        )
+        self.client.responses["verify_document_detached"] = {
+            "verification_completed": True,
+            "integrity_valid": True,
+            "identity_trusted": True,
+            "trust_status": "identity_pinned",
+            "sidecar_path": str(recovered_sidecar),
+            "signatures": [],
+        }
+        with (
+            patch(
+                "majik_signature.document_actions._confirm_alternate_sidecar",
+                return_value=True,
+            ) as confirm,
+            patch(
+                "majik_signature.document_actions._choose_signature_sidecar",
+                return_value=str(recovered_sidecar),
+            ) as choose,
+        ):
+            result = self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertTrue(result["integrity_valid"])
+        self.assertTrue(result["sidecar_recovery_used"])
+        self.assertEqual(len(self.client.calls), 2)
+        self.assertEqual(self.client.calls[0][1], {"source_path": str(self.document_path)})
+        self.assertEqual(
+            self.client.calls[1][1],
+            {
+                "source_path": str(self.document_path),
+                "sidecar_path": str(recovered_sidecar),
+            },
+        )
+        confirm.assert_called_once()
+        choose.assert_called_once()
+
+    def test_offers_recovery_for_a_sound_envelope_with_document_signature_mismatch(self):
+        recovered_sidecar = self.root / "recovered-report.mjksig"
+        recovered_sidecar.write_bytes(b"candidate sidecar")
+        invalid_adjacent_result = {
+            "verification_completed": True,
+            "integrity_valid": False,
+            "identity_trusted": False,
+            "trust_status": "invalid",
+            "policy_integrity_valid": True,
+            "revision_integrity_valid": True,
+            "version_chain_integrity_valid": True,
+            "seal_present": False,
+            "signatures": [{"valid": False}],
+        }
+        recovered_result = {
+            "verification_completed": True,
+            "integrity_valid": True,
+            "identity_trusted": False,
+            "trust_status": "integrity_only",
+            "sidecar_path": str(recovered_sidecar),
+            "signatures": [{"valid": True}],
+        }
+        self.client.responses["verify_document_detached"] = [
+            invalid_adjacent_result,
+            recovered_result,
+        ]
+        with (
+            patch(
+                "majik_signature.document_actions._confirm_alternate_sidecar",
+                return_value=True,
+            ) as confirm,
+            patch(
+                "majik_signature.document_actions._choose_signature_sidecar",
+                return_value=str(recovered_sidecar),
+            ) as choose,
+        ):
+            result = self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertTrue(result["integrity_valid"])
+        self.assertTrue(result["sidecar_recovery_used"])
+        self.assertEqual(len(self.client.calls), 2)
+        self.assertEqual(
+            self.client.calls[1][1]["sidecar_path"],
+            str(recovered_sidecar),
+        )
+        confirm.assert_called_once()
+        choose.assert_called_once()
+
+    def test_does_not_open_recovery_picker_when_adjacent_envelope_structure_is_invalid(self):
+        invalid_result = {
+            "verification_completed": True,
+            "integrity_valid": False,
+            "identity_trusted": False,
+            "trust_status": "invalid",
+            "policy_integrity_valid": False,
+            "revision_integrity_valid": True,
+            "version_chain_integrity_valid": True,
+            "signatures": [{"valid": False}],
+        }
+        self.client.result = invalid_result
+        with patch(
+            "majik_signature.document_actions._confirm_alternate_sidecar",
+            return_value=True,
+        ) as confirm, patch(
+            "majik_signature.document_actions._choose_signature_sidecar",
+        ) as choose:
+            result = self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertFalse(result["integrity_valid"])
+        confirm.assert_not_called()
+        choose.assert_not_called()
+        self.assertEqual(len(self.client.calls), 1)
+
+    def test_cancelled_missing_sidecar_recovery_preserves_original_error(self):
+        self.client.errors["verify_document_detached"] = BridgeError(
+            "signature_sidecar_missing",
+            "No adjacent sidecar.",
+        )
+        with patch(
+            "majik_signature.document_actions._confirm_alternate_sidecar",
+            return_value=False,
+        ):
+            with self.assertRaises(BridgeError) as caught:
+                self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertEqual(caught.exception.code, "signature_sidecar_missing")
+        self.assertEqual(len(self.client.calls), 1)
+
+    def test_historical_revision_verification_keeps_recovered_sidecar_path(self):
+        recovered_sidecar = self.root / "moved-evidence.mjksig"
+        recovered_sidecar.write_bytes(b"candidate sidecar")
+        historical = self.root / "report-v1.odt"
+        historical.write_bytes(b"retained first revision")
+        self.client.errors["verify_document_detached"] = BridgeError(
+            "signature_sidecar_missing",
+            "No adjacent sidecar.",
+        )
+        self.client.responses = {
+            "verify_document_detached": {
+                "verification_completed": True,
+                "integrity_valid": True,
+                "identity_trusted": False,
+                "trust_status": "integrity_only",
+                "revision_count": 2,
+                "history_verification_status": "commitment_only",
+                "signatures": [],
+            },
+            "verify_document_revision_history": {
+                "verification_completed": True,
+                "integrity_valid": True,
+                "identity_trusted": False,
+                "trust_status": "integrity_only",
+                "revision_count": 2,
+                "history_verification_status": "archive_verified",
+                "history_verification_complete": True,
+                "signatures": [],
+            },
+        }
+        with (
+            patch(
+                "majik_signature.document_actions._confirm_alternate_sidecar",
+                return_value=True,
+            ),
+            patch(
+                "majik_signature.document_actions._choose_signature_sidecar",
+                return_value=str(recovered_sidecar),
+            ),
+            patch(
+                "majik_signature.document_actions._choose_historical_revision_files",
+                return_value=[str(historical)],
+            ),
+        ):
+            result = self.verify(FakeDocument(self.document_path), context=object())
+
+        self.assertEqual(result["history_verification_status"], "archive_verified")
+        operation, parameters = self.client.calls[2]
+        self.assertEqual(operation, "verify_document_revision_history")
+        self.assertEqual(parameters["sidecar_path"], str(recovered_sidecar))
+
+    def test_signature_sidecar_picker_rejects_the_current_document(self):
+        from majik_signature.document_actions import _choose_signature_sidecar
+
+        class FakePicker:
+            def initialize(self, _values):
+                pass
+
+            def setTitle(self, _title):
+                pass
+
+            def setMultiSelectionMode(self, enabled):
+                self.multi_selection = enabled
+
+            def appendFilter(self, _title, _pattern):
+                pass
+
+            def execute(self):
+                return 1
+
+            def getSelectedFiles(self):
+                return ["file:///selected"]
+
+            def dispose(self):
+                pass
+
+        picker = FakePicker()
+        context = types.SimpleNamespace(
+            ServiceManager=types.SimpleNamespace(
+                createInstanceWithContext=lambda _service, _context: picker
+            )
+        )
+        fake_uno = types.SimpleNamespace(
+            getConstantByName=lambda _name: 0,
+            fileUrlToSystemPath=lambda _url: str(self.document_path),
+        )
+        with patch.dict(sys.modules, {"uno": fake_uno}):
+            with self.assertRaises(DocumentActionError) as caught:
+                _choose_signature_sidecar(context, str(self.document_path))
+
+        self.assertEqual(caught.exception.code, "signature_sidecar_is_document")
+        self.assertFalse(picker.multi_selection)
 
     def test_rejects_unsaved_writer_before_verification(self):
         document = FakeDocument(self.document_path, located=False)

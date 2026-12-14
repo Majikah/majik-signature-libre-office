@@ -352,32 +352,58 @@ impl AccountStore {
     }
 
     /// Verify using the selected account and every explicitly pinned public signer descriptor.
-    pub(crate) fn verify_document_detached(&self, source_path: &str) -> Result<Value, BridgeError> {
-        let trusted_key = self
-            .selected
-            .as_deref()
-            .and_then(|fingerprint| self.accounts.get(fingerprint));
-        let trusted_signers = self.trusted_signers.descriptors();
-        crate::document::verify_document_detached(source_path, trusted_key, &trusted_signers)
-    }
-
-    /// Verify historical document files against the detached sidecar using bounded streaming reads.
-    pub(crate) fn verify_document_revision_history(
+    pub(crate) fn verify_document_detached(
         &self,
         source_path: &str,
-        revision_paths: &[String],
+        sidecar_path: Option<&str>,
     ) -> Result<Value, BridgeError> {
         let trusted_key = self
             .selected
             .as_deref()
             .and_then(|fingerprint| self.accounts.get(fingerprint));
         let trusted_signers = self.trusted_signers.descriptors();
-        crate::document::verify_document_revision_history(
-            source_path,
-            revision_paths,
-            trusted_key,
-            &trusted_signers,
-        )
+        match sidecar_path {
+            Some(selected_path) => crate::document::verify_document_detached_with_sidecar(
+                source_path,
+                selected_path,
+                trusted_key,
+                &trusted_signers,
+            ),
+            None => crate::document::verify_document_detached(
+                source_path,
+                trusted_key,
+                &trusted_signers,
+            ),
+        }
+    }
+
+    /// Verify historical document files against the adjacent or explicitly selected sidecar.
+    pub(crate) fn verify_document_revision_history(
+        &self,
+        source_path: &str,
+        revision_paths: &[String],
+        sidecar_path: Option<&str>,
+    ) -> Result<Value, BridgeError> {
+        let trusted_key = self
+            .selected
+            .as_deref()
+            .and_then(|fingerprint| self.accounts.get(fingerprint));
+        let trusted_signers = self.trusted_signers.descriptors();
+        match sidecar_path {
+            Some(selected_path) => crate::document::verify_document_revision_history_with_sidecar(
+                source_path,
+                selected_path,
+                revision_paths,
+                trusted_key,
+                &trusted_signers,
+            ),
+            None => crate::document::verify_document_revision_history(
+                source_path,
+                revision_paths,
+                trusted_key,
+                &trusted_signers,
+            ),
+        }
     }
 
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.

@@ -4,6 +4,8 @@ import os
 import stat
 from urllib.parse import urljoin, urlsplit
 
+from .bridge_client import BridgeError
+
 
 class DocumentActionError(RuntimeError):
     """Safe user-facing failure raised by the Writer document adapter."""
@@ -238,6 +240,151 @@ def _choose_historical_revision_files(context, current_path, maximum_files):
             pass
 
 
+
+def _confirm_alternate_sidecar(context, frame):
+    """Ask before looking for a different sidecar after adjacent verification fails."""
+    if context is None:
+        return False
+    box = None
+    try:
+        import uno
+
+        toolkit = context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.awt.Toolkit", context
+        )
+        parent = frame.getContainerWindow() if frame is not None else None
+        box = toolkit.createMessageBox(
+            parent,
+            uno.getConstantByName("com.sun.star.awt.MessageBoxType.QUERY"),
+            uno.getConstantByName("com.sun.star.awt.MessageBoxButtons.YES_NO"),
+            "Locate another signature sidecar",
+            "The adjacent .mjksig sidecar is missing or did not verify against this document. "
+            "Would you like to select another sidecar? The selected file will be verified "
+            "against the exact saved document and will not replace any existing file.",
+        )
+        return box.execute() == uno.getConstantByName("com.sun.star.awt.MessageBoxResults.YES")
+    except Exception:
+        # If the confirmation UI cannot be shown, do not silently switch evidence files.
+        return False
+    finally:
+        if box is not None:
+            try:
+                box.dispose()
+            except Exception:
+                pass
+
+
+def _choose_signature_sidecar(context, current_path):
+    """Let the user select a detached sidecar for explicit recovery verification."""
+    if context is None:
+        return None
+
+    import uno
+
+    picker = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.ui.dialogs.FilePicker", context
+    )
+    try:
+        picker.initialize((uno.getConstantByName(
+            "com.sun.star.ui.dialogs.TemplateDescription.FILEOPEN_SIMPLE"
+        ),))
+        picker.setTitle("Select a Majik Signature sidecar")
+        picker.setMultiSelectionMode(False)
+        picker.appendFilter("Majik Signature sidecar", "*.mjksig")
+        picker.appendFilter("All files", "*")
+        if picker.execute() != 1:
+            return None
+
+        try:
+            selected_urls = list(picker.getSelectedFiles())
+        except Exception:
+            selected_urls = list(picker.getFiles())
+        if not selected_urls:
+            return None
+
+        try:
+            selected_path = uno.fileUrlToSystemPath(selected_urls[0])
+        except Exception:
+            raise DocumentActionError(
+                "signature_sidecar_path_invalid",
+                "LibreOffice could not resolve the selected signature sidecar to a local file path.",
+            )
+        if not os.path.isabs(selected_path):
+            raise DocumentActionError(
+                "signature_sidecar_path_invalid",
+                "The selected signature sidecar must resolve to an absolute local file path.",
+            )
+        try:
+            metadata = os.lstat(selected_path)
+        except OSError:
+            raise DocumentActionError(
+                "signature_sidecar_not_found",
+                "The selected signature sidecar could not be found.",
+            )
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            raise DocumentActionError(
+                "signature_sidecar_not_regular",
+                "The selected sidecar must be a regular local file, not a symbolic link or special file.",
+            )
+        if metadata.st_size == 0 or metadata.st_size > 16 * 1024 * 1024:
+            raise DocumentActionError(
+                "signature_sidecar_size_invalid",
+                "The selected sidecar is empty or exceeds the 16 MiB verification limit.",
+            )
+
+        normalized = os.path.normcase(os.path.realpath(selected_path))
+        current_normalized = os.path.normcase(os.path.realpath(current_path))
+        if normalized == current_normalized:
+            raise DocumentActionError(
+                "signature_sidecar_is_document",
+                "The Writer document cannot also be selected as its signature sidecar.",
+            )
+        try:
+            if os.path.samefile(selected_path, current_path):
+                raise DocumentActionError(
+                    "signature_sidecar_is_document",
+                    "The Writer document cannot also be selected as its signature sidecar.",
+                )
+        except OSError:
+            pass
+        return selected_path
+    finally:
+        try:
+            picker.dispose()
+        except Exception:
+            pass
+
+
+def _result_may_have_the_wrong_sidecar(result):
+    """Return true only for a structurally sound envelope whose signatures fail on this file."""
+    if not isinstance(result, dict) or result.get("integrity_valid") is not False:
+        return False
+    for field in (
+        "policy_integrity_valid",
+        "revision_integrity_valid",
+        "version_chain_integrity_valid",
+    ):
+        if result.get(field) is not True:
+            return False
+    if result.get("seal_present") is True and result.get("seal_integrity_valid") is not True:
+        return False
+    signatures = result.get("signatures")
+    return isinstance(signatures, list) and bool(signatures) and any(
+        signer.get("valid") is False for signer in signatures if isinstance(signer, dict)
+    )
+
+
+_RECOVERABLE_SIDECAR_ERRORS = {
+    "signature_sidecar_missing",
+    "signature_sidecar_not_regular",
+    "signature_sidecar_invalid",
+    "signature_envelope_invalid",
+    "signature_sidecar_size_invalid",
+    "signature_sidecar_open_failed",
+    "signature_sidecar_unavailable",
+}
+
+
 def verify_active_writer_document(frame, client, context=None):
     """Verify the adjacent .mjksig sidecar for the exact saved active Writer document.
 
@@ -323,7 +470,26 @@ def verify_active_writer_document(frame, client, context=None):
             "Only regular local Writer document files can be verified.",
         )
 
-    result = client.request("verify_document_detached", source_path=source_path)
+    selected_sidecar_path = None
+    try:
+        result = client.request("verify_document_detached", source_path=source_path)
+    except BridgeError as error:
+        if error.code not in _RECOVERABLE_SIDECAR_ERRORS:
+            raise
+        if not _confirm_alternate_sidecar(context, frame):
+            raise
+        selected_sidecar_path = _choose_signature_sidecar(context, source_path)
+        if selected_sidecar_path is None:
+            raise DocumentActionError(
+                "signature_sidecar_not_selected",
+                "No alternate signature sidecar was selected. Verification was not performed.",
+            )
+        result = client.request(
+            "verify_document_detached",
+            source_path=source_path,
+            sidecar_path=selected_sidecar_path,
+        )
+
     if (
         not isinstance(result, dict)
         or result.get("verification_completed") is not True
@@ -340,6 +506,23 @@ def verify_active_writer_document(frame, client, context=None):
             "The Rust bridge did not return a complete detached-signature verification result.",
         )
 
+    # A structurally sound sidecar whose signature does not match this document may
+    # have been paired with the wrong file. Offer deliberate alternate-sidecar selection;
+    # a candidate still has to pass Rust verification against the same document bytes.
+    if (
+        selected_sidecar_path is None
+        and _result_may_have_the_wrong_sidecar(result)
+        and _confirm_alternate_sidecar(context, frame)
+    ):
+        alternate_path = _choose_signature_sidecar(context, source_path)
+        if alternate_path is not None:
+            result = client.request(
+                "verify_document_detached",
+                source_path=source_path,
+                sidecar_path=alternate_path,
+            )
+            selected_sidecar_path = alternate_path
+
     # First verify the latest document and historical signed commitments. If the caller
     # has retained old copies, offer a separate streaming pass to prove those bytes too.
     revision_count = result.get("revision_count", 1)
@@ -355,10 +538,15 @@ def verify_active_writer_document(frame, client, context=None):
             revision_count - 1,
         )
         if historical_paths:
+            archive_parameters = {
+                "source_path": source_path,
+                "revision_paths": historical_paths,
+            }
+            if selected_sidecar_path is not None:
+                archive_parameters["sidecar_path"] = selected_sidecar_path
             archive_result = client.request(
                 "verify_document_revision_history",
-                source_path=source_path,
-                revision_paths=historical_paths,
+                **archive_parameters,
             )
             if (
                 not isinstance(archive_result, dict)
@@ -381,5 +569,7 @@ def verify_active_writer_document(frame, client, context=None):
                     "The Rust bridge did not return a complete historical-revision verification result.",
                 )
             result = archive_result
+    if selected_sidecar_path is not None:
+        result["sidecar_recovery_used"] = True
     return result
 

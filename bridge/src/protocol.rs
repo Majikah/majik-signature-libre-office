@@ -89,10 +89,14 @@ pub(crate) enum Operation {
     },
     VerifyDocumentDetached {
         source_path: String,
+        #[serde(default)]
+        sidecar_path: Option<String>,
     },
     VerifyDocumentRevisionHistory {
         source_path: String,
         revision_paths: Vec<String>,
+        #[serde(default)]
+        sidecar_path: Option<String>,
     },
     Shutdown,
 }
@@ -279,13 +283,19 @@ pub(crate) fn dispatch(
             Operation::SignDocumentDetached { source_path } => {
                 store.sign_document_detached(&source_path)
             }
-            Operation::VerifyDocumentDetached { source_path } => {
-                store.verify_document_detached(&source_path)
-            }
+            Operation::VerifyDocumentDetached {
+                source_path,
+                sidecar_path,
+            } => store.verify_document_detached(&source_path, sidecar_path.as_deref()),
             Operation::VerifyDocumentRevisionHistory {
                 source_path,
                 revision_paths,
-            } => store.verify_document_revision_history(&source_path, &revision_paths),
+                sidecar_path,
+            } => store.verify_document_revision_history(
+                &source_path,
+                &revision_paths,
+                sidecar_path.as_deref(),
+            ),
             Operation::Shutdown => {
                 store.lock_all();
                 Ok(json!({ "shutting_down": true }))
@@ -712,4 +722,54 @@ mod tests {
         assert_eq!(parse_language("zh-cn").unwrap(), MnemonicLanguage::ZhCn);
         assert!(parse_language("fil").is_err());
     }
+
+    #[test]
+    fn detached_verification_sidecar_path_is_optional_for_existing_clients() {
+        let adjacent_request: Request = serde_json::from_str(
+            r#"{"protocol_version":1,"op":"verify_document_detached","source_path":"/tmp/report.odt"}"#,
+        )
+        .expect("parse legacy adjacent-sidecar request");
+        match adjacent_request.operation {
+            Operation::VerifyDocumentDetached {
+                source_path,
+                sidecar_path,
+            } => {
+                assert_eq!(source_path, "/tmp/report.odt");
+                assert!(sidecar_path.is_none());
+            }
+            _ => panic!("expected detached verification operation"),
+        }
+
+        let selected_request: Request = serde_json::from_str(
+            r#"{"protocol_version":1,"op":"verify_document_detached","source_path":"/tmp/report.odt","sidecar_path":"/tmp/recovered.mjksig"}"#,
+        )
+        .expect("parse selected-sidecar request");
+        match selected_request.operation {
+            Operation::VerifyDocumentDetached { sidecar_path, .. } => {
+                assert_eq!(sidecar_path.as_deref(), Some("/tmp/recovered.mjksig"));
+            }
+            _ => panic!("expected detached verification operation"),
+        }
+    }
+
+    #[test]
+    fn historical_verification_sidecar_path_is_optional_for_existing_clients() {
+        let request: Request = serde_json::from_str(
+            r#"{"protocol_version":1,"op":"verify_document_revision_history","source_path":"/tmp/report.odt","revision_paths":["/tmp/report-v1.odt"]}"#,
+        )
+        .expect("parse legacy revision-history request");
+        match request.operation {
+            Operation::VerifyDocumentRevisionHistory {
+                revision_paths,
+                sidecar_path,
+                ..
+            } => {
+                assert_eq!(revision_paths, vec!["/tmp/report-v1.odt"]);
+                assert!(sidecar_path.is_none());
+            }
+            _ => panic!("expected revision-history operation"),
+        }
+    }
+
+
 }
