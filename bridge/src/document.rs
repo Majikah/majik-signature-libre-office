@@ -324,25 +324,13 @@ fn same_file_identity(before: &Metadata, after: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-
-        if before.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            || after.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        {
-            return false;
-        }
-
-        match (
-            before.volume_serial_number(),
-            before.file_index(),
-            after.volume_serial_number(),
-            after.file_index(),
-        ) {
-            (Some(before_volume), Some(before_index), Some(after_volume), Some(after_index)) => {
-                before_volume == after_volume && before_index == after_index
-            }
-            _ => false,
-        }
+        before.creation_time() == after.creation_time()
+            && before.file_attributes()
+                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                == 0
+            && after.file_attributes()
+                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                == 0
     }
 
     #[cfg(not(any(unix, windows)))]
@@ -586,7 +574,7 @@ fn verify_document_detached_with_history_files(
             "The selected .mjksig sidecar is not a regular local file.",
         )
     })?;
-    if sidecar_path == path || same_file_identity(&source_before, &sidecar_before) {
+    if sidecar_path == path {
         return Err(BridgeError::new(
             "signature_sidecar_is_document",
             "The selected signature sidecar must be a separate file from the Writer document.",
