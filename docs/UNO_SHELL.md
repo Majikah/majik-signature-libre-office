@@ -10,19 +10,21 @@
 
 ## Development status
 
-The UNO shell now connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. Account creation, import, key derivation, validation, encryption, and storage remain Rust operations; Python is only the UI and JSONL transport layer. The extension package must include the platform-matched bridge binary at `bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]`; binary staging and OXT packaging are still pending. PNG support is still explicitly rejected by the Rust bridge.
+The UNO shell connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. The dashboard enables Sign Document only when the selected account is unlocked and contains both default hybrid signing keys. The first signing flow supports saved, local Writer documents: it stores pending edits, rejects remote/read-only/unsaved documents, and asks Rust to sign the exact source bytes into a detached `.mjksig` sidecar. Existing sidecars are not overwritten and the original file is not rewritten. Account creation, key derivation, import validation, encryption, storage, file streaming, and signature generation remain Rust operations; Python is the UI and document-state adapter only. The matching native binary is packaged at `bridge/bin/<os>-<arch>/` by the OXT build. PNG support is still explicitly rejected by the Rust bridge.
 
 ## Manual smoke test target
 
 1. Build/install the extension package in a disposable LibreOffice profile.
 2. Open Writer, Calc, or Impress and locate Majik Signature in the menu bar.
 3. Open the dashboard and verify the warm background, orange wordmark, and text hierarchy.
-4. Open Manage Keys. With a correctly staged bridge binary, verify the account list is populated and Create Key, Enter Phrase, Import, Select, Unlock, and Lock actions behave as documented. Without a staged binary, verify a clear bridge-unavailable message is shown.
+4. Open Manage Keys. Verify Create Key, Enter Phrase, Import, Select, Unlock, and Lock actions behave as documented.
 5. Verify Sign Document and Verify Document remain visibly disabled in the dashboard.
-6. Open About and close each dialog using the button and window close control.
-7. Repeat with Fira Sans installed and unavailable; both cases must remain legible.
+6. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original file bytes remain unchanged, and a second signing attempt does not overwrite that sidecar.
+7. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable messages.
+8. Open About and close each dialog using the button and window close control.
+9. Repeat with Fira Sans installed and unavailable; both cases must remain legible.
 
-The repository does not yet contain an automated LibreOffice headless installation test. Add one once a reproducible .oxt build target is introduced.
+The packaging workflow installs the OXT and resolves the Home protocol handler through headless LibreOffice on Linux. Signing is covered by Rust SDK verification tests and Python document-adapter tests; an interactive GUI signing pass remains a release gate.
 
 
 ## Bridge process and session behavior
