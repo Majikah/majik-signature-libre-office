@@ -19,6 +19,7 @@
 
 - [ ] Unit tests
 - [ ] Rust bridge tests
+- [ ] Majik Key import/backup interoperability tests
 - [ ] LibreOffice / UNO integration tests
 - [ ] `.oxt` package validation
 - [ ] Install / update / uninstall test
@@ -33,6 +34,8 @@
 
 - [ ] No private keys, recovery phrases, passphrases, or customer documents added.
 - [ ] No secrets are placed in command-line arguments, environment variables, logs, or persistent configuration.
+- [ ] Imported recovery backups are treated as plaintext secrets and validated before use.
+- [ ] Encrypted account JSON / `.mjkkey` files are distinguished from mnemonic backup JSON.
 - [ ] Filesystem paths and subprocess arguments are validated; no shell interpolation is introduced.
 - [ ] Signature verification does not treat embedded public keys or self-reported metadata as trusted identity.
 - [ ] Any security-sensitive behavior and threat-model impact are documented.
@@ -43,6 +46,7 @@
 - LibreOffice version(s):
 - OS / architecture:
 - Module(s): Writer / Calc / Impress / Draw
+- Key source(s): mnemonic / PNG / mnemonic JSON / encrypted JSON / MJKKEY / ZIP
 - Document format(s):
 
 ## Documentation
@@ -62,7 +66,7 @@
 
 ## Screenshots or recordings
 
-<!-- Include only when UI behavior changes. Avoid real or sensitive documents. -->
+<!-- Include only when UI behavior changes. Avoid real or sensitive documents. Never include a recovery phrase or passphrase. -->
 
 ## Related issues
 

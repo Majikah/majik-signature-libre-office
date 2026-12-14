@@ -7,11 +7,13 @@
 
 Majik Signature for LibreOffice is a planned LibreOffice extension that will let users sign and verify office documents using the existing Majik Signature cryptographic ecosystem.
 
-The project is in its scaffold stage. **Signing, verification, the UNO integration, the Rust bridge, and the installable extension package have not been implemented yet.**
+The project is in its scaffold stage. **Signing, key onboarding, verification, the UNO integration, the Rust bridge, and the installable extension package have not been implemented yet.**
 
 ## Project goals
 
 - Add a dedicated Majik Signature menu and accessible commands to LibreOffice.
+- Provide first-class Majik Key onboarding and account selection before signing is enabled.
+- Create or import supported Majik Keys using recovery phrases and existing backup/account formats.
 - Sign the exact saved bytes of a document using the existing Majik Signature Rust SDK.
 - Make detached `.mjksig` signatures the initial default so source documents remain unchanged.
 - Verify signature integrity and, when supplied, verify against signer public keys obtained from a trusted source.
@@ -28,30 +30,49 @@ LibreOffice Writer / Calc / Impress
        Python + UNO layer
    menus, dialogs, document state
               |
-       Local process bridge
+       Local Rust bridge
        structured IPC contract
               |
-    Existing Majik Signature Rust SDK
-    + Majik Key Rust dependency
+  majik-key + majik-signature Rust crates
+  account import/create, unlock, key checks,
+  signing, verification, streaming and .mjksig
               |
-      detached .mjksig evidence
+        local encrypted key store
+        detached signature evidence
 ```
 
-The exact process-bridge design and binary packaging strategy are architectural spikes in the [masterplan](./MASTERPLAN.md). The extension must not put passphrases in command-line arguments, environment variables, UNO configuration, logs, or document metadata.
+The bridge should use Rust SDK APIs directly for secure, in-memory key operations. The existing `majik-key` CLI will be evaluated and reused where appropriate for standalone management, diagnostics, and parity testing; it should not be invoked blindly for every UI operation. The bridge must not put passphrases or recovery phrases in command-line arguments, environment variables, logs, or temporary plaintext files.
+
+## Majik Key onboarding
+
+Signing requires a supported Majik Key account with the private key material required by the selected signature profile. Planned onboarding paths:
+
+| Source | Planned behavior |
+| --- | --- |
+| Direct 12- or 24-word BIP-39 phrase | Validate the phrase, create/restore a local Majik Key vault protected by a new passphrase, and verify the derived identity. |
+| Majik Key PNG backup | Decode the MajikByte backup and restore the account. Rust currently exposes a `PngCodec` extension point but does not bundle the codec; this is a tracked implementation dependency. |
+| Mnemonic backup JSON | Validate the recovery payload and create a fresh encrypted account vault protected by a new passphrase. |
+| Encrypted account JSON | Load the existing encrypted account and unlock it using its existing passphrase. |
+| Portable `.mjkkey` account file | Validate and load the account container, then unlock the preserved encrypted account using its existing passphrase. |
+| Majik Key ZIP backup | Restore a desktop-compatible archive containing `backup.json`, `backup.png`, and recovery instructions; verify the payloads agree when both are present. |
+
+Recovery backups and encrypted account files are different formats and must not be treated interchangeably. See [Key onboarding](./docs/KEY_ONBOARDING.md) for the format matrix, onboarding UX, Rust/CLI capabilities, and security boundaries.
 
 ## Upstream cryptographic projects
 
-- [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary cryptographic implementation to reuse.
+- [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary signing and verification implementation.
 - [Majik Signature for TypeScript](https://github.com/Majikah/majik-signature) — companion SDK and protocol reference.
-- [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — key-management dependency used by the Rust ecosystem.
+- [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — primary key creation, account import, unlock, and serialization library.
+- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing onboarding behavior.
 
-This project is an integration adapter, not a new cryptographic implementation or language port.
+This project is an integration adapter, not a new cryptographic implementation or a new language port.
 
 ## Initial product scope
 
-1. LibreOffice Writer: save-state handling, detached signing, detached verification, and signature details.
-2. Calc and Impress integration using the same document and bridge contracts.
-3. Platform-specific packaging, installation testing, accessibility, localization, and release automation.
+1. Majik Key onboarding, local account selection, secure unlock/lock, and signing-profile compatibility checks.
+2. LibreOffice Writer: save-state handling, detached signing, detached verification, and signature details.
+3. Calc and Impress integration using the same document and bridge contracts.
+4. Platform-specific packaging, installation testing, accessibility, localization, and release automation.
 
 The supported document extensions and LibreOffice versions will be declared only after compatibility tests. The initial format target is saved ODF and OOXML documents; detached signing operates on the document's exact file bytes.
 
@@ -59,7 +80,8 @@ The supported document extensions and LibreOffice versions will be declared only
 
 - [Masterplan](./MASTERPLAN.md) — goals, architecture decisions, phases, and release gates.
 - [Implementation checklist](./CHECKLIST.md) — actionable project-wide checklist.
-- [Architecture](./docs/ARCHITECTURE.md) — component boundaries, signing flow, and security requirements.
+- [Key onboarding](./docs/KEY_ONBOARDING.md) — supported key sources, formats, flows, and compatibility gaps.
+- [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
@@ -69,8 +91,9 @@ The supported document extensions and LibreOffice versions will be declared only
 | Area | Status |
 | --- | --- |
 | Repository scaffold and project plan | In progress |
-| UNO extension | Not started |
+| Majik Key onboarding and account manager | Not started |
 | Rust process bridge | Not started |
+| UNO extension | Not started |
 | Detached signing and verification | Not started |
 | `.oxt` packaging and install tests | Not started |
 | Official catalog submission | Not started |
