@@ -22,16 +22,21 @@ def frame_from_initialization_arguments(arguments):
 
 
 def window_peer_from_frame(frame):
-    """Return the XWindowPeer required by XControl.createPeer and message boxes."""
+    """Query the XWindowPeer interface from an XFrame's container XWindow."""
     if frame is None:
         return None
     container_window = frame.getContainerWindow()
     if container_window is None:
         return None
-    get_peer = getattr(container_window, "getPeer", None)
-    if not callable(get_peer):
+
+    try:
+        import uno
+        from com.sun.star.awt import XWindowPeer
+        return uno.queryInterface(XWindowPeer, container_window)
+    except Exception:
+        # A null parent is valid for XControl.createPeer; callers creating
+        # message boxes must provide their toolkit's desktop peer as fallback.
         return None
-    return get_peer()
 
 
 def log_diagnostic(stage):
