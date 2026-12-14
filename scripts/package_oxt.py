@@ -106,10 +106,8 @@ def _validate_source_tree(root):
             raise PackageError("Required extension source is missing: {}".format(required))
 
 
-def _validate_bridge_binary(path, target):
-    """Reject a bridge executable whose file format or machine architecture mismatches its OXT."""
-    with Path(path).open("rb") as source:
-        header = source.read(4096)
+def _validate_bridge_binary_header(header, target):
+    """Reject executable header bytes whose format or architecture mismatches the OXT."""
     if target == "linux-x86_64":
         valid = len(header) >= 20 and header[:4] == b"\x7fELF" and header[4] == 2 and header[5] == 1 and header[18:20] == b"\x3e\x00"
     elif target == "windows-x86_64":
@@ -131,6 +129,12 @@ def _validate_bridge_binary(path, target):
         valid = False
     if not valid:
         raise PackageError("The supplied Rust bridge binary does not match target {}".format(target))
+
+
+def _validate_bridge_binary(path, target):
+    """Validate a bridge binary file without reading more than its format header."""
+    with Path(path).open("rb") as source:
+        _validate_bridge_binary_header(source.read(4096), target)
 
 
 def _zip_timestamp():
@@ -238,10 +242,10 @@ def validate_package(package_path, target):
                     raise PackageError("OXT manifest references absent archive member: {}".format(path))
             if expected_binary not in names:
                 raise PackageError("OXT does not contain its target-native Rust bridge binary")
-            with tempfile.NamedTemporaryFile() as executable:
-                executable.write(archive.read(expected_binary))
-                executable.flush()
-                _validate_bridge_binary(executable.name, target)
+            # Inspect the archive member directly. Reopening a NamedTemporaryFile
+            # by path is not portable on Windows while its handle remains open.
+            with archive.open(expected_binary, "r") as executable:
+                _validate_bridge_binary_header(executable.read(4096), target)
             descriptor = ET.fromstring(archive.read("description.xml"))
             identifier = descriptor.find(DESCRIPTION_NS + "identifier")
             if identifier is None or identifier.get("value") != EXTENSION_ID:
