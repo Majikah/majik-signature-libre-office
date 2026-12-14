@@ -54,10 +54,11 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         if command in ("Home", "Open"):
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
-            can_verify_document = can_verify_active_writer_document(self._frame)
+            can_verify_document = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
+                can_verify_document = can_verify_active_writer_document(self._frame)
                 accounts = listing.get("accounts") or []
                 selected = listing.get("selected_fingerprint")
                 active = next((item for item in accounts if item.get("fingerprint") == selected), None)
