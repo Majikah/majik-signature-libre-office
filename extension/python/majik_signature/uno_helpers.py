@@ -86,14 +86,20 @@ def log_exception(stage, error):
     """Append exception type and traceback without allowing logging to raise."""
     try:
         timestamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-        stack = "".join(traceback.format_tb(error.__traceback__))
+        frames = traceback.extract_tb(error.__traceback__)
+        stack = "\n".join(
+            "  File {!r}, line {}, in {}".format(
+                frame.filename, frame.lineno, frame.name
+            )
+            for frame in frames
+        )
         with open(diagnostic_log_path(), "a", encoding="utf-8") as log:
             log.write("\n{} thread={} {}\n".format(
                 timestamp, threading.get_ident(), stage
             ))
             log.write("Exception type: {}\n".format(type(error).__name__))
-            log.write("Stack trace (exception message omitted):\n")
-            log.write(stack or "No Python stack frames were available.\n")
+            log.write("Stack frames (source lines and exception message omitted):\n")
+            log.write((stack + "\n") if stack else "No Python stack frames were available.\n")
     except Exception:
         # Diagnostics must never interfere with LibreOffice's UI lifecycle.
         pass
