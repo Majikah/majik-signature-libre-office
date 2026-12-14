@@ -75,6 +75,12 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except Exception as error:
             log_diagnostic("dispatch.queue_failed command={}".format(command))
             _log_dispatch_failure(command, error)
+            # The callback bridge itself is unavailable, so a modal UNO dialog is
+            # not safe to create on this dispatch thread. Reveal the log directory.
+            try:
+                open_diagnostic_log_directory()
+            except Exception as folder_error:
+                log_exception("diagnostic_folder.queue_failure_open_failed", folder_error)
 
     def _dispatch_safely(self, command):
         """Keep unexpected Python exceptions from escaping through the UNO callback."""
