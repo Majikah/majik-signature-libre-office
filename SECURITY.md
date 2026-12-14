@@ -16,6 +16,16 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 - Avoid logging document contents, private-key material, passphrases, or full sensitive filesystem paths.
 - Use synthetic test keys and documents only.
 
+
+## Recovery material and backup imports
+
+- Treat direct mnemonic phrases, PNG/JSON/ZIP recovery backups, and any parsed recovery payload as credentials that grant control of the account.
+- Never persist or log recovery words. Clear temporary buffers after derivation/import as far as the runtime permits.
+- Distinguish plaintext mnemonic backup JSON from encrypted account JSON by validated schema, not file extension.
+- Load .mjkkey and encrypted account JSON as untrusted input; parsing does not prove the source or authenticate its owner. Require the existing passphrase to unlock.
+- Bound ZIP parsing and decompression; reject duplicate/conflicting entries and JSON/PNG identity mismatches.
+- Do not claim Rust PNG support until a compatible MajikByte PngCodec has passed TypeScript/Rust interoperability tests.
+
 ## Cryptographic trust
 
 - Use the upstream Majik Signature and Majik Key Rust crates for cryptographic operations.

@@ -58,12 +58,41 @@ A catalog listing is an independent extension listing. It must not be represente
 
 The bridge is a local helper process, not a remote service. The initial implementation should evaluate whether the existing `mjksig` CLI can meet the IPC and secret-handling requirements or whether a dedicated, narrowly scoped bridge executable is needed. Do not assume the current interactive CLI is automatically suitable for UNO subprocess use.
 
+
+### Key onboarding and account lifecycle
+
+The extension must provide a first-run gate. If no usable Majik Key exists, guide the user to create or import one before enabling Sign. Reuse the existing desktop/web onboarding behavior rather than creating a separate, inconsistent flow.
+
+**Create/recover flow:** setup (label and new passphrase) → reveal (12/24-word phrase and language) → confirm (random-word challenge) → derive account → persist encrypted account data. Direct entry of an existing 12/24-word phrase uses the same validation/derivation path but must never display the phrase as a generated secret.
+
+**Import sources and semantics:**
+
+| Source | Contents | Required behavior |
+| --- | --- | --- |
+| Direct 12/24-word phrase | BIP-39 root recovery secret | Validate and derive a new encrypted local vault using a new passphrase. |
+| PNG backup | MajikByte-encoded mnemonic backup | Decode using a compatible Rust codec, validate, and derive a new encrypted vault. |
+| Mnemonic backup JSON | Plaintext recovery words and metadata | Validate backup schema and derive a new encrypted vault using a new passphrase. |
+| Encrypted account JSON | Account snapshot with encrypted private-key material | Load existing account and unlock using its existing passphrase. |
+| .mjkkey account | Portable binary account container with existing encrypted data | Validate, load locked, and unlock with its existing passphrase. |
+| ZIP recovery backup | Desktop-compatible archive with JSON, PNG, and recovery instructions | Bound and validate archive; verify JSON/PNG identity agreement when both payloads exist. |
+
+Do not classify JSON by extension alone. A mnemonic backup JSON and encrypted account JSON are different schemas and must route through different import paths. Recovery backups create a fresh encrypted vault; account containers preserve the existing account identity and encrypted private-key blobs.
+
+**PNG compatibility gate:** the TypeScript Majik Key implementation supports MajikByte PNG backups. The Rust crate currently provides a host-provided PngCodec trait but does not bundle the codec; the Rust CLI documents PNG import as unsupported. Implement or adopt a compatible Rust codec and cross-language fixtures before advertising PNG support. Do not substitute a generic PNG decoder or invent a new container.
+
+**CLI decision:** use Rust Majik Key library APIs directly from the Rust bridge for UI-driven create/import/unlock operations. The existing majik-key CLI remains useful for standalone workflows, diagnostics, and parity tests. Do not invoke it through temporary plaintext mnemonic files or secret-bearing environment variables simply to automate the UI.
+
+**Signing readiness:** the default hybrid Majik Signature profile requires Ed25519 and ML-DSA-87 private material. Check the selected account is unlocked and contains the exact required key IDs before enabling signing. Older/incomplete accounts may need the original mnemonic and current passphrase to add missing keys; encrypted account files alone cannot recreate seed-derived missing keys.
+
 ### Architectural decisions to resolve before implementation
 
 | Decision | Required investigation | Exit criterion |
 | --- | --- | --- |
 | Bridge protocol | Existing CLI vs dedicated Rust host; JSON over stdin/stdout vs another local IPC mechanism | Versioned contract, no shell, no secret in argv/env/logs, bounded file processing |
-| Key unlocking | How a selected Majik Key backup is located, unlocked, and kept in memory | No plaintext key export or persistent passphrase storage; error and cancellation behavior tested |
+| Key storage/import | Encrypted account store vs retained source paths; create/restore paths and schema detection | Encrypted-at-rest storage, multi-account behavior, and format-specific passphrase flow tested |
+| Key unlocking | Protected passphrase entry and in-memory lock/unlock lifecycle | No plaintext key export or persistent passphrase storage; cancellation and cleanup tested |
+| PNG backup codec | Compatible MajikByte Rust PngCodec implementation | TypeScript-generated backup fixtures pass Rust interoperability tests |
+| ZIP backup handling | Bounded import and JSON/PNG consistency validation | Size, entry, compression, duplicate-name, and mismatch tests pass |
 | Binary distribution | One multi-platform `.oxt`, platform-specific `.oxt` builds, or catalog release files per OS | Clean install and correct binary selection on every declared platform |
 | LibreOffice Python runtime | Supported LibreOffice releases and their bundled Python/UNO behavior | A documented minimum version and repeatable tests |
 | Catalog license and workflow | Current Extension Center terms, accepted license choices, account and submission flow | License confirmed and current submission process recorded |
@@ -78,10 +107,14 @@ Add a **Majik Signature** menu, with commands such as:
 - **Sign Document** — sign the currently saved document and create a detached sidecar.
 - **Verify Document** — select or discover a detached `.mjksig` sidecar and verify it against the document.
 - **Signature Details** — inspect signer records, protocol version, algorithm identifiers, hash identifier, timestamp metadata, and verification outcome.
-- **Select Signing Key** — choose a locally available Majik Key source.
+- **Accounts / Manage Keys** — create, import, select, unlock, lock, and remove local Majik Key accounts.
 - **Settings** — configure safe defaults, sidecar location, and trusted signer sources.
 
 The exact menu placement and dialog behavior should be tested against LibreOffice UI conventions and keyboard accessibility.
+
+### First-run key onboarding
+
+When no usable account exists, guide the user through **Create New Key** or **Import Existing Key**. Reuse the same create/import flow from the account manager. Do not allow an empty or unsupported key state to surface later as a confusing signing error.
 
 ### Signing flow
 
@@ -109,7 +142,10 @@ The exact menu placement and dialog behavior should be tested against LibreOffic
 - LibreOffice Writer integration first.
 - Detached signing and detached verification.
 - Local Rust bridge using the existing Majik Signature Rust SDK.
-- Majik Key selection and protected unlocking flow.
+- Majik Key first-run onboarding, local account manager, and protected unlock/lock flow.
+- Direct 12/24-word phrase creation/recovery; mnemonic backup JSON and ZIP; encrypted account JSON and .mjkkey restore.
+- Rust-compatible MajikByte PNG codec and cross-language tests, or an explicit release gate if not delivered.
+- Account capability checks for the default Ed25519 + ML-DSA-87 hybrid signature profile.
 - Clear trust-state and failure UX.
 - `.oxt` packaging, install/update/uninstall tests, and release documentation.
 - Supported operating systems and LibreOffice versions declared from actual test results.
@@ -229,6 +265,9 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 
 - The installable `.oxt` passes package validation and installs through the Extension Manager.
 - The extension identifies unsupported LibreOffice/platform combinations instead of failing unpredictably.
+- Key onboarding supports every advertised source format and validates it by content/schema.
+- Imported and newly created accounts remain encrypted at rest.
+- Signing is disabled until an unlocked account contains the required private signing keys.
 - Writer signing uses the exact saved file bytes and preserves the original file.
 - Verification supports independently trusted signer keys and communicates trust limitations.
 - Secrets and private keys do not appear in arguments, environment variables, configuration, logs, temporary files, or documents.
@@ -242,7 +281,7 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 
 - Keep Rust SDK dependencies explicit and pinned through Cargo lockfiles for application builds.
 - Prefer released SDK versions for public release; use temporary Git dependencies only during coordinated development.
-- Track TypeScript/Rust protocol compatibility, but do not duplicate TypeScript implementation code in this repository.
+- Track TypeScript/Rust protocol and key-format compatibility, but do not duplicate TypeScript implementation code in this repository.
 - Upgrade Majik Signature and Majik Key dependencies deliberately, with protocol and interoperability tests.
 - Do not copy cryptographic logic into Python.
 
@@ -254,4 +293,8 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 - [Majik Signature Rust SDK](https://github.com/Majikah/majik-signature-rs)
 - [Majik Signature TypeScript SDK](https://github.com/Majikah/majik-signature)
 - [Majik Key Rust SDK](https://github.com/Majikah/majik-key-rs)
+- [Majik Key TypeScript SDK](https://github.com/Majikah/majik-key)
+- [Majik Signature Desktop onboarding](https://github.com/Majikah/majik-signature-desktop)
+- [Majikah Solutions onboarding](https://github.com/jedlsf/majikah-solutions)
+- [Key onboarding details](./docs/KEY_ONBOARDING.md)
 - [Official catalog publishing notes](./docs/OFFICIAL_PUBLISHING.md)

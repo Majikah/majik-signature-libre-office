@@ -14,6 +14,47 @@ This is the intended architecture. It records design constraints and open decisi
 | Cryptographic SDK | `majik-signature` + `majik-key` | Protocol, algorithms, envelopes, key handling, file signing and verification | LibreOffice-specific UX |
 | Package | `.oxt` | Extension metadata, configuration, Python components, resources, and selected helper files | Untracked downloads or undeclared runtime installs |
 
+
+## Key onboarding and account lifecycle
+
+A first-run gate and reusable account manager are required. A user must have a supported Majik Key before signing can be enabled.
+
+The planned interaction is based on the reusable onboarding patterns in [Majik Signature Desktop](https://github.com/Majikah/majik-signature-desktop) and [Majikah Solutions](https://github.com/jedlsf/majikah-solutions):
+- Create: setup → phrase reveal → random-word confirmation → create encrypted account.
+- Import: choose a backup/account file or enter a phrase manually → validate → name/select account.
+- Reuse one flow for first-run onboarding and later account management.
+
+### Supported key sources and passphrase semantics
+
+| Source | Meaning | Restore behavior |
+| --- | --- | --- |
+| Direct 12/24-word phrase | BIP-39 root secret | Validate and derive a new encrypted vault with a new passphrase. |
+| MajikByte PNG backup | Mnemonic recovery backup | Decode using a compatible Rust codec, then derive a new encrypted vault with a new passphrase. |
+| Mnemonic backup JSON | Plaintext recovery words + metadata | Validate backup schema, then derive a new encrypted vault with a new passphrase. |
+| Encrypted account JSON | Existing encrypted account | Load account and unlock with its existing passphrase. |
+| .mjkkey account file | Existing encrypted account in binary container | Validate header/CBOR, load locked, and unlock with its existing passphrase. |
+| ZIP recovery backup | JSON/PNG mnemonic backup and instructions | Bound archive processing; validate payloads and reject mismatched JSON/PNG identities. |
+
+Do not classify by filename extension alone. A .json file may be a plaintext mnemonic backup or an encrypted account export. Validate the schema and route it to the correct import flow. Recovery backups create a fresh encrypted vault; account containers preserve the existing identity and encrypted key blobs.
+
+### PNG codec compatibility gate
+
+TypeScript Majik Key supports MajikByte PNG through the optional MajikByte package. The Rust Majik Key crate currently provides a PngCodec trait, but does not bundle the MajikByte codec; the Rust CLI documents PNG backup import as unsupported. The Rust bridge must provide or adopt a compatible codec and test it against TypeScript-generated fixtures before PNG support is advertised. A generic PNG decoder is not sufficient.
+
+The desktop backup ZIP contains backup.json, backup.png, and a README. Rust ZIP restore can use the JSON entry, but full parity, PNG preference, and conflicting-payload detection require the codec.
+
+### Account readiness
+
+The default hybrid Majik Signature profile requires Ed25519 and ML-DSA-87 private material. Check the selected account is unlocked and has the exact required key IDs before signing. Older/incomplete accounts may require the original mnemonic and current passphrase to add missing seed-derived keys; an encrypted account file alone cannot recreate those keys.
+
+### CLI strategy
+
+Use Rust Majik Key library APIs directly from the Rust bridge for UI-driven create/import/unlock operations. Keep the existing majik-key CLI for standalone management, diagnostics, and parity tests. Do not automate its mnemonic commands with temporary plaintext files or secret-bearing environment variables. The passphrase-stdin option is preferable to argv for supported CLI commands, but it does not remove the risks of making a CLI the extension's primary in-process key API.
+
+### Secret and storage boundary
+
+Persist only encrypted account JSON or .mjkkey data and non-secret metadata. Never persist mnemonics, passphrases, decrypted private keys, or plaintext standalone keypair exports. Lock/zeroize secrets on user request, cancellation, operation failure, configured timeout, and application shutdown. Optional OS credential-store integration is a later opt-in feature after platform-specific security review.
+
 ## Process bridge
 
 The preferred starting point is a local Rust helper that depends on the existing Rust SDK. The existing `mjksig` CLI should be evaluated before creating a new executable, but its terminal-oriented behavior and current passphrase handling must not be assumed to fit the extension.
@@ -30,6 +71,8 @@ The bridge contract should be:
 For each operation, the bridge should receive an explicit action, protocol/profile selection, input document path, output artifact path, and the necessary trusted-key or signing-key reference. Secret-bearing values need a protected input channel and must remain in memory only as long as required. The exact key-unlock mechanism is an open design decision and must be security-reviewed before implementation.
 
 ## Signing sequence
+
+Before signing begins, confirm that the selected account is unlocked and contains the private keys required by the selected signature profile. For the default hybrid profile, require Ed25519 and ML-DSA-87. Never silently downgrade to a weaker profile when a required key is missing.
 
 1. UNO identifies the active document and checks that it has a filesystem-backed URL.
 2. The extension prompts the user to save pending changes.
