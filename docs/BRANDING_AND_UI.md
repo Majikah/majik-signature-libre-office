@@ -24,7 +24,7 @@ The shell does not bundle Fira Sans in this phase. Bundling a font would require
 
 - **Open Majik Signature** opens a branded command-center dialog.
 - **Manage Keys** explains that the Rust key lifecycle is ready and that account UI wiring is the next implementation step. It does not create, import, unlock, or modify accounts yet.
-- **Sign Document** and **Verify Document** are shown as disabled in the dashboard. Their menu commands are reserved but explicitly report that those workflows are not implemented.
+- **Sign Document** and **Verify Document** are shown as disabled in the dashboard and are intentionally omitted from the menu until those workflows are implemented.
 - **About** displays project identity and pre-alpha status.
 
 No cryptographic operation is performed by the Python/UNO layer. Key lifecycle, signing, and verification remain Rust bridge responsibilities.
