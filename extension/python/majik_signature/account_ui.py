@@ -126,10 +126,14 @@ def _confirm_phrase(context, frame, mnemonic):
         instructions="Confirm the three requested words to finish creating your local key.",
     )
     if answers is None:
+        words.clear()
         return False
-    return verify_word_challenge(
+    valid = verify_word_challenge(
         words, positions, [answers["word_0"], answers["word_1"], answers["word_2"]]
     )
+    answers.clear()
+    words.clear()
+    return valid
 
 
 def _ask_passphrase(context, frame, title, description):
@@ -143,11 +147,14 @@ def _ask_passphrase(context, frame, title, description):
     first = values["passphrase"]
     second = values["confirm"]
     if not first:
+        values.clear()
         _show(context, frame, "Passphrase required", "Enter a non-empty passphrase to continue.")
         return None
     if first != second:
+        values.clear()
         _show(context, frame, "Passphrases do not match", "The two passphrase entries must match.")
         return None
+    values.clear()
     return first
 
 
