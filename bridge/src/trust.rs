@@ -488,8 +488,8 @@ mod tests {
     #[test]
     fn trusted_signer_requires_full_algorithm_coverage_for_verification() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let mut store = TrustedSignerStore::open(directory.path().join("trusted"))
-            .expect("open trust store");
+        let mut store =
+            TrustedSignerStore::open(directory.path().join("trusted")).expect("open trust store");
         store
             .add(
                 test_signer("trusted-person-5", &[4u8; 32]),
