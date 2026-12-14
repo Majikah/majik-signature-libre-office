@@ -7,7 +7,7 @@
 
 Majik Signature for LibreOffice is a planned LibreOffice extension that will let users sign and verify office documents using the existing Majik Signature cryptographic ecosystem.
 
-The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The native UNO shell now connects to the persistent Rust key-lifecycle bridge in source. The account manager supports new 12/24-word keys with recovery confirmation, direct phrase restoration, supported backup/account imports, account selection, unlock, and lock. Platform-specific bridge binaries are not yet staged into the extension package; PNG codec, document signing/verification, and reproducible .oxt packaging remain outstanding.**
+The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The native UNO shell now connects to the persistent Rust key-lifecycle bridge in source. The account manager supports new 12/24-word keys with recovery confirmation, direct phrase restoration, supported backup/account imports, account selection, unlock, and lock. A platform-specific OXT packager and Linux install/dispatch smoke-test workflow are now in source. The workflow builds Linux x86-64, Windows x86-64, and macOS arm64 packages with their matching Rust bridge binaries. PNG codec and document signing/verification remain outstanding; platform runtime validation is still a CI release gate.**
 
 ## Project goals
 
@@ -87,6 +87,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, Fira Sans behavior, and UI constraints.
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
+- [OXT packaging](./docs/OXT_PACKAGING.md) — native target matrix, deterministic archive build, checksums, and installation tests.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
@@ -100,7 +101,7 @@ The supported document extensions and LibreOffice versions will be declared only
 | Rust process bridge | Phase 1 implemented; persistent UNO client wired in source |
 | UNO extension | Native shell prototype; bridge and workflow wiring pending |
 | Detached signing and verification | Not started |
-| `.oxt` packaging and install tests | Not started |
+| `.oxt` packaging and install tests | Platform-specific build and Linux unopkg/UNO smoke-test workflow added; awaiting CI validation |
 | Official catalog submission | Not started |
 
 ## License

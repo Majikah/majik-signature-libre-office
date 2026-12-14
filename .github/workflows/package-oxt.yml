@@ -1,0 +1,177 @@
+name: Build LibreOffice OXT
+
+on:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "extension/**"
+      - "scripts/package_oxt.py"
+      - "tests/**"
+      - ".github/workflows/package-oxt.yml"
+  push:
+    branches:
+      - main
+      - build/oxt-packaging-matrix
+    paths:
+      - "bridge/**"
+      - "extension/**"
+      - "scripts/package_oxt.py"
+      - "tests/**"
+      - ".github/workflows/package-oxt.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oxt-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-dependencies:
+    name: Resolve one shared Cargo lockfile
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve bridge dependency graph
+        run: cargo generate-lockfile --manifest-path bridge/Cargo.toml
+
+      - name: Validate lockfile metadata
+        run: cargo metadata --locked --manifest-path bridge/Cargo.toml --format-version 1 > /dev/null
+
+      - name: Preserve resolved lockfile for every target build
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-cargo-lock
+          path: bridge/Cargo.lock
+          if-no-files-found: error
+          retention-days: 3
+
+  build-oxt:
+    name: Build OXT (${{ matrix.target }})
+    needs: resolve-dependencies
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            executable: majik-signature-office-bridge
+          - target: windows-x86_64
+            runner: windows-latest
+            executable: majik-signature-office-bridge.exe
+          - target: macos-aarch64
+            runner: macos-26
+            executable: majik-signature-office-bridge
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Restore shared Cargo lockfile
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-cargo-lock
+          path: bridge
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge -> bridge/target
+
+      - name: Verify Rust formatting
+        run: cargo fmt --manifest-path bridge/Cargo.toml --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path bridge/Cargo.toml --locked --all-targets
+
+      - name: Run Rust Clippy
+        run: cargo clippy --manifest-path bridge/Cargo.toml --locked --all-targets -- -D warnings
+
+      - name: Build native Rust bridge
+        run: cargo build --manifest-path bridge/Cargo.toml --locked --release
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile extension Python sources
+        env:
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
+        run: python -m compileall -q extension/python scripts/package_oxt.py
+
+      - name: Build and verify platform-specific OXT
+        shell: bash
+        run: |
+          mkdir -p dist
+          python scripts/package_oxt.py \
+            --extension-root extension \
+            --bridge-binary "bridge/target/release/${{ matrix.executable }}" \
+            --target "${{ matrix.target }}" \
+            --output dist
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "scripts")
+          from package_oxt import validate_package
+          packages = sorted(Path("dist").glob("*.oxt"))
+          if len(packages) != 1:
+              raise SystemExit("Expected exactly one target OXT")
+          validate_package(packages[0], "${{ matrix.target }}")
+          print("Validated", packages[0])
+          PY
+
+      - name: Install LibreOffice for Linux extension smoke test
+        if: matrix.target == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libreoffice-writer libreoffice-script-provider-python python3-uno
+
+      - name: Install OXT and resolve the UNO protocol handler
+        if: matrix.target == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          OXT="$(find dist -maxdepth 1 -name '*.oxt' -print -quit)"
+          test -n "$OXT"
+          export HOME="$RUNNER_TEMP/majik-lo-home"
+          mkdir -p "$HOME"
+          UNOPKG="$(readlink -f "$(command -v unopkg)")"
+          cd "$(dirname "$UNOPKG")"
+          "$UNOPKG" add --verbose "$GITHUB_WORKSPACE/$OXT"
+          "$UNOPKG" list org.majikah.signature.libreoffice | tee "$RUNNER_TEMP/majik-unopkg-list.txt"
+          grep -q "org.majikah.signature.libreoffice" "$RUNNER_TEMP/majik-unopkg-list.txt"
+
+          soffice --headless --nologo --nodefault --nofirststartwizard \
+            --accept="socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext" \
+            > "$RUNNER_TEMP/majik-soffice.log" 2>&1 &
+          SOFFICE_PID=$!
+          cleanup() {
+            kill "$SOFFICE_PID" 2>/dev/null || true
+            wait "$SOFFICE_PID" 2>/dev/null || true
+            "$UNOPKG" remove org.majikah.signature.libreoffice >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_extension_dispatch.py"
+
+      - name: Upload OXT and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: majik-signature-oxt-${{ matrix.target }}
+          path: |
+            dist/*.oxt
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
