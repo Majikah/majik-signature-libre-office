@@ -320,3 +320,8 @@ The native UNO shell contributes a Majik Signature menu and branded dashboard us
 ## Current Phase 2 bridge-integration implementation note
 
 The UNO source now launches one persistent, fixed-path Rust bridge process per LibreOffice Python runtime. Requests use versioned JSONL over stdin/stdout, no shell, and no secret-bearing command-line arguments. The native account manager supports account listing/selection, unlock/lock, new 12/24-word phrase creation with a three-word confirmation challenge, direct phrase restoration, and file import for formats the Rust bridge accepts. Secret buffers are minimized and mutable request/response transport buffers are overwritten where possible; Python cannot guarantee zeroization of all immutable string/parser copies. The expected packaged helper path is `bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]`. This PR wires the source code but does not yet stage native release binaries or build/install an OXT. PNG imports remain unsupported, and signing/verification are not implemented.
+
+
+## Current Phase 3 packaging implementation note
+
+A standard-library OXT packager and GitHub Actions target matrix are now added. The matrix builds and tests the Rust bridge from one shared generated Cargo.lock per workflow run, then packages Linux x86-64, Windows x86-64, and macOS arm64 OXTs with their matching bridge executable. Linux additionally installs the OXT using unopkg and checks that the registered UNO protocol handler resolves against a live headless LibreOffice Writer instance. This source and workflow still require a green run before we call packaging validated; the generated lockfile is currently shared as a workflow artifact rather than committed in the repository. See docs/OXT_PACKAGING.md.
