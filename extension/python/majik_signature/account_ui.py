@@ -109,7 +109,7 @@ def _confirm_phrase(context, frame, mnemonic):
     _activate_dialog(dialog, model, toolkit, parent)
     accepted = {"continue": False}
     dialog.getControl("continue").addActionListener(
-        _ActionListener(dialog, lambda: accepted.update(continue=True))
+        _ActionListener(dialog, lambda: accepted.update({"continue": True}))
     )
     dialog.execute()
     dialog.dispose()
