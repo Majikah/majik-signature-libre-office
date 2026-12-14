@@ -99,10 +99,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Compile extension Python sources
+      - name: Compile extension Python sources and integration tests
         env:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/python-cache
-        run: python -m compileall -q extension/python scripts/package_oxt.py
+        run: python -m compileall -q extension/python scripts/package_oxt.py tests/integration
 
       - name: Build and verify platform-specific OXT
         shell: bash
@@ -131,7 +131,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libreoffice-writer libreoffice-script-provider-python python3-uno
 
-      - name: Install OXT and resolve the UNO protocol handler
+      - name: Install OXT and exercise the installed Writer extension
         if: matrix.target == 'linux-x86_64'
         shell: bash
         run: |
@@ -158,6 +158,7 @@ jobs:
           trap cleanup EXIT
 
           /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_extension_dispatch.py"
+          /usr/bin/python3 "$GITHUB_WORKSPACE/tests/integration/test_writer_signing.py"
 
       - name: Upload OXT and checksum
         uses: actions/upload-artifact@v4

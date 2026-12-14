@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile Python sources
-        run: python -m compileall -q extension/python tests/python scripts/package_oxt.py
+        run: python -m compileall -q extension/python tests/python tests/integration scripts/package_oxt.py
       - name: Run shell tests
         env:
           PYTHONPATH: extension/python:scripts
