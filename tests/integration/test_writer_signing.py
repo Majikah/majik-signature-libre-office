@@ -82,6 +82,34 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+def resolve_installed_extension_root(context, service_manager):
+    """Resolve the deployed OXT through LibreOffice after package synchronization."""
+    provider = service_manager.createInstanceWithContext(
+        "com.sun.star.deployment.PackageInformationProvider", context
+    )
+    require(
+        provider is not None,
+        "LibreOffice did not provide PackageInformationProvider after startup.",
+    )
+    package_url = provider.getPackageLocation("org.majikah.signature.libreoffice")
+    require(
+        bool(package_url),
+        "LibreOffice did not return an installation URL for Majik Signature.",
+    )
+    try:
+        package_path = Path(uno.fileUrlToSystemPath(package_url)).resolve()
+    except Exception as error:
+        raise RuntimeError(
+            "LibreOffice returned an extension location that could not be resolved: "
+            "{} ({})".format(package_url, type(error).__name__)
+        )
+    require(
+        package_path.is_dir(),
+        "The deployed Majik Signature package directory is missing: {}".format(package_path),
+    )
+    return package_path
+
+
 def main():
     temporary = tempfile.TemporaryDirectory(prefix="majik-writer-e2e-")
     root = Path(temporary.name)
@@ -100,12 +128,14 @@ def main():
     try:
         context = connect()
         service_manager = context.ServiceManager
-        package_root_value = os.environ.get("MAJIK_OXT_ROOT")
-        require(bool(package_root_value),
-                "The packaging workflow did not provide the installed OXT directory.")
-        package_root = Path(package_root_value).resolve()
+        package_root = resolve_installed_extension_root(context, service_manager)
         python_root = package_root / "python"
-        require(python_root.is_dir(), "Installed OXT Python package directory is missing")
+        require(
+            (python_root / "majik_signature" / "component.py").is_file(),
+            "The deployed OXT is missing python/majik_signature/component.py: {}".format(
+                package_root
+            ),
+        )
         if str(python_root) not in sys.path:
             sys.path.insert(0, str(python_root))
 
@@ -120,9 +150,8 @@ def main():
             "com.sun.star.frame.Desktop", context
         )
 
-        # Resolve the native helper from the exact installed OXT directory.
-        # The remote UNO context cannot instantiate PackageInformationProvider;
-        # the packaging workflow discovers the installed directory via unopkg.
+        # Resolve the native helper from the exact installed OXT directory
+        # returned by LibreOffice's PackageInformationProvider.
         bridge_binary = (
             package_root
             / "bridge"
