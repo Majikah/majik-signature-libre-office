@@ -789,6 +789,8 @@ mod tests {
                 sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
                     .expect("create detached sidecar");
 
+                // Public-key trust material remains available when the account is locked.
+                key.lock();
                 let pinned = verify_document_detached(
                     document.to_str().expect("UTF-8 test path"),
                     Some(&key),
@@ -799,11 +801,13 @@ mod tests {
                 assert_eq!(pinned["trust_status"], "identity_pinned");
                 assert_eq!(pinned["trusted_signer_count"], 1);
 
+                // A different selected account must not pin the signer identity.
+                let other_key = ready_key();
                 let integrity_only = verify_document_detached(
                     document.to_str().expect("UTF-8 test path"),
-                    None,
+                    Some(&other_key),
                 )
-                .expect("verify against embedded signer key");
+                .expect("verify using the envelope key without claiming identity trust");
                 assert_eq!(integrity_only["integrity_valid"], true);
                 assert_eq!(integrity_only["identity_trusted"], false);
                 assert_eq!(integrity_only["trust_status"], "integrity_only");
