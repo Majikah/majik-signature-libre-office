@@ -2,7 +2,8 @@
 
 ## Package structure
 
-- extension/Addons.xcu contributes the Majik Signature menu.
+- extension/Addons.xcu contributes the Majik Signature menu to the LibreOffice menu bar.
+- extension/ProtocolHandler.xcu maps the custom command URL scheme to the Python dispatch component.
 - extension/META-INF/manifest.xml registers the Addons configuration and Python component.
 - extension/python/majik_signature/component.py implements the UNO protocol handler.
 - extension/python/majik_signature/ui.py renders native dialogs and handles basic menu actions.
