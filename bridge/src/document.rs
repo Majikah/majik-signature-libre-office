@@ -374,40 +374,51 @@ mod tests {
 
     #[test]
     fn detached_signing_preserves_source_and_verifies_the_sidecar() {
-        let directory = tempfile::tempdir().expect("test directory");
-        let document = directory.path().join("report.txt");
-        let original = b"writer document fixture: exact saved bytes\n";
-        fs::write(&document, original).expect("write document");
+        // PQ signing and verification use significantly more stack than the default
+        // 2 MiB Rust test-harness thread. Keep the larger stack test-only.
+        std::thread::Builder::new()
+            .name("writer-detached-signing-test".to_owned())
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("report.txt");
+                let original = b"writer document fixture: exact saved bytes\n";
+                fs::write(&document, original).expect("write document");
 
-        let key = ready_key();
-        let result = sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
-            .expect("sign detached document");
-        let sidecar = PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
+                let key = ready_key();
+                let result = sign_document_detached(document.to_str().expect("UTF-8 test path"), &key)
+                    .expect("sign detached document");
+                let sidecar =
+                    PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
 
-        assert_eq!(fs::read(&document).expect("read original"), original);
-        assert!(sidecar.is_file());
-        assert!(sidecar
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with(".txt.mjksig"));
+                assert_eq!(fs::read(&document).expect("read original"), original);
+                assert!(sidecar.is_file());
+                assert!(sidecar
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .ends_with(".txt.mjksig"));
 
-        let envelope = EnvelopeInputV2::Mjksig(fs::read(&sidecar).expect("read sidecar"));
-        let trusted_signer = MajikSignature::expected_signer_from_key(&key)
-            .expect("derive independent trust descriptor");
-        let verify_options = VerifyFileV2Options {
-            expected_signers: Some(vec![trusted_signer]),
-            allow_embedded_signers: false,
-            mime_type: Some("text/plain".to_owned()),
-            force_fallback: true,
-            ..Default::default()
-        };
-        let verification =
-            MajikSignature::verify_file_detached(original, &envelope, Some(&verify_options))
-                .expect("verify detached evidence");
-        assert!(verification.valid, "{:?}", verification.reason);
+                let envelope =
+                    EnvelopeInputV2::Mjksig(fs::read(&sidecar).expect("read sidecar"));
+                let trusted_signer = MajikSignature::expected_signer_from_key(&key)
+                    .expect("derive independent trust descriptor");
+                let verify_options = VerifyFileV2Options {
+                    expected_signers: Some(vec![trusted_signer]),
+                    allow_embedded_signers: false,
+                    mime_type: Some("text/plain".to_owned()),
+                    force_fallback: true,
+                    ..Default::default()
+                };
+                let verification =
+                    MajikSignature::verify_file_detached(original, &envelope, Some(&verify_options))
+                        .expect("verify detached evidence");
+                assert!(verification.valid, "{:?}", verification.reason);
+            })
+            .expect("spawn high-stack signing test")
+            .join()
+            .expect("detached signing test thread should finish");
     }
-
     #[test]
     fn detached_signing_never_overwrites_an_existing_sidecar() {
         let directory = tempfile::tempdir().expect("test directory");
