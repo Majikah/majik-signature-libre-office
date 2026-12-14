@@ -454,8 +454,22 @@ pub(crate) fn verify_document_detached(
             "The adjacent .mjksig sidecar metadata could not be rechecked.",
         )
     })?;
+    let sidecar_path_file = open_source_file(&sidecar_path).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_changed",
+            "The adjacent .mjksig sidecar path changed while it was being read.",
+        )
+    })?;
+    let sidecar_path_after = sidecar_path_file.metadata().map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_read_failed",
+            "The adjacent .mjksig sidecar path could not be rechecked.",
+        )
+    })?;
     if !same_file_identity(&sidecar_before, &sidecar_after)
+        || !same_file_identity(&sidecar_before, &sidecar_path_after)
         || !same_file_state(&sidecar_before, &sidecar_after)
+        || !same_file_state(&sidecar_before, &sidecar_path_after)
     {
         return Err(BridgeError::new(
             "signature_sidecar_changed",
