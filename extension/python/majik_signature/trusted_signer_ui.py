@@ -64,10 +64,10 @@ def _confirm(context, frame, title, heading, details, confirm_label):
     _activate_dialog(dialog, model, toolkit, parent)
     state = {"confirmed": False}
     dialog.getControl("confirm").addActionListener(
-        _listener(dialog, lambda: state.update(confirmed=True))
+        _listener(dialog, lambda: state.update(confirmed=True), context, frame, "trust confirmation")
     )
     dialog.getControl("cancel").addActionListener(
-        _listener(dialog, lambda: state.update(confirmed=False))
+        _listener(dialog, lambda: state.update(confirmed=False), context, frame, "trust cancellation")
     )
     dialog.execute()
     dialog.dispose()
@@ -141,7 +141,9 @@ def _manager_dialog(context, frame, accounts, trusted_signers):
         dialog.getControl("trusted").setVisible(False)
     for name, _, _, _, _, _ in actions:
         callback = lambda selected=name: state.update(action=selected)
-        dialog.getControl(name).addActionListener(_listener(dialog, callback))
+        dialog.getControl(name).addActionListener(
+            _listener(dialog, callback, context, frame, "trusted signer manager {}".format(name))
+        )
     dialog.execute()
     try:
         account_index = dialog.getControl("accounts").getSelectedItemPos()
