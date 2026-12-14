@@ -18,7 +18,9 @@ SUPPORTED_TARGETS = {
     "windows-x86_64": ("majik-signature-office-bridge.exe", "windows"),
     "macos-aarch64": ("majik-signature-office-bridge", "macos"),
 }
-MANIFEST_NS = "{http://openoffice.org/2001/manifest}"
+MANIFEST_NS_URI = "http://openoffice.org/2001/manifest"
+MANIFEST_NS = "{{{}}}".format(MANIFEST_NS_URI)
+EXECUTABLE_MEDIA_TYPE = "application/vnd.sun.star.executable"
 DESCRIPTION_NS = "{http://openoffice.org/extensions/description/2006}"
 EXTENSION_ID = "org.majikah.signature.libreoffice"
 COMPONENT_PATH = "python/majik_signature/component.py"
@@ -137,6 +139,43 @@ def _validate_bridge_binary(path, target):
         _validate_bridge_binary_header(source.read(4096), target)
 
 
+def _register_executable_manifest_entry(extension_root, relative_path):
+    """Register a staged native helper as an executable package payload.
+
+    LibreOffice only applies Unix executable permissions to package files
+    declared with application/vnd.sun.star.executable in manifest.xml.
+    """
+    relative_path = _safe_relative(relative_path)
+    manifest_path = Path(extension_root) / "META-INF" / "manifest.xml"
+    try:
+        ET.register_namespace("manifest", MANIFEST_NS_URI)
+        tree = ET.parse(str(manifest_path))
+        root = tree.getroot()
+    except (ET.ParseError, OSError) as error:
+        raise PackageError("Could not update the staged OXT manifest: {}".format(error))
+
+    matching = [
+        entry for entry in root.findall(MANIFEST_NS + "file-entry")
+        if entry.get(MANIFEST_NS + "full-path") == relative_path
+    ]
+    if matching:
+        if len(matching) != 1 or matching[0].get(MANIFEST_NS + "media-type") != EXECUTABLE_MEDIA_TYPE:
+            raise PackageError(
+                "The native bridge has a conflicting OXT manifest entry: {}".format(relative_path)
+            )
+    else:
+        ET.SubElement(
+            root,
+            MANIFEST_NS + "file-entry",
+            {
+                MANIFEST_NS + "full-path": relative_path,
+                MANIFEST_NS + "media-type": EXECUTABLE_MEDIA_TYPE,
+            },
+        )
+
+    tree.write(str(manifest_path), encoding="UTF-8", xml_declaration=True)
+
+
 def _zip_timestamp():
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "315532800"))
     epoch = max(epoch, 315532800)
@@ -179,6 +218,9 @@ def build_package(extension_root, bridge_binary, target, output_path):
         shutil.copy2(str(binary_source), str(bridge_destination))
         if platform_name != "windows":
             bridge_destination.chmod(0o755)
+
+        bridge_relative_path = "bridge/bin/{}/{}".format(target, binary_name)
+        _register_executable_manifest_entry(stage, bridge_relative_path)
 
         # Validate the staged tree again, including the exact platform-specific executable.
         _validate_source_tree(stage)
@@ -236,10 +278,20 @@ def validate_package(package_path, target):
             if "META-INF/manifest.xml" not in names:
                 raise PackageError("OXT is missing META-INF/manifest.xml")
             manifest_root = ET.fromstring(archive.read("META-INF/manifest.xml"))
+            manifest_entries = {}
             for entry in manifest_root.findall(MANIFEST_NS + "file-entry"):
                 path = entry.get(MANIFEST_NS + "full-path")
+                media_type = entry.get(MANIFEST_NS + "media-type")
                 if path and path != "/" and _safe_relative(path) not in names:
                     raise PackageError("OXT manifest references absent archive member: {}".format(path))
+                if path:
+                    if path in manifest_entries:
+                        raise PackageError("OXT manifest contains duplicate file entries: {}".format(path))
+                    manifest_entries[path] = media_type
+            if manifest_entries.get(expected_binary) != EXECUTABLE_MEDIA_TYPE:
+                raise PackageError(
+                    "OXT manifest must register the Rust bridge as {}".format(EXECUTABLE_MEDIA_TYPE)
+                )
             if expected_binary not in names:
                 raise PackageError("OXT does not contain its target-native Rust bridge binary")
             # Inspect the archive member directly. Reopening a NamedTemporaryFile
