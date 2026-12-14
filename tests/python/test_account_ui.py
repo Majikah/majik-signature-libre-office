@@ -11,7 +11,7 @@ from majik_signature.account_ui import (
 class FixedRandom:
     def sample(self, population, count):
         self.asserted = (len(population), count)
-        return [0, 4, 8]
+        return [1, 5, 9]
 
 
 class AccountUiTests(unittest.TestCase):
