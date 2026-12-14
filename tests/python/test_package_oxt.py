@@ -51,10 +51,10 @@ class PackageOxtTests(unittest.TestCase):
             _write(self.extension / "python/majik_signature" / name, "# test module\n")
 
         self.bridge = self.root / "majik-signature-office-bridge"
-        fake_elf = bytearray(b"\\x7fELF" + b"\\x00" * 2044)
+        fake_elf = bytearray(b"\x7fELF" + b"\x00" * 2044)
         fake_elf[4] = 2
         fake_elf[5] = 1
-        fake_elf[18:20] = b"\\x3e\\x00"
+        fake_elf[18:20] = b"\x3e\x00"
         self.bridge.write_bytes(fake_elf)
         self.bridge.chmod(0o755)
         self.output = self.root / "dist"
