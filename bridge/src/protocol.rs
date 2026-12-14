@@ -626,6 +626,52 @@ mod tests {
     }
 
     #[test]
+    fn zip_preflight_detects_png_payloads_without_decoding_them() {
+        use std::io::Write;
+        use zip::{
+            write::SimpleFileOptions,
+            CompressionMethod,
+            ZipWriter,
+        };
+
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut cursor);
+            let options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored);
+            writer.start_file("backup.png", options).expect("start PNG entry");
+            writer
+                .write_all(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+                .expect("write PNG signature");
+            writer.finish().expect("finish ZIP");
+        }
+
+        assert!(zip_contains_png(&cursor.into_inner()).expect("inspect ZIP"));
+    }
+
+    #[test]
+    fn zip_preflight_allows_archives_without_png_payloads() {
+        use std::io::Write;
+        use zip::{
+            write::SimpleFileOptions,
+            CompressionMethod,
+            ZipWriter,
+        };
+
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut cursor);
+            let options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored);
+            writer.start_file("backup.json", options).expect("start JSON entry");
+            writer.write_all(b"{}").expect("write JSON entry");
+            writer.finish().expect("finish ZIP");
+        }
+
+        assert!(!zip_contains_png(&cursor.into_inner()).expect("inspect ZIP"));
+    }
+
+    #[test]
     fn language_mapping_matches_majik_key_wordlists() {
         assert_eq!(parse_language("en").unwrap(), MnemonicLanguage::En);
         assert_eq!(parse_language("zh-cn").unwrap(), MnemonicLanguage::ZhCn);
