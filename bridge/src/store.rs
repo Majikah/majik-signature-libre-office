@@ -271,6 +271,36 @@ impl AccountStore {
         Ok(account_summary(account))
     }
 
+    /// Signs a saved local document using the currently selected, unlocked hybrid-ready account.
+    pub(crate) fn sign_document_detached(&self, source_path: &str) -> Result<Value, BridgeError> {
+        let fingerprint = self.selected.as_deref().ok_or_else(|| {
+            BridgeError::new(
+                "no_account_selected",
+                "Select a local Majik Key account before signing a document.",
+            )
+        })?;
+        let account = self.accounts.get(fingerprint).ok_or_else(|| {
+            BridgeError::new(
+                "account_not_found",
+                "The selected local Majik Key account could not be found.",
+            )
+        })?;
+        if account.is_locked() {
+            return Err(BridgeError::new(
+                "account_locked",
+                "Unlock the selected Majik Key account before signing a document.",
+            ));
+        }
+        if !account.missing_keys(Some(&REQUIRED_SIGNING_KEYS)).is_empty() {
+            return Err(BridgeError::new(
+                "signing_keys_missing",
+                "The selected account does not contain both Ed25519 and ML-DSA-87 private keys.",
+            ));
+        }
+
+        crate::document::sign_document_detached(source_path, account)
+    }
+
     /// Exports only passphrase-encrypted account JSON or a portable encrypted MJKKEY container.
     pub(crate) fn export(&mut self, fingerprint: &str, format: &str) -> Result<Value, BridgeError> {
         let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
