@@ -7,7 +7,7 @@
 
 Majik Signature for LibreOffice is a pre-alpha LibreOffice extension integrating the existing Majik Signature cryptographic ecosystem with Writer, Calc, and Impress.
 
-The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. **This branch adds the Writer detached-verification MVP alongside detached signing:** Rust streams the saved local Writer document against its adjacent `.mjksig` sidecar, separates cryptographic integrity from independently pinned signer identity, and never modifies the document. A matching selected local Majik Key can pin signer identity; embedded-only keys produce an integrity-only result. Historical multi-revision sidecars, a persistent trusted-signer manager, Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. **This branch adds the Writer detached-verification MVP alongside detached signing:** Rust streams the saved local Writer document against its adjacent `.mjksig` sidecar, separates cryptographic integrity from independently pinned signer identity, and never modifies the document. The selected local account and a separate persistent trusted-signer store can independently pin signer identities; embedded-only keys still produce an integrity-only result. Historical multi-revision sidecars, sidecar recovery, Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
@@ -103,7 +103,7 @@ The supported document extensions and LibreOffice versions will be declared only
 | Rust process bridge | Persistent JSONL bridge with account lifecycle, Writer detached signing, and detached verification |
 | UNO extension | Native shell with Writer detached signing and verification MVP |
 | Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented |
-| Detached verification | Current-revision Writer sidecar verification implemented; trust state is reported separately from integrity |
+| Detached verification | Current-revision Writer sidecar verification with explicit persistent multi-signer trust management |
 | `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
 | Official catalog submission | Not started |
 
