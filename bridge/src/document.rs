@@ -908,7 +908,10 @@ fn verify_document_detached_with_history_files(
                             );
                             result.insert(
                                 "archive_file".to_owned(),
-                                json!(revision_path.file_name().unwrap_or_default().to_string_lossy()),
+                                json!(revision_path
+                                    .file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()),
                             );
                         }
                     }
