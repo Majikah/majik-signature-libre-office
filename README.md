@@ -7,7 +7,7 @@
 
 Majik Signature for LibreOffice is a planned LibreOffice extension that will let users sign and verify office documents using the existing Majik Signature cryptographic ecosystem.
 
-The project is in its scaffold stage. **Signing, key onboarding, verification, the UNO integration, the Rust bridge, and the installable extension package have not been implemented yet.**
+The repository scaffold is merged and Phase 1 now contains a Rust key-lifecycle bridge proof of concept. The bridge implements phrase generation/creation, supported account imports, local encrypted account storage, lock/unlock, and default-hybrid key-readiness checks. **The graphical onboarding, PNG codec, document signing/verification, LibreOffice UNO integration, and installable extension package are not implemented yet.**
 
 ## Project goals
 
@@ -81,6 +81,8 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Masterplan](./MASTERPLAN.md) — goals, architecture decisions, phases, and release gates.
 - [Implementation checklist](./CHECKLIST.md) — actionable project-wide checklist.
 - [Key onboarding](./docs/KEY_ONBOARDING.md) — supported key sources, formats, flows, and compatibility gaps.
+- [Bridge protocol](./docs/BRIDGE_PROTOCOL.md) — versioned local JSONL request/response contract.
+- [Rust bridge guide](./bridge/README.md) — build, operations, import semantics, and security boundaries.
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
@@ -90,9 +92,9 @@ The supported document extensions and LibreOffice versions will be declared only
 
 | Area | Status |
 | --- | --- |
-| Repository scaffold and project plan | In progress |
-| Majik Key onboarding and account manager | Not started |
-| Rust process bridge | Not started |
+| Repository scaffold and project plan | Complete |
+| Majik Key onboarding and account manager | Rust lifecycle implemented; LibreOffice UI pending |
+| Rust process bridge | Phase 1 proof of concept; CI validation pending |
 | UNO extension | Not started |
 | Detached signing and verification | Not started |
 | `.oxt` packaging and install tests | Not started |

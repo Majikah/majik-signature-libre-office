@@ -4,28 +4,28 @@ This checklist tracks delivery. Mark an item complete only when the implementati
 
 ## Repository and requirements
 
-- [ ] Review and merge the initial scaffold.
+- [x] Review and merge the initial scaffold.
 - [ ] Confirm project license and third-party license inventory.
 - [ ] Confirm the current LibreOffice Extensions catalog submission rules.
 - [ ] Define the minimum supported LibreOffice version.
 - [ ] Define initial operating systems and CPU architectures.
-- [ ] Inventory Majik Key create/import/unlock/backup APIs and Majik Signature signing APIs.
-- [ ] Review the Majik Signature Desktop and Majikah Solutions create/import onboarding flows.
-- [ ] Record bridge, account storage, key-unlock, PNG codec, Python-runtime, and packaging decisions.
+- [x] Inventory Majik Key create/import/unlock/backup APIs and Majik Signature signing APIs.
+- [x] Review the Majik Signature Desktop and Majikah Solutions create/import onboarding flows.
+- [x] Record bridge, account storage, key-unlock, PNG codec, Python-runtime, and packaging decisions.
 
 ## Majik Key account lifecycle
 
 ### Create from a phrase
 
-- [ ] Generate new 12-word BIP-39 mnemonic.
-- [ ] Generate new 24-word BIP-39 mnemonic.
-- [ ] Accept direct user-supplied 12-word mnemonic.
-- [ ] Accept direct user-supplied 24-word mnemonic.
-- [ ] Validate word count, wordlist language, and BIP-39 checksum before deriving keys.
-- [ ] Require a new vault passphrase when creating/recovering from a mnemonic.
+- [x] Generate new 12-word BIP-39 mnemonic.
+- [x] Generate new 24-word BIP-39 mnemonic.
+- [x] Accept direct user-supplied 12-word mnemonic.
+- [x] Accept direct user-supplied 24-word mnemonic.
+- [x] Validate word count, wordlist language, and BIP-39 checksum before deriving keys.
+- [x] Require a new vault passphrase when creating/recovering from a mnemonic.
 - [ ] Follow setup → reveal → confirm UX; require random-word confirmation for newly generated phrases.
 - [ ] Verify deterministic identity/fingerprint after recovery.
-- [ ] Create the account using the Rust Majik Key API and verify core/signing key availability.
+- [x] Create the account using the Rust Majik Key API and verify core/signing key availability.
 - [ ] Offer a deliberate recovery-backup export with clear plaintext mnemonic warnings.
 
 ### Import existing accounts and backups
@@ -33,41 +33,45 @@ This checklist tracks delivery. Mark an item complete only when the implementati
 - [ ] Import MajikByte PNG recovery backup.
 - [ ] Implement or adopt a compatible Rust `PngCodec`; the Rust crate currently provides the trait but not the codec.
 - [ ] Add TypeScript/Rust PNG interoperability fixtures and test vectors.
-- [ ] Import mnemonic backup JSON and validate its backup schema.
-- [ ] Import encrypted Majik Key account JSON and unlock with its existing passphrase.
-- [ ] Import portable `.mjkkey` account container and unlock with its existing passphrase.
+- [x] Import mnemonic backup JSON and validate its backup schema.
+- [x] Import encrypted Majik Key account JSON and unlock with its existing passphrase.
+- [x] Import portable `.mjkkey` account container and unlock with its existing passphrase.
 - [ ] Import desktop-compatible ZIP backup containing `backup.json`, `backup.png`, and README.
 - [ ] Bound ZIP input size, entry count, per-entry size, aggregate decompressed size, and compression ratio.
 - [ ] Reject duplicate/conflicting ZIP entries and mismatched JSON/PNG backup identities.
-- [ ] Detect mnemonic backup JSON vs encrypted account JSON by validated content/schema, not extension alone.
-- [ ] Never interpret a plaintext mnemonic backup as an encrypted account file or vice versa.
-- [ ] Preserve encrypted account identity/material when importing `.mjkkey` or encrypted account JSON.
+- [x] Detect mnemonic backup JSON vs encrypted account JSON by validated content/schema, not extension alone.
+- [x] Never interpret a plaintext mnemonic backup as an encrypted account file or vice versa.
+- [x] Preserve encrypted account identity/material when importing `.mjkkey` or encrypted account JSON.
 - [ ] Test corrupt, truncated, oversized, wrong-version, malformed, and wrong-passphrase files.
 
 ### Account manager and readiness
 
-- [ ] Support multiple local Majik Key accounts.
-- [ ] Select an active account explicitly.
-- [ ] Display non-secret label, fingerprint, lock state, and available key IDs.
-- [ ] Add unlock, lock, remove, and account-switch flows.
-- [ ] Persist only encrypted account data and non-secret preferences/metadata.
-- [ ] Do not persist recovery phrases or passphrases.
-- [ ] Enforce the default hybrid profile's Ed25519 + ML-DSA-87 private-key requirements.
-- [ ] Check required key IDs for every selected profile before enabling signing.
+- [x] Support multiple local Majik Key accounts.
+- [x] Select an active account explicitly.
+- [x] Display non-secret label, fingerprint, lock state, and available key IDs.
+- [x] Add unlock, lock, remove, and account-switch flows.
+- [x] Persist only encrypted account data and non-secret preferences/metadata.
+- [x] Do not persist recovery phrases or passphrases.
+- [x] Enforce the default hybrid profile's Ed25519 + ML-DSA-87 private-key requirements.
+- [x] Check required key IDs for every selected profile before enabling signing.
 - [ ] Detect legacy/incomplete accounts and explain when the original mnemonic is required to add missing key material.
-- [ ] Test auto-lock/session cleanup and lock on shutdown.
+- [x] Test auto-lock/session cleanup and lock on shutdown.
+
+## Phase 1 bridge implementation note
+
+The current feature branch implements the Rust-side key lifecycle and versioned JSONL bridge. This does not complete LibreOffice UI onboarding or signing. PNG import and ZIPs containing PNG remain explicitly unsupported until a Rust MajikByte codec is available and cross-language consistency fixtures pass. CI and integration/security test evidence are still pending.
 
 ## Rust bridge
 
-- [ ] Specify and version the request/response contract.
-- [ ] Use Majik Key and Majik Signature Rust library APIs directly for key and signing operations.
-- [ ] Evaluate the existing `majik-key` CLI for standalone management, supported automation, diagnostics, and parity tests.
-- [ ] Do not invoke CLI operations that require plaintext mnemonic temp files or secret-bearing argv/environment variables.
-- [ ] Implement strict request validation and structured error codes.
-- [ ] Keep stdout machine-readable and send safe diagnostics to stderr.
-- [ ] Avoid shell execution and user-controlled command construction.
-- [ ] Keep passphrases and recovery phrases out of command-line arguments, environment variables, logs, and persistent files.
-- [ ] Implement protected input channel for secret material.
+- [x] Specify and version the request/response contract.
+- [x] Use Majik Key and Majik Signature Rust library APIs directly for key and signing operations.
+- [x] Evaluate the existing `majik-key` CLI for standalone management, supported automation, diagnostics, and parity tests.
+- [x] Do not invoke CLI operations that require plaintext mnemonic temp files or secret-bearing argv/environment variables.
+- [x] Implement strict request validation and structured error codes.
+- [x] Keep stdout machine-readable and send safe diagnostics to stderr.
+- [x] Avoid shell execution and user-controlled command construction.
+- [x] Keep passphrases and recovery phrases out of command-line arguments, environment variables, logs, and persistent files.
+- [x] Implement protected input channel for secret material.
 - [ ] Minimize secret copies and zeroize/lock secret material after use, error, cancellation, and session exit.
 - [ ] Use Rust file/stream APIs and bounded memory.
 - [ ] Support cancellation and deterministic process cleanup.
