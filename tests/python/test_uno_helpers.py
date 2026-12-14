@@ -92,7 +92,8 @@ class UnoFrameHelpersTests(unittest.TestCase):
                 content = log.read()
             self.assertIn("test.failure", content)
             self.assertIn("RuntimeError", content)
-            self.assertIn("synthetic diagnostic failure", content)
+            self.assertIn("Stack trace (exception message omitted)", content)
+            self.assertNotIn("synthetic diagnostic failure", content)
 
     def test_log_folder_opener_uses_an_argument_array_without_a_shell(self):
         expected_directory = tempfile.gettempdir()
