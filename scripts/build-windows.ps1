@@ -113,7 +113,7 @@ if ($RepositoryRootComparison.StartsWith(
 }
 
 foreach ($ProtectedDirectory in @(".git", "bridge", "extension", "tests", "scripts", "docs")) {
-    $ProtectedPath = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $ProtectedDirectory)).TrimEnd([char[]]@('', '/'))
+    $ProtectedPath = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $ProtectedDirectory)).TrimEnd([System.IO.Path]::DirectorySeparatorChar)
     if (
         [string]::Equals($OutputPathComparison, $ProtectedPath, [System.StringComparison]::OrdinalIgnoreCase) -or
         $OutputPathComparison.StartsWith(
