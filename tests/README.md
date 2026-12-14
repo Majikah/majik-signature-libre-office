@@ -4,6 +4,8 @@ Planned test layers:
 
 - Python unit tests for document-state handling, save-before-sign behavior, local URL validation, and UI-independent adapter logic.
 - Rust detached-signing tests for unchanged source bytes, independently verified MJKSIG sidecars, existing-sidecar protection, and symlink rejection.
+- Rust detached-verification tests for identity-pinned and integrity-only outcomes, locked public-key trust, mismatched selected accounts, tampering, missing/malformed sidecars, and sidecar symlink rejection.
+- Python Writer verification-adapter tests for saved/unchanged state, read-only behavior, non-mutation, local-only paths, and structured bridge results.
 - Rust bridge unit and protocol-contract tests.
 - Generated document fixtures for ODF and OOXML formats.
 - Tampering, wrong-key, missing-sidecar, malformed-envelope, path, cancellation, and large-file cases.
