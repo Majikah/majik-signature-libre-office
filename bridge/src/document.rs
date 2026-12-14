@@ -4,6 +4,7 @@
 //! strip existing embedded envelopes or rewrite the original document.
 
 use std::{
+    collections::HashSet,
     ffi::OsString,
     fs::{self, File, Metadata},
     io::{Read, Seek, SeekFrom, Write},
@@ -686,7 +687,7 @@ fn verify_document_detached_with_history_files(
         .take(latest_revision_index.unwrap_or(0))
         .map(|(index, version)| {
             let count = revision_signature_counts[index];
-            let verified_count = revision_verified_signature_counts[index];
+            let commitment_valid_count = revision_verified_signature_counts[index];
             let status = if !revision_integrity.valid || !version_chain_integrity.valid {
                 "chain_invalid"
             } else if count == 0 {
@@ -702,7 +703,8 @@ fn verify_document_detached_with_history_files(
                 "created_by": version.created_by,
                 "content_hash": version.content_hash,
                 "signature_count": count,
-                "verified_signature_count": verified_count,
+                "commitment_valid_signature_count": commitment_valid_count,
+                "verified_signature_count": 0,
                 "verification_status": status,
                 "content_verified": false
             })
@@ -1396,6 +1398,7 @@ mod tests {
                 assert_eq!(commitment_only["history_verification_status"], "commitment_only");
                 assert_eq!(commitment_only["history_verification_complete"], false);
                 assert_eq!(commitment_only["historical_revisions"][0]["content_verified"], false);
+                assert_eq!(commitment_only["historical_revisions"][0]["verified_signature_count"], 0);
                 assert_eq!(commitment_only["historical_revisions"][0]["verification_status"], "commitment_only");
 
                 let archive_verified = verify_document_revision_history(
