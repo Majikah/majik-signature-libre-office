@@ -160,3 +160,16 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [ ] Architecture and catalog-publishing documentation are present.
 - [ ] Contribution, security, and PR guidance are present.
 - [ ] No cryptographic implementation or unsupported compatibility claims are introduced.
+
+
+## Native UNO shell
+
+- [x] Add LibreOffice Python protocol-handler component.
+- [x] Register Majik Signature menu commands for Writer, Calc, and Impress.
+- [x] Add a native UNO dashboard with the Majik Signature palette.
+- [x] Request Fira Sans through UNO FontDescriptor with host font fallback.
+- [x] Keep signing and verification disabled until real workflows are wired.
+- [ ] Validate Addons.xcu registration and dialogs in real LibreOffice installations.
+- [ ] Connect the persistent Rust bridge process and expose live account state.
+- [ ] Implement reusable create/import/unlock account dialogs.
+- [ ] Add automated headless LibreOffice installation/smoke tests.
