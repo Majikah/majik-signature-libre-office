@@ -1,0 +1,407 @@
+"""Majik Key account manager dialogs for LibreOffice UNO.
+
+This module presents forms only. Key creation, import, unlock, and persistence are delegated
+to the local Rust bridge; no key derivation or cryptographic processing occurs in Python.
+"""
+
+import base64
+import os
+import secrets
+
+from .bridge_client import BridgeError, BridgeRemoteError
+from .ui import (
+    BRAND_ORANGE,
+    INK,
+    MUTED_INK,
+    WARM_SURFACE,
+    WHITE,
+    _ActionListener,
+    _activate_dialog,
+    _add_control,
+    _create_dialog,
+    _show,
+)
+
+
+MAX_IMPORT_BYTES = 32 * 1024 * 1024
+
+
+def choose_confirmation_positions(words, rng=None):
+    """Choose three 1-based recovery-word positions for user confirmation."""
+    if len(words) not in (12, 24):
+        raise ValueError("Only 12-word and 24-word phrases can be confirmed.")
+    source = rng or secrets.SystemRandom()
+    return sorted(source.sample(range(1, len(words) + 1), 3))
+
+
+def verify_word_challenge(words, positions, answers):
+    """Compare challenge answers case-insensitively without changing the stored phrase."""
+    if len(positions) != 3 or len(answers) != 3:
+        return False
+    return all(
+        str(answers[index]).strip().casefold() == words[position - 1].casefold()
+        for index, position in enumerate(positions)
+    )
+
+
+def _form(context, frame, title, fields, width=216, instructions=None):
+    """Show a native form and return its text values, or None when cancelled."""
+    rows = len(fields)
+    height = 72 + rows * 25 + (15 if instructions else 0)
+    dialog, model, toolkit, parent = _create_dialog(context, frame, title, width=width, height=height)
+    if instructions:
+        _add_control(model, "instructions", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 10, width - 24, 20, instructions, TextColor=MUTED_INK, MultiLine=True)
+    first_y = 36 if instructions else 16
+    for index, field in enumerate(fields):
+        key, label, secret, initial = field
+        y = first_y + index * 25
+        _add_control(model, "label_" + key, "com.sun.star.awt.UnoControlFixedTextModel",
+            12, y, width - 24, 10, label, TextColor=INK)
+        props = {"Text": initial or "", "Border": 1}
+        if secret:
+            props["EchoChar"] = 9679
+        _add_control(model, key, "com.sun.star.awt.UnoControlEditModel",
+            12, y + 11, width - 24, 13, **props)
+
+    action = {"accepted": False}
+
+    def accept():
+        action["accepted"] = True
+
+    y = height - 27
+    _add_control(model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
+        width - 106, y, 42, 17, "Cancel", PushButtonType=2)
+    _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
+        width - 58, y, 46, 17, "Continue", DefaultButton=True, PushButtonType=1,
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    _activate_dialog(dialog, model, toolkit, parent)
+    dialog.getControl("cancel").addActionListener(_ActionListener(dialog, lambda: None))
+    dialog.getControl("continue").addActionListener(_ActionListener(dialog, accept))
+    dialog.execute()
+    values = None
+    if action["accepted"]:
+        values = {key: dialog.getControl(key).getText() for key, _, _, _ in fields}
+    dialog.dispose()
+    return values
+
+
+def _confirm_phrase(context, frame, mnemonic):
+    """Reveal a new phrase and require a three-word confirmation challenge."""
+    words = mnemonic.split()
+    positions = choose_confirmation_positions(words)
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Save your recovery phrase", width=238, height=176
+    )
+    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 9, 210, 15, "YOUR MAJIK KEY RECOVERY PHRASE",
+        TextColor=BRAND_ORANGE)
+    _add_control(model, "warning", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 28, 210, 22,
+        "Write these words down in order and keep them offline. Anyone with this phrase can recover your key.",
+        TextColor=INK, MultiLine=True)
+    _add_control(model, "phrase", "com.sun.star.awt.UnoControlEditModel",
+        12, 57, 210, 75, Text=mnemonic, ReadOnly=True, MultiLine=True, Border=1,
+        HScroll=False, VScroll=True)
+    _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
+        164, 143, 58, 18, "Continue", DefaultButton=True, PushButtonType=1,
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    _activate_dialog(dialog, model, toolkit, parent)
+    dialog.getControl("continue").addActionListener(_ActionListener(dialog, lambda: None))
+    accepted = dialog.execute() != 0
+    dialog.dispose()
+    if not accepted:
+        return False
+
+    fields = [
+        ("word_{}".format(index), "Enter recovery word #{}".format(position), False, "")
+        for index, position in enumerate(positions)
+    ]
+    answers = _form(
+        context, frame, "Confirm your recovery phrase", fields,
+        width=216,
+        instructions="Confirm the three requested words to finish creating your local key.",
+    )
+    if answers is None:
+        return False
+    return verify_word_challenge(
+        words, positions, [answers["word_0"], answers["word_1"], answers["word_2"]]
+    )
+
+
+def _ask_passphrase(context, frame, title, description):
+    values = _form(
+        context, frame, title,
+        [("passphrase", "Passphrase", True, ""), ("confirm", "Confirm passphrase", True, "")],
+        instructions=description,
+    )
+    if values is None:
+        return None
+    first = values["passphrase"]
+    second = values["confirm"]
+    if not first:
+        _show(context, frame, "Passphrase required", "Enter a non-empty passphrase to continue.")
+        return None
+    if first != second:
+        _show(context, frame, "Passphrases do not match", "The two passphrase entries must match.")
+        return None
+    return first
+
+
+def _create_account(context, frame, client):
+    values = _form(
+        context, frame, "Create a new Majik Key",
+        [("label", "Account label (optional)", False, ""),
+         ("passphrase", "New vault passphrase", True, ""),
+         ("confirm", "Confirm passphrase", True, "")],
+        instructions="A new 12-word recovery phrase will be generated. Keep it offline; it is the root recovery secret.",
+    )
+    if values is None:
+        return False
+    passphrase = values["passphrase"]
+    try:
+        if not passphrase:
+            _show(context, frame, "Passphrase required", "Enter a non-empty vault passphrase.")
+            return False
+        if passphrase != values["confirm"]:
+            _show(context, frame, "Passphrases do not match", "The two passphrase entries must match.")
+            return False
+        generated = client.request("mnemonic_generate", word_count=12, language="en")
+        mnemonic = str(generated.get("mnemonic") or "")
+        if len(mnemonic.split()) != 12:
+            raise BridgeError("invalid_mnemonic_response", "The bridge did not return a valid 12-word phrase.")
+        confirmed = _confirm_phrase(context, frame, mnemonic)
+        if not confirmed:
+            _show(context, frame, "Recovery confirmation failed",
+                "The requested words did not match, or the recovery step was cancelled. No account was created.")
+            return False
+        result = client.request(
+            "account_create",
+            mnemonic=mnemonic,
+            passphrase=passphrase,
+            label=values["label"].strip() or None,
+            language="en",
+        )
+        account = result.get("account") or {}
+        fingerprint = account.get("fingerprint") or result.get("fingerprint")
+        if fingerprint:
+            client.request("account_select", fingerprint=fingerprint)
+        _show(context, frame, "Majik Key created",
+            "Your encrypted local account has been created. The recovery phrase is not stored by this extension.")
+        return True
+    finally:
+        passphrase = ""
+        values.clear()
+        mnemonic = ""
+
+
+def _choose_import_file(context, frame):
+    """Return selected file bytes in a mutable buffer, or None if cancelled."""
+    import uno
+
+    picker = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.ui.dialogs.FilePicker", context
+    )
+    picker.initialize((uno.getConstantByName(
+        "com.sun.star.ui.dialogs.TemplateDescription.FILEOPEN_SIMPLE"
+    ),))
+    picker.setTitle("Import Majik Key account or recovery backup")
+    picker.appendFilter("Majik Key account and recovery files", "*.mjkkey;*.json;*.zip;*.png")
+    if picker.execute() != 1:
+        return None
+    selected = picker.getFiles()
+    if not selected:
+        return None
+    path = uno.fileUrlToSystemPath(selected[0])
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise BridgeError("invalid_import_file", "Select a regular, non-symbolic-link file.")
+    size = os.path.getsize(path)
+    if size < 1 or size > MAX_IMPORT_BYTES:
+        raise BridgeError("import_file_size", "The selected file is empty or exceeds the 32 MiB import limit.")
+    with open(path, "rb") as source:
+        data = bytearray(source.read(MAX_IMPORT_BYTES + 1))
+    if len(data) > MAX_IMPORT_BYTES:
+        for index in range(len(data)):
+            data[index] = 0
+        raise BridgeError("import_file_size", "The selected file exceeds the 32 MiB import limit.")
+    return data
+
+
+def _import_account(context, frame, client):
+    data = None
+    encoded = ""
+    passphrase = ""
+    try:
+        data = _choose_import_file(context, frame)
+        if data is None:
+            return False
+        encoded = base64.b64encode(data).decode("ascii")
+        try:
+            result = client.request("account_import", data_base64=encoded)
+        except BridgeRemoteError as error:
+            if error.code != "new_passphrase_required":
+                raise
+            passphrase = _ask_passphrase(
+                context, frame, "Protect recovered account",
+                "This is a mnemonic recovery backup. Choose a new passphrase for the encrypted local account.",
+            )
+            if passphrase is None:
+                return False
+            result = client.request(
+                "account_import", data_base64=encoded, new_passphrase=passphrase
+            )
+        account = result.get("account") or {}
+        fingerprint = account.get("fingerprint")
+        if fingerprint:
+            client.request("account_select", fingerprint=fingerprint)
+        _show(context, frame, "Majik Key imported",
+            "The account was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.")
+        return True
+    finally:
+        passphrase = ""
+        encoded = ""
+        if data is not None:
+            for index in range(len(data)):
+                data[index] = 0
+            data.clear()
+
+
+def _account_label(account):
+    label = str(account.get("label") or "Majik Key")
+    fingerprint = str(account.get("fingerprint") or "")
+    state = "Locked" if account.get("locked") else "Unlocked"
+    readiness = "Hybrid ready" if account.get("can_sign_with_default_hybrid_profile") else "Not ready"
+    return "{}  ·  {}  ·  {}  ·  {}".format(label, fingerprint[:12], state, readiness)
+
+
+def _manager_dialog(context, frame, accounts, selected_fingerprint):
+    width, height = 250, 205
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Majik Key accounts", width=width, height=height
+    )
+    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 8, 220, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
+    _add_control(model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 26, 220, 12, "Select, unlock, or lock an encrypted local account.", TextColor=INK)
+    list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
+    list_model.setPropertyValue("Name", "accounts")
+    list_model.setPropertyValue("PositionX", 1200)
+    list_model.setPropertyValue("PositionY", 4200)
+    list_model.setPropertyValue("Width", 22600)
+    list_model.setPropertyValue("Height", 9500)
+    list_model.setPropertyValue("StringItemList", tuple(_account_label(item) for item in accounts))
+    list_model.setPropertyValue("MultiSelection", False)
+    model.insertByName("accounts", list_model)
+    _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 44, 220, 25, "No local accounts yet. Create a new key or import a supported backup.",
+        TextColor=MUTED_INK, MultiLine=True)
+    actions = (
+        ("create", "Create Key", 12, 146, 48),
+        ("import", "Import…", 64, 146, 48),
+        ("select", "Select", 116, 146, 38),
+        ("unlock", "Unlock", 158, 146, 38),
+        ("lock", "Lock", 200, 146, 32),
+        ("refresh", "Refresh", 12, 173, 48),
+        ("close", "Done", 184, 173, 48),
+    )
+    state = {"action": "close"}
+    for name, label, x, y, button_width in actions:
+        _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel",
+            x, y, button_width, 18, label,
+            BackgroundColor=BRAND_ORANGE if name in ("create", "import") else WARM_SURFACE,
+            TextColor=WHITE if name in ("create", "import") else INK)
+    _activate_dialog(dialog, model, toolkit, parent)
+    if accounts:
+        selected = next((i for i, a in enumerate(accounts)
+                         if a.get("fingerprint") == selected_fingerprint), 0)
+        try:
+            dialog.getControl("accounts").selectItemPos(selected, True)
+        except Exception:
+            pass
+        dialog.getControl("empty").setVisible(False)
+    else:
+        dialog.getControl("accounts").setVisible(False)
+
+    for name, _, _, _, _ in actions:
+        if name == "close":
+            callback = lambda: state.update(action="close")
+        else:
+            callback = lambda selected_action=name: state.update(action=selected_action)
+        dialog.getControl(name).addActionListener(_ActionListener(dialog, callback))
+    dialog.execute()
+    selected_index = -1
+    try:
+        selected_index = dialog.getControl("accounts").getSelectedItemPos()
+    except Exception:
+        pass
+    dialog.dispose()
+    return state["action"], selected_index
+
+
+def open_account_manager(context, frame, client):
+    """Run the account manager loop using the persistent Rust bridge session."""
+    while True:
+        result = client.request("account_list")
+        accounts = result.get("accounts") or []
+        selected = result.get("selected_fingerprint")
+        action, selected_index = _manager_dialog(context, frame, accounts, selected)
+        if action in ("close", None):
+            return
+        account = accounts[selected_index] if 0 <= selected_index < len(accounts) else None
+        try:
+            if action == "refresh":
+                continue
+            if action == "create":
+                _create_account(context, frame, client)
+                continue
+            if action == "import":
+                _import_account(context, frame, client)
+                continue
+            if action in ("select", "unlock", "lock") and account is None:
+                _show(context, frame, "Select an account", "Choose an account from the list first.")
+                continue
+            fingerprint = account.get("fingerprint")
+            if action == "select":
+                client.request("account_select", fingerprint=fingerprint)
+                readiness = client.request("account_readiness", fingerprint=fingerprint).get("account", {})
+                missing = readiness.get("missing_hybrid_signing_keys") or []
+                state = "Unlocked" if not readiness.get("locked") else "Locked"
+                status = "Default hybrid key profile is ready." if not missing else (
+                    "Missing required key material: " + ", ".join(missing)
+                )
+                _show(context, frame, "Account selected", "{}. {}".format(state, status))
+            elif action == "unlock":
+                if not account.get("locked"):
+                    _show(context, frame, "Account already unlocked", "This account is already unlocked in the current bridge session.")
+                    continue
+                values = _form(
+                    context, frame, "Unlock Majik Key",
+                    [("passphrase", "Existing account passphrase", True, "")],
+                    instructions="Enter the passphrase that already protects this account.",
+                )
+                if values is None:
+                    continue
+                passphrase = values["passphrase"]
+                try:
+                    unlocked = client.request(
+                        "account_unlock", fingerprint=fingerprint, passphrase=passphrase
+                    ).get("account", {})
+                finally:
+                    passphrase = ""
+                    values.clear()
+                missing = unlocked.get("missing_hybrid_signing_keys") or []
+                message = "Account unlocked in memory."
+                if missing:
+                    message += " Required hybrid keys missing: " + ", ".join(missing) + "."
+                elif unlocked.get("can_sign_with_default_hybrid_profile"):
+                    message += " Default hybrid key readiness is satisfied."
+                _show(context, frame, "Majik Key unlocked", message)
+            elif action == "lock":
+                if account.get("locked"):
+                    _show(context, frame, "Account already locked", "This account is already locked.")
+                    continue
+                client.request("account_lock", fingerprint=fingerprint)
+                _show(context, frame, "Majik Key locked", "The account's in-memory secret material has been locked.")
+        except BridgeError as error:
+            _show(context, frame, "Majik Key operation failed",
+                "{}: {}".format(error.code, error.message))
