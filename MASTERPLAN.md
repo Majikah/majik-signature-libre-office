@@ -314,7 +314,7 @@ A release is not complete merely because the Rust SDK can sign a file. It must s
 
 ## Current Phase 2 implementation note
 
-The native UNO shell prototype adds a Majik Signature menu and branded dashboard using the desktop palette (#EA7F05, #F8EEE2, #F2E0CB) and Fira Sans as a best-effort host font request. The shell is intentionally a navigation/UI layer only. It does not yet launch the bridge, manage accounts, sign documents, or verify signatures. Signing and verification remain disabled until the bridge and document workflow are connected. See docs/UNO_SHELL.md and docs/BRANDING_AND_UI.md.
+The native UNO shell contributes a Majik Signature menu and branded dashboard using the desktop palette (#EA7F05, #F8EEE2, #F2E0CB) and Fira Sans as a best-effort host font request. The Python UNO client now connects to a persistent Rust key-lifecycle process and provides account create/import/select/unlock/lock screens. Platform-specific binary staging and OXT packaging remain pending. Signing and verification remain disabled until document workflows are implemented. See docs/UNO_SHELL.md, docs/BRANDING_AND_UI.md, and docs/BRIDGE_INTEGRATION.md.
 
 
 ## Current Phase 2 bridge-integration implementation note
