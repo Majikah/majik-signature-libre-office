@@ -106,9 +106,9 @@ def open_information(context, frame, title, message):
     _show(context, frame, title, message)
 
 
-def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None):
+def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
     """Show the initial Majik Signature command center."""
-    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=166)
+    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
         "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
     _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
@@ -121,6 +121,7 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
         ("sign_document", "Sign Document", 104, 94, 88, 19, sign_document_callback is not None),
         ("verify_document", "Verify Document", 12, 119, 88, 19, verify_document_callback is not None),
         ("about", "About", 104, 119, 88, 19, True),
+        ("manage_trust", "Manage Trusted Signers", 12, 145, 180, 19, manage_trust_callback is not None),
     )
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda: open_information(
@@ -133,14 +134,16 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
         callbacks["sign_document"] = sign_document_callback
     if verify_document_callback is not None:
         callbacks["verify_document"] = verify_document_callback
+    if manage_trust_callback is not None:
+        callbacks["manage_trust"] = manage_trust_callback
     for name, label, x, y, width, height, enabled in actions:
         _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel", x, y, width, height, label,
             Enabled=enabled, BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
             TextColor=WHITE if enabled else MUTED_INK)
-    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 145, 180, 10,
+    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 171, 180, 10,
         "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
     _activate_dialog(dialog, model, toolkit, parent)
-    for name in ("manage_keys", "sign_document", "verify_document", "about"):
+    for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
         if name in callbacks:
             dialog.getControl(name).addActionListener(_listener(dialog, callbacks[name]))
     dialog.execute()

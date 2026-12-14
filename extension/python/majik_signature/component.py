@@ -14,6 +14,7 @@ if _PYTHON_ROOT not in sys.path:
 from majik_signature.ui import open_home, open_information
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import open_account_manager
+from majik_signature.trusted_signer_ui import open_trusted_signer_manager
 from majik_signature.document_actions import (
     DocumentActionError,
     can_verify_active_writer_document,
@@ -55,10 +56,12 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
             can_sign_document = False
             can_verify_document = False
+            can_manage_trust = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
                 can_verify_document = can_verify_active_writer_document(self._frame)
+                can_manage_trust = True
                 accounts = listing.get("accounts") or []
                 selected = listing.get("selected_fingerprint")
                 active = next((item for item in accounts if item.get("fingerprint") == selected), None)
@@ -83,9 +86,12 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 manage_keys_callback=self._open_account_manager,
                 sign_document_callback=self._sign_active_document if can_sign_document else None,
                 verify_document_callback=self._verify_active_document if can_verify_document else None,
+                manage_trust_callback=self._manage_trusted_signers if can_manage_trust else None,
             )
         elif command == "ManageKeys":
             self._open_account_manager()
+        elif command == "ManageTrust":
+            self._manage_trusted_signers()
         elif command == "SignDocument":
             self._sign_active_document()
         elif command == "VerifyDocument":
@@ -101,6 +107,14 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             open_account_manager(self._context, self._frame, client)
         except BridgeError as error:
             open_information(self._context, self._frame, "Rust bridge unavailable", error.message)
+
+    def _manage_trusted_signers(self):
+        """Open the explicit public-only trusted-signer manager."""
+        try:
+            client = get_bridge_client(self._context)
+            open_trusted_signer_manager(self._context, self._frame, client)
+        except BridgeError as error:
+            open_information(self._context, self._frame, "Trusted signers unavailable", error.message)
 
     def _sign_active_document(self):
         """Save and sign the active Writer document through the local Rust bridge."""
@@ -137,10 +151,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 lead = "The document or detached signature evidence did not pass verification. Do not treat it as verified."
             elif identity_trusted:
                 title = "Signature verified against local trust"
-                lead = "The cryptographic checks passed and every signer matched the selected local Majik Key account."
+                lead = "The cryptographic checks passed and every signer matched an independently pinned local public-key identity."
             elif status == "partially_trusted":
                 title = "Integrity verified · partial signer trust"
-                lead = "The cryptographic checks passed, but not every signer identity is pinned to the selected local Majik Key account."
+                lead = "The cryptographic checks passed, but not every signer identity is pinned in the local trust store or selected local account."
             else:
                 title = "Integrity verified · signer untrusted"
                 lead = "The cryptographic checks passed using public keys carried by the signature. Signer identity was not independently established."
