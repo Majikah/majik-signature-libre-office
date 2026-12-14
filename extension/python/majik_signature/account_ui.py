@@ -79,8 +79,8 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         width - 58, y, 46, 17, "Continue", DefaultButton=True, PushButtonType=1,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None))
-    dialog.getControl("continue").addActionListener(_listener(dialog, accept))
+    dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None, context, frame, "account form cancel"))
+    dialog.getControl("continue").addActionListener(_listener(dialog, accept, context, frame, "account form submit"))
     dialog.execute()
     values = None
     if action["accepted"]:
@@ -112,7 +112,7 @@ def _confirm_phrase(context, frame, mnemonic):
     _activate_dialog(dialog, model, toolkit, parent)
     accepted = {"continue": False}
     dialog.getControl("continue").addActionListener(
-        _listener(dialog, lambda: accepted.update({"continue": True}))
+        _listener(dialog, lambda: accepted.update({"continue": True}), context, frame, "recovery phrase confirmation")
     )
     dialog.execute()
     dialog.dispose()
@@ -403,7 +403,9 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
             callback = lambda: state.update(action="close")
         else:
             callback = lambda selected_action=name: state.update(action=selected_action)
-        dialog.getControl(name).addActionListener(_listener(dialog, callback))
+        dialog.getControl(name).addActionListener(
+            _listener(dialog, callback, context, frame, "account manager {}".format(name))
+        )
     dialog.execute()
     selected_index = -1
     try:
