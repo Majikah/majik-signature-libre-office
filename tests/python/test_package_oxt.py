@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import xml.etree.ElementTree as ET
 
+import package_oxt
 from package_oxt import PackageError, SUPPORTED_TARGETS, build_package, validate_package
 
 
@@ -77,6 +79,29 @@ class PackageOxtTests(unittest.TestCase):
             info = archive.getinfo(name)
             self.assertTrue(((info.external_attr >> 16) & 0o111) != 0)
             self.assertEqual(archive.namelist()[0], "META-INF/manifest.xml")
+
+    def test_validates_windows_package_without_named_temporary_file(self):
+        bridge = self.root / "majik-signature-office-bridge.exe"
+        fake_pe = bytearray(b"\\x00" * 2048)
+        fake_pe[:2] = b"MZ"
+        fake_pe[0x3C:0x40] = (0x80).to_bytes(4, "little")
+        fake_pe[0x80:0x84] = b"PE\\x00\\x00"
+        fake_pe[0x84:0x86] = b"\\x64\\x86"
+        bridge.write_bytes(fake_pe)
+
+        package_path = self.output / "majik-signature-windows-test.oxt"
+        package, _, _ = build_package(
+            self.extension, bridge, "windows-x86_64", package_path
+        )
+        with patch(
+            "package_oxt.tempfile.NamedTemporaryFile",
+            side_effect=AssertionError("archive validation must not use a temporary file"),
+        ):
+            validate_package(package, "windows-x86_64")
+
+        with zipfile.ZipFile(package) as archive:
+            name = "bridge/bin/windows-x86_64/majik-signature-office-bridge.exe"
+            self.assertEqual(archive.read(name), bytes(fake_pe))
 
     def test_rejects_unknown_platform_target(self):
         with self.assertRaises(PackageError):
