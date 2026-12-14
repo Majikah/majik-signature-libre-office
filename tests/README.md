@@ -1,6 +1,6 @@
 # Tests and fixtures
 
-Planned test layers:
+Test layers:
 
 - Python unit tests for document-state handling, save-before-sign behavior, local URL validation, and UI-independent adapter logic.
 - Rust detached-signing tests for unchanged source bytes, independently verified MJKSIG sidecars, existing-sidecar protection, and symlink rejection.
@@ -11,6 +11,7 @@ Planned test layers:
 - Rust bridge unit and protocol-contract tests.
 - Generated document fixtures for ODF and OOXML formats.
 - Tampering, wrong-key, missing-sidecar, malformed-envelope, path, cancellation, and large-file cases.
-- LibreOffice installation and end-to-end tests using isolated profiles.
+- Linux installed-OXT integration: isolated test account creation, lock/unlock, real headless Writer document creation, production Writer action adapters, bundled bridge signing and verification, source-byte preservation, tamper rejection, and explicit relocated-sidecar verification. This checks the integration layer and bridge without automating modal dialogs.
+- Separate interactive desktop tests remain necessary for menu rendering, dialog accessibility, file pickers, and platform-specific behavior.
 
 Only synthetic keys and generated documents may be committed. Never commit production keys, passphrases, recovery phrases, or customer files.
