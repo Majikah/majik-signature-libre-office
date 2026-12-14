@@ -3,7 +3,7 @@ name: UNO shell checks
 on:
   pull_request:
   push:
-    branches: [main, feat/uno-shell-branding]
+    branches: [main, feat/uno-bridge-account-manager]
   workflow_dispatch:
 
 permissions:
