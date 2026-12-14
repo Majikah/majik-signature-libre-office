@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" oor:name="Addons" oor:package="org.openoffice.Office">
+  <node oor:name="AddonUI">
+    <node oor:name="AddonMenu">
+      <node oor:name="org.majikah.signature" oor:op="replace">
+        <prop oor:name="Title" oor:type="xs:string"><value>Majik Signature</value></prop>
+        <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument,com.sun.star.sheet.SpreadsheetDocument,com.sun.star.presentation.PresentationDocument</value></prop>
+        <node oor:name="Submenu">
+          <node oor:name="home" oor:op="replace">
+            <prop oor:name="Title" oor:type="xs:string"><value>Open Majik Signature</value></prop>
+            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:Home</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
+          <node oor:name="keys" oor:op="replace">
+            <prop oor:name="Title" oor:type="xs:string"><value>Manage Keys…</value></prop>
+            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:ManageKeys</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
+          <node oor:name="sign" oor:op="replace">
+            <prop oor:name="Title" oor:type="xs:string"><value>Sign Document</value></prop>
+            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:SignDocument</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
+          <node oor:name="verify" oor:op="replace">
+            <prop oor:name="Title" oor:type="xs:string"><value>Verify Document</value></prop>
+            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:VerifyDocument</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
+          <node oor:name="about" oor:op="replace">
+            <prop oor:name="Title" oor:type="xs:string"><value>About Majik Signature</value></prop>
+            <prop oor:name="URL" oor:type="xs:string"><value>org.majikah.majiksignature:About</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          </node>
+        </node>
+      </node>
+    </node>
+  </node>
+</oor:component-data>
