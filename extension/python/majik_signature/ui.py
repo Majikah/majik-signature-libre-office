@@ -113,7 +113,7 @@ def open_information(context, frame, title, message):
     _show(context, frame, title, message)
 
 
-def open_home(context, frame, status_text=None):
+def open_home(context, frame, status_text=None, manage_keys_callback=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=166)
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
@@ -130,9 +130,8 @@ def open_home(context, frame, status_text=None):
         ("about", "About", 104, 119, 88, 19, True),
     )
     callbacks = {
-        "manage_keys": lambda: open_information(context, frame, "Key management",
-            "The Rust key-lifecycle bridge is available. Account creation, import, unlock, and "
-            "selection will be connected in the next implementation step."),
+        "manage_keys": manage_keys_callback or (lambda: open_information(
+            context, frame, "Key management", "The local Rust bridge is not connected.")),
         "about": lambda: open_information(context, frame, "About Majik Signature",
             "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
             "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"),
