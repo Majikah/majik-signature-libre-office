@@ -187,6 +187,7 @@ pub(crate) fn dispatch(
                 label,
                 language,
             } => {
+                validate_recovery_word_count(mnemonic.as_str())?;
                 let language = parse_language(&language)?;
                 let options = MajikKeyCreateOptions {
                     mnemonic_language: Some(language),
@@ -377,6 +378,12 @@ fn create_recovered_account(
     })?;
 
     let mnemonic_json = backup.to_json();
+    if !matches!(mnemonic_json.seed.len(), 12 | 24) {
+        return Err(BridgeError::new(
+            "invalid_word_count",
+            "Only 12-word and 24-word recovery backups are supported.",
+        ));
+    }
     let language = match language_override {
         Some(value) => parse_language(value)?,
         None => mnemonic_json.language.unwrap_or(MnemonicLanguage::En),
@@ -515,6 +522,18 @@ fn zip_contains_png(bytes: &[u8]) -> Result<bool, BridgeError> {
     Ok(false)
 }
 
+fn validate_recovery_word_count(mnemonic: &str) -> Result<(), BridgeError> {
+    let word_count = mnemonic.split_whitespace().count();
+    if matches!(word_count, 12 | 24) {
+        Ok(())
+    } else {
+        Err(BridgeError::new(
+            "invalid_word_count",
+            "Only 12-word and 24-word recovery phrases are supported.",
+        ))
+    }
+}
+
 fn parse_language(value: &str) -> Result<MnemonicLanguage, BridgeError> {
     match value {
         "en" => Ok(MnemonicLanguage::En),
@@ -597,6 +616,13 @@ mod tests {
             REQUIRED_SIGNING_KEYS.iter().map(KeyId::as_str).collect::<Vec<_>>(),
             vec!["classic:ed25519", "pq:ml-dsa-87"]
         );
+    }
+
+    #[test]
+    fn direct_recovery_phrase_must_have_twelve_or_twenty_four_words() {
+        assert!(validate_recovery_word_count("word ".repeat(12).trim()).is_ok());
+        assert!(validate_recovery_word_count("word ".repeat(24).trim()).is_ok());
+        assert!(validate_recovery_word_count("word ".repeat(15).trim()).is_err());
     }
 
     #[test]
