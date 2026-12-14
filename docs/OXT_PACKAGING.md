@@ -30,6 +30,14 @@ The matching Rust helper is copied to the path used by bridge_client.resolve_bri
 
 GitHub's currently documented hosted runner labels identify macos-26 as Apple Silicon/arm64, which matches the Rust target used here. Runner labels and architectures should be revalidated when the matrix is updated. See the GitHub-hosted runner reference: https://docs.github.com/en/actions/reference/runners/github-hosted-runners.
 
+## Build the Windows package locally
+
+Windows x86-64 developers can build the native OXT on their own machine with scripts/build-windows.ps1. The script installs/selects the stable Rust components and MSVC target, reuses an existing bridge/Cargo.lock or generates one when absent, runs the Rust and Python checks, validates the extension XML, and invokes the same OXT packager used by CI.
+
+Read [Building on Windows](./BUILDING_ON_WINDOWS.md) for the full prerequisites and step-by-step instructions. In particular, the MSVC Rust target requires Visual Studio C++ build tools and a Windows SDK; use Developer PowerShell for Visual Studio when possible.
+
+The output is a Windows-specific OXT containing the x86_64-pc-windows-msvc bridge. It is not a cross-platform package and must not be installed on Linux or macOS.
+
 ## Reproducibility
 
 The workflow resolves the bridge dependency graph once, uploads the resulting bridge/Cargo.lock, and downloads that same lockfile into each target build. All platform builds use --locked, so the three artifacts in one workflow run share one dependency resolution.

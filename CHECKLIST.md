@@ -228,6 +228,7 @@ The current feature branch implements the Rust-side key lifecycle and versioned 
 - [x] Generate one Cargo.lock per workflow run and reuse it for every platform build.
 - [x] Add Linux x86-64, Windows x86-64, and macOS arm64 OXT build targets.
 - [x] Add OXT SHA-256 sidecar generation.
+- [x] Add a local Windows PowerShell build script and step-by-step build/install guide.
 - [x] Add a headless LibreOffice installation and UNO protocol-handler lookup smoke test on Linux.
 - [x] Obtain a green multi-platform package workflow run (PR #5 baseline).
 - [ ] Verify Writer/Calc/Impress menus and dialogs in interactive LibreOffice on supported desktop OSes.
