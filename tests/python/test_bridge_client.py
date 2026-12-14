@@ -3,12 +3,16 @@
 import pathlib
 import subprocess
 import sys
+import tempfile
+import types
 import unittest
+from unittest.mock import patch
 
 from majik_signature.bridge_client import (
     BridgeClient,
     BridgeRemoteError,
     BridgeUnavailable,
+    resolve_bridge_command,
 )
 
 
@@ -59,6 +63,52 @@ class BridgeClientTests(unittest.TestCase):
             self.assertEqual(calls[0][0][0], sys.executable)
         finally:
             client.close()
+
+    def test_resolves_package_location_from_component_context_singleton(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            package_root = pathlib.Path(temporary)
+            binary = package_root / "bridge" / "bin" / "linux-x86_64" / "majik-signature-office-bridge"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"synthetic bridge")
+            binary.chmod(0o755)
+
+            provider = types.SimpleNamespace(
+                getPackageLocation=lambda extension_id: (
+                    self.assertEqual(extension_id, "org.majikah.signature.libreoffice")
+                    or "file:///installed/majik-signature-libreoffice.oxt"
+                )
+            )
+            singleton_path = "/singletons/com.sun.star.deployment.PackageInformationProvider"
+            calls = []
+
+            def get_value(name):
+                calls.append(name)
+                self.assertEqual(name, singleton_path)
+                return provider
+
+            context = types.SimpleNamespace(getValueByName=get_value)
+            uno_module = types.ModuleType("uno")
+            uno_module.fileUrlToSystemPath = lambda url: (
+                self.assertEqual(url, "file:///installed/majik-signature-libreoffice.oxt")
+                or str(package_root)
+            )
+
+            with patch.dict(sys.modules, {"uno": uno_module}), patch(
+                "majik_signature.bridge_client._platform_bundle_key",
+                return_value=("linux-x86_64", False),
+            ):
+                command = resolve_bridge_command(context)
+
+            self.assertEqual(command, [str(binary.resolve())])
+            self.assertEqual(calls, [singleton_path])
+
+    def test_reports_unavailable_package_provider_singleton(self):
+        context = types.SimpleNamespace(getValueByName=lambda name: None)
+        uno_module = types.ModuleType("uno")
+        with patch.dict(sys.modules, {"uno": uno_module}):
+            with self.assertRaises(BridgeUnavailable) as caught:
+                resolve_bridge_command(context)
+        self.assertEqual(caught.exception.code, "package_provider_unavailable")
 
     def test_reports_missing_executable_without_falling_back_to_path(self):
         client = BridgeClient(["/definitely/not/a/majik-bridge"])
