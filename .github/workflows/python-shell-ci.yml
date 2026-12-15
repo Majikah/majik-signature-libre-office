@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   python-shell:
-    runs-on: ubuntu-latest
+    name: Python and UNO shell checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,14 +25,6 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q extension/python tests/python tests/integration scripts/package_oxt.py
       - name: Run shell tests
-        env:
-          PYTHONPATH: extension/python:scripts
-        run: python -m unittest discover -s tests/python -v
+        run: python -c "import os, subprocess, sys; env = os.environ.copy(); env['PYTHONPATH'] = os.pathsep.join(['extension/python', 'scripts']); raise SystemExit(subprocess.call([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/python', '-v'], env=env))"
       - name: Validate extension XML
-        run: |
-          python - <<'PY'
-          import xml.etree.ElementTree as ET
-          for path in ('extension/Addons.xcu', 'extension/META-INF/manifest.xml', 'extension/ProtocolHandler.xcu', 'extension/description.xml'):
-              ET.parse(path)
-              print('valid:', path)
-          PY
+        run: python -c "import xml.etree.ElementTree as ET; paths = ('extension/Addons.xcu', 'extension/META-INF/manifest.xml', 'extension/ProtocolHandler.xcu', 'extension/description.xml'); [ET.parse(path) for path in paths]; [print('valid:', path) for path in paths]"
