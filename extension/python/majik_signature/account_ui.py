@@ -24,7 +24,7 @@ from .ui import (
     _show,
     open_error,
 )
-from .uno_helpers import log_diagnostic, log_exception, stable_error_code
+from .uno_helpers import log_diagnostic, log_exception, open_directory, stable_error_code
 
 
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
@@ -401,21 +401,51 @@ def _account_label(account):
     return "{}  ·  {}  ·  {}  ·  {}".format(label, fingerprint[:12], state, readiness)
 
 
+def confirmation_phrase_matches(expected, actual):
+    """Require the exact destructive-action phrase, ignoring outer whitespace only."""
+    return isinstance(actual, str) and actual.strip() == expected
+
+
+def _confirm_typed_phrase(context, frame, title, expected, instructions):
+    """Require deliberate typed confirmation before removing local key material."""
+    values = _form(
+        context,
+        frame,
+        title,
+        [("confirmation", "Type {} exactly".format(expected), False, "")],
+        width=238,
+        instructions=instructions,
+    )
+    if values is None:
+        return False
+    confirmed = confirmation_phrase_matches(expected, values.get("confirmation", ""))
+    values.clear()
+    if not confirmed:
+        _show(
+            context,
+            frame,
+            "Deletion cancelled",
+            "The confirmation phrase did not match. No keys were deleted.",
+        )
+    return confirmed
+
+
 def _manager_dialog(context, frame, accounts, selected_fingerprint):
-    width, height = 250, 205
+    width, height = 354, 232
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Majik Key accounts", width=width, height=height
     )
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 220, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
+        12, 8, 330, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
     _add_control(model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 26, 220, 12, "Select, unlock, or lock an encrypted local account.", TextColor=INK)
+        12, 26, 330, 12, "Manage encrypted local accounts. Deletion works for locked and unlocked keys.",
+        TextColor=INK)
     list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
     list_model.setPropertyValue("Name", "accounts")
     # List-box model coordinates use AppFont units just like other dialog controls.
     list_model.setPropertyValue("PositionX", 12)
     list_model.setPropertyValue("PositionY", 42)
-    list_model.setPropertyValue("Width", 226)
+    list_model.setPropertyValue("Width", 330)
     list_model.setPropertyValue("Height", 95)
     _insert_list_items(list_model, (_account_label(item) for item in accounts))
     list_model.setPropertyValue("MultiSelection", False)
@@ -425,24 +455,38 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     list_model.setPropertyValue("Border", 1)
     model.insertByName("accounts", list_model)
     _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 44, 220, 25, "No local accounts yet. Create a new key or import a supported backup.",
+        12, 44, 330, 25, "No local accounts yet. Create a new key or import a supported backup.",
         TextColor=MUTED_INK, MultiLine=True)
     actions = (
-        ("create", "Create Key", 12, 146, 48),
-        ("restore", "Enter Phrase", 64, 146, 52),
-        ("import", "Import…", 120, 146, 44),
-        ("select", "Select", 168, 146, 32),
-        ("unlock", "Unlock", 204, 146, 32),
-        ("lock", "Lock", 12, 173, 32),
-        ("refresh", "Refresh", 50, 173, 46),
-        ("close", "Done", 184, 173, 48),
+        ("create", "Create Key", 12, 146, 52),
+        ("restore", "Enter Phrase", 68, 146, 60),
+        ("import", "Import…", 132, 146, 46),
+        ("select", "Select", 182, 146, 42),
+        ("unlock", "Unlock", 228, 146, 46),
+        ("lock", "Lock", 278, 146, 44),
+        ("refresh", "Refresh", 12, 172, 50),
+        ("delete", "Delete Key", 68, 172, 66),
+        ("delete_all", "Delete All Keys", 140, 172, 82),
+        ("open_directory", "Open Key Directory", 228, 172, 114),
     )
     state = {"action": "close"}
+    requires_account = {"select", "unlock", "lock", "delete"}
     for name, label, x, y, button_width in actions:
+        enabled = bool(accounts) if name in requires_account or name == "delete_all" else True
         _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel",
-            x, y, button_width, 18, label,
+            x, y, button_width, 18, label, Enabled=enabled,
             BackgroundColor=BRAND_ORANGE if name in ("create", "import") else WARM_SURFACE,
             TextColor=WHITE if name in ("create", "import") else INK)
+    _add_control(
+        model, "uninstall_note", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 198, 280, 24,
+        "Removing this extension does not delete these separate local key files.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    )
+    _add_control(model, "close", "com.sun.star.awt.UnoControlButtonModel",
+        302, 198, 40, 18, "Done", DefaultButton=True,
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    actions = actions + (("close", "Done", 302, 198, 40),)
     _activate_dialog(dialog, model, toolkit, parent)
     if accounts:
         selected = next((i for i, a in enumerate(accounts)
@@ -508,6 +552,75 @@ def open_account_manager(context, frame, client):
         )
         if action in ("close", None):
             return
+
+        if action == "open_directory":
+            directory = result.get("storage_directory")
+            if not directory:
+                _show(
+                    context, frame, "Key directory unavailable",
+                    "This bridge version did not provide the local key directory path.",
+                )
+                continue
+            try:
+                opened = open_directory(directory)
+                _show(
+                    context, frame, "Key Directory Opened",
+                    "{}\n\nLocal accounts are stored here as passphrase-encrypted .json files. "
+                    "The .mjkkey format is an encrypted export format, not the at-rest filename. "
+                    "Uninstalling the extension does not remove this directory.".format(opened),
+                )
+            except Exception as error:
+                log_exception("key_directory.open_failed", error)
+                open_error(
+                    context, frame, "Could not open key directory",
+                    stable_error_code("ui", "key_directory_open_failed"),
+                    "The local encrypted key directory could not be opened.",
+                    "The path is obtained directly from the Rust bridge's account store. "
+                    "No key data was changed.",
+                )
+            continue
+
+        if action == "delete_all":
+            if not accounts:
+                continue
+            if not _confirm_typed_phrase(
+                context, frame, "Delete All Majik Keys", "DELETE ALL MY KEYS",
+                "This removes every local encrypted Majik Key account from this device, "
+                "whether locked or unlocked. It does not delete exported .mjkkey files, "
+                "recovery phrases, other backups, or independent trusted-signer records. "
+                "This is not forensic erasure.",
+            ):
+                continue
+            removed = 0
+            failed = 0
+            for item in list(accounts):
+                fingerprint = item.get("fingerprint")
+                if not fingerprint:
+                    failed += 1
+                    continue
+                try:
+                    client.request("account_remove", fingerprint=fingerprint)
+                    removed += 1
+                except BridgeError as error:
+                    failed += 1
+                    log_exception("account.bulk_delete.item_failed", error)
+            log_diagnostic(
+                "account.bulk_delete.complete removed={} failed={}".format(removed, failed)
+            )
+            if failed:
+                _show(
+                    context, frame, "Some keys could not be deleted",
+                    "{} account(s) removed; {} account(s) could not be removed. "
+                    "Refresh the list and retry for any remaining accounts.".format(removed, failed),
+                )
+            else:
+                _show(
+                    context, frame, "All Majik Keys deleted",
+                    "All {} local encrypted account record(s) were removed. Exported files, "
+                    "recovery phrases, backups, and independent trusted-signer records remain.".format(removed),
+                )
+            continue
+
         account = accounts[selected_index] if 0 <= selected_index < len(accounts) else None
         try:
             if action == "refresh":
@@ -525,7 +638,7 @@ def open_account_manager(context, frame, client):
                 imported = _import_account(context, frame, client)
                 log_diagnostic("account.manager.import.complete imported={}".format(imported))
                 continue
-            if action in ("select", "unlock", "lock") and account is None:
+            if action in ("select", "unlock", "lock", "delete") and account is None:
                 _show(context, frame, "Select an account", "Choose an account from the list first.")
                 continue
             fingerprint = account.get("fingerprint")
@@ -564,6 +677,21 @@ def open_account_manager(context, frame, client):
                 elif unlocked.get("can_sign_with_default_hybrid_profile"):
                     message += " Default hybrid key readiness is satisfied."
                 _show(context, frame, "Majik Key unlocked", message)
+            elif action == "delete":
+                if not _confirm_typed_phrase(
+                    context, frame, "Delete Majik Key", "DELETE MY KEY",
+                    "This permanently removes this local encrypted account record, "
+                    "whether it is locked or unlocked. It does not delete exported "
+                    ".mjkkey files, recovery phrases, or other backups. This is not forensic erasure.",
+                ):
+                    continue
+                client.request("account_remove", fingerprint=fingerprint)
+                _show(
+                    context, frame, "Majik Key removed",
+                    "The encrypted local account record was removed from this device. "
+                    "Exports, recovery phrases, other backups, and independent trusted-signer "
+                    "records remain.",
+                )
             elif action == "lock":
                 if account.get("locked"):
                     _show(context, frame, "Account already locked", "This account is already locked.")
