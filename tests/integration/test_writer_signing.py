@@ -57,23 +57,31 @@ def sha256_file(path):
 
 
 class SourcePreservingClient:
-    """Audit that the signing bridge operation does not rewrite the saved document."""
+    """Audit that bridge signing preserves both the copied input and original Writer file."""
 
-    def __init__(self, bridge):
+    def __init__(self, bridge, original_path):
         self.bridge = bridge
-        self.source_preserved = False
+        self.original_path = Path(original_path)
+        self.original_before = sha256_file(self.original_path)
+        self.signing_input_preserved = False
+        self.original_preserved = False
 
     def request(self, operation, **parameters):
         if operation != "sign_document_detached":
             return self.bridge.request(operation, **parameters)
 
         source_path = Path(parameters["source_path"])
-        before = sha256_file(source_path)
+        signing_input_before = sha256_file(source_path)
+        original_before = sha256_file(self.original_path)
         result = self.bridge.request(operation, **parameters)
-        after = sha256_file(source_path)
-        if before != after:
-            raise AssertionError("The signing operation modified the Writer source file.")
-        self.source_preserved = True
+        signing_input_after = sha256_file(source_path)
+        original_after = sha256_file(self.original_path)
+        if signing_input_before != signing_input_after:
+            raise AssertionError("The signing operation modified the Signed_ document.")
+        self.signing_input_preserved = True
+        if original_before != original_after or original_after != self.original_before:
+            raise AssertionError("The signing operation modified the original Writer file.")
+        self.original_preserved = True
         return result
 
 
