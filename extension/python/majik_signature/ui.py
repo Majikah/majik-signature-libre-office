@@ -326,11 +326,17 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
             TextColor=WHITE if enabled else MUTED_INK)
     _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 171, 180, 10,
         "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
-    _activate_dialog(dialog, model, toolkit, parent)
-    for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
-        if name in callbacks:
-            dialog.getControl(name).addActionListener(
-                _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
-            )
-    dialog.execute()
-    dialog.dispose()
+    try:
+        _activate_dialog(dialog, model, toolkit, parent)
+        for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
+            if name in callbacks:
+                dialog.getControl(name).addActionListener(
+                    _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
+                )
+        log_diagnostic("ui.dashboard.execute.begin")
+        dialog.execute()
+        log_diagnostic("ui.dashboard.execute.complete")
+    finally:
+        log_diagnostic("ui.dashboard.dispose.begin")
+        dialog.dispose()
+        log_diagnostic("ui.dashboard.dispose.complete")
