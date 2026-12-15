@@ -25,6 +25,10 @@ DESCRIPTION_NS = "{http://openoffice.org/extensions/description/2006}"
 EXTENSION_ID = "org.majikah.signature.libreoffice"
 COMPONENT_PATH = "python/majik_signature/component.py"
 MAX_PACKAGE_FILE_BYTES = 128 * 1024 * 1024
+LOGO_RELATIVE_PATH = "assets/icon.png"
+LOGO_MEDIA_TYPE = "image/png"
+PNG_SIGNATURE = b"\\x89PNG\\r\\n\\x1a\\n"
+MAX_LOGO_BYTES = 16 * 1024 * 1024
 
 
 class PackageError(RuntimeError):
@@ -139,12 +143,8 @@ def _validate_bridge_binary(path, target):
         _validate_bridge_binary_header(source.read(4096), target)
 
 
-def _register_executable_manifest_entry(extension_root, relative_path):
-    """Register a staged native helper as an executable package payload.
-
-    LibreOffice only applies Unix executable permissions to package files
-    declared with application/vnd.sun.star.executable in manifest.xml.
-    """
+def _register_manifest_entry(extension_root, relative_path, media_type):
+    """Register one staged extension payload in META-INF/manifest.xml."""
     relative_path = _safe_relative(relative_path)
     manifest_path = Path(extension_root) / "META-INF" / "manifest.xml"
     try:
@@ -159,9 +159,9 @@ def _register_executable_manifest_entry(extension_root, relative_path):
         if entry.get(MANIFEST_NS + "full-path") == relative_path
     ]
     if matching:
-        if len(matching) != 1 or matching[0].get(MANIFEST_NS + "media-type") != EXECUTABLE_MEDIA_TYPE:
+        if len(matching) != 1 or matching[0].get(MANIFEST_NS + "media-type") != media_type:
             raise PackageError(
-                "The native bridge has a conflicting OXT manifest entry: {}".format(relative_path)
+                "The extension payload has a conflicting OXT manifest entry: {}".format(relative_path)
             )
     else:
         ET.SubElement(
@@ -169,12 +169,65 @@ def _register_executable_manifest_entry(extension_root, relative_path):
             MANIFEST_NS + "file-entry",
             {
                 MANIFEST_NS + "full-path": relative_path,
-                MANIFEST_NS + "media-type": EXECUTABLE_MEDIA_TYPE,
+                MANIFEST_NS + "media-type": media_type,
             },
         )
-
     tree.write(str(manifest_path), encoding="UTF-8", xml_declaration=True)
 
+
+def _register_executable_manifest_entry(extension_root, relative_path):
+    """Register a native helper as an executable package payload.
+
+    LibreOffice only applies Unix executable permissions to package files
+    declared with application/vnd.sun.star.executable in manifest.xml.
+    """
+    _register_manifest_entry(extension_root, relative_path, EXECUTABLE_MEDIA_TYPE)
+
+
+def _validate_logo_png(path):
+    """Reject symlinked, oversized, or non-PNG product-logo files."""
+    path = Path(path)
+    if path.is_symlink():
+        raise PackageError("The Majik logo must not be a symbolic link")
+    if not path.is_file():
+        raise PackageError("The Majik logo path is not a regular file")
+    size = path.stat().st_size
+    if size < len(PNG_SIGNATURE) or size > MAX_LOGO_BYTES:
+        raise PackageError("The Majik logo is empty or exceeds the 16 MiB limit")
+    with path.open("rb") as source:
+        if source.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+            raise PackageError("assets/icon.png is not a PNG image")
+
+
+def _stage_optional_logo_asset(source_root, stage):
+    """Copy a repository-level assets/icon.png into the OXT when it is present."""
+    source_root = Path(source_root)
+    stage = Path(stage)
+    staged_logo = stage / LOGO_RELATIVE_PATH
+    repository_logo = source_root.parent / LOGO_RELATIVE_PATH
+
+    if repository_logo.is_symlink():
+        raise PackageError("The repository-level Majik logo must not be a symbolic link")
+    if repository_logo.exists() and not repository_logo.is_file():
+        raise PackageError("The repository-level Majik logo is not a regular file")
+
+    if repository_logo.is_file():
+        _validate_logo_png(repository_logo)
+        staged_logo.parent.mkdir(parents=True, exist_ok=True)
+        if staged_logo.exists():
+            _validate_logo_png(staged_logo)
+            if staged_logo.read_bytes() != repository_logo.read_bytes():
+                raise PackageError(
+                    "Conflicting logo files exist in extension/assets and repository assets"
+                )
+        else:
+            shutil.copy2(str(repository_logo), str(staged_logo))
+
+    if not staged_logo.exists():
+        return False
+    _validate_logo_png(staged_logo)
+    _register_manifest_entry(stage, LOGO_RELATIVE_PATH, LOGO_MEDIA_TYPE)
+    return True
 
 def _zip_timestamp():
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "315532800"))
@@ -221,6 +274,7 @@ def build_package(extension_root, bridge_binary, target, output_path):
 
         bridge_relative_path = "bridge/bin/{}/{}".format(target, binary_name)
         _register_executable_manifest_entry(stage, bridge_relative_path)
+        _stage_optional_logo_asset(source_root, stage)
 
         # Validate the staged tree again, including the exact platform-specific executable.
         _validate_source_tree(stage)
@@ -294,6 +348,12 @@ def validate_package(package_path, target):
                 )
             if expected_binary not in names:
                 raise PackageError("OXT does not contain its target-native Rust bridge binary")
+            if LOGO_RELATIVE_PATH in names:
+                if manifest_entries.get(LOGO_RELATIVE_PATH) != LOGO_MEDIA_TYPE:
+                    raise PackageError("OXT logo must be registered as image/png")
+                with archive.open(LOGO_RELATIVE_PATH, "r") as logo:
+                    if logo.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                        raise PackageError("OXT assets/icon.png is not a valid PNG payload")
             # Inspect the archive member directly. Reopening a NamedTemporaryFile
             # by path is not portable on Windows while its handle remains open.
             with archive.open(expected_binary, "r") as executable:
