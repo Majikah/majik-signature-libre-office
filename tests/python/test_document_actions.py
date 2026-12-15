@@ -124,6 +124,32 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["source_path"], str(self.document_path))
 
+    def test_creates_and_signs_byte_identical_signed_output_copy(self):
+        original_bytes = self.document_path.read_bytes()
+        document = FakeDocument(self.document_path)
+        result = self.call(document)
+
+        signed_path = self.root / "Signed_report.odt"
+        self.assertEqual(signed_path.read_bytes(), original_bytes)
+        self.assertEqual(self.document_path.read_bytes(), original_bytes)
+        self.assertEqual(result["signed_output_path"], str(signed_path))
+        self.assertEqual(result["copy_bytes"], len(original_bytes))
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["source_path"], str(signed_path))
+
+    def test_refuses_to_overwrite_existing_signed_output_copy(self):
+        signed_path = self.root / "Signed_report.odt"
+        signed_path.write_bytes(b"keep this existing file")
+        document = FakeDocument(self.document_path)
+
+        with self.assertRaises(DocumentActionError) as caught:
+            self.call(document)
+
+        self.assertEqual(caught.exception.code, "signed_output_exists")
+        self.assertEqual(signed_path.read_bytes(), b"keep this existing file")
+        self.assertEqual(self.client.calls, [])
+
     def test_rejects_unsaved_writer_before_storing_or_signing(self):
         document = FakeDocument(self.document_path, located=False)
         with self.assertRaises(DocumentActionError) as caught:
