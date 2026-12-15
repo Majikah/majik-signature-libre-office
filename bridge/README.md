@@ -117,7 +117,7 @@ The selected local account remains an independent caller trust source when it ma
 - Secret fields deserialize into a wrapper without Debug or Serialize and are zeroized when dropped.
 - Raw JSONL request, decoded import, and serialized response buffers use zeroizing storage.
 - The generated mnemonic response is plaintext by design; the UI must keep it transient and clear it when the recovery flow ends.
-- Account files contain only the upstream Majik Key passphrase-encrypted account JSON.
+- New local account vaults are persisted as passphrase-encrypted `.mjkkey` binary containers. Legacy encrypted account JSON files remain readable and are migrated after the replacement MJKKEY file is safely committed.
 - Trusted-signer files contain public verification keys only and are stored separately from account vaults. They are written atomically with owner-only POSIX permissions; trust is never inferred from an embedded signature key.
 - The trusted-signer UI requires explicit confirmation to add or remove a pin. Trust entries survive local account removal until explicitly removed.
 - The bridge does not write mnemonics or passphrases to disk.
@@ -125,7 +125,7 @@ The selected local account remains an independent caller trust source when it ma
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded import, 5 MiB encrypted account JSON, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded import, 32 MiB MJKKEY vault files; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout
