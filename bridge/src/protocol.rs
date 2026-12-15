@@ -389,7 +389,8 @@ fn import_account(
     match kind {
         ImportKind::EncryptedAccount => {
             reject_new_passphrase(new_passphrase)?;
-            let mut account = MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
+            let mut account =
+                MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
             if let Some(label) = label.filter(|value| !value.trim().is_empty()) {
                 account.update_label(label).map_err(|_| {
                     BridgeError::new(
