@@ -18,9 +18,12 @@ class BrandingTests(unittest.TestCase):
         self.assertIn("best-effort", UI_SOURCE)
         self.assertIn("installed font", UI_SOURCE)
 
-    def test_control_geometry_uses_hundredth_millimetres(self):
-        self.assertIn('x * 100', UI_SOURCE)
-        self.assertIn('width * 100', UI_SOURCE)
+    def test_control_geometry_uses_appfont_units(self):
+        self.assertIn('("PositionX", x)', UI_SOURCE)
+        self.assertIn('("Width", width)', UI_SOURCE)
+        self.assertIn("MeasureUnit.APPFONT", UI_SOURCE)
+        self.assertNotIn("x * 100", UI_SOURCE)
+        self.assertNotIn("width * 100", UI_SOURCE)
 
     def test_signing_actions_are_disabled_in_dashboard(self):
         self.assertIn('("sign_document", "Sign Document"', UI_SOURCE)
