@@ -124,10 +124,12 @@ def _create_dialog(context, frame, title, width=190, height=142):
     toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
     parent = window_peer_from_frame(frame, toolkit)
     if parent is None:
-        raise RuntimeError(
-            "LibreOffice did not provide a usable XWindowPeer for the dialog parent."
-        )
-    log_diagnostic("ui.create_dialog.parent_resolved")
+        # XControl.createPeer explicitly accepts a null parent and uses the
+        # toolkit desktop window. This is the supported fallback when the
+        # frame container is exposed only as XWindow, or no peer is available.
+        log_diagnostic("ui.create_dialog.parent_default=toolkit_desktop")
+    else:
+        log_diagnostic("ui.create_dialog.parent_resolved source=frame_container")
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
@@ -153,22 +155,28 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     log_diagnostic(
-        "ui.create_dialog.services_ready parent_peer=True requested_size={}x{}".format(
-            width * 100, height * 100
+        "ui.create_dialog.services_ready parent_peer={} requested_size={}x{}".format(
+            parent is not None, width * 100, height * 100
         )
     )
     return dialog, dialog_model, toolkit, parent
 
 
 def _activate_dialog(dialog, dialog_model, toolkit, parent):
-    if parent is None:
-        raise RuntimeError("A non-null XWindowPeer is required to create a Majik Signature dialog.")
+    # Per the XControl.createPeer contract, a null parent selects the
+    # toolkit's desktop window. Do not reject that documented fallback.
+    parent_mode = "frame_peer" if parent is not None else "toolkit_desktop_default"
+    log_diagnostic("ui.dialog.parent_mode={}".format(parent_mode))
 
     log_diagnostic("ui.dialog.set_model.begin")
     if not dialog.setModel(dialog_model):
         raise RuntimeError("LibreOffice rejected the Majik Signature dialog model.")
 
-    log_diagnostic("ui.dialog.create_peer.begin parent_peer=True")
+    log_diagnostic(
+        "ui.dialog.create_peer.begin parent_peer={} mode={}".format(
+            parent is not None, parent_mode
+        )
+    )
     dialog.createPeer(toolkit, parent)
 
     peer = dialog.getPeer()
