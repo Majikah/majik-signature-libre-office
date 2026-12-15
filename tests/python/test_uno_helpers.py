@@ -7,6 +7,7 @@ import types
 import unittest
 from unittest.mock import patch
 
+from majik_signature.ui import _activate_dialog
 from majik_signature.uno_helpers import (
     diagnostic_log_path,
     frame_from_initialization_arguments,
@@ -58,6 +59,24 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
     def test_returns_none_when_frame_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
+
+    def test_dialog_activation_allows_null_parent_for_toolkit_desktop_default(self):
+        toolkit = object()
+        model = types.SimpleNamespace()
+        peer = object()
+        bounds = types.SimpleNamespace(Width=640, Height=480)
+        calls = []
+        dialog = types.SimpleNamespace(
+            setModel=lambda value: True,
+            createPeer=lambda actual_toolkit, parent: calls.append((actual_toolkit, parent)),
+            getPeer=lambda: peer,
+            getPosSize=lambda: bounds,
+        )
+
+        with patch("majik_signature.ui.log_diagnostic"):
+            _activate_dialog(dialog, model, toolkit, None)
+
+        self.assertEqual(calls, [(toolkit, None)])
 
     def test_error_codes_are_stable_and_namespaced(self):
         self.assertEqual(
