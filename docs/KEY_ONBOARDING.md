@@ -112,8 +112,11 @@ The Rust CLI provides commands for generation, creation from a phrase, import/re
 
 ## Storage and session lifecycle
 
-- Prefer storing an encrypted account snapshot (`.mjkkey` or encrypted account JSON) in a user-controlled local application-data location, or retain a user-selected encrypted source file reference. Final storage policy is an architectural decision.
-- Store only non-secret metadata such as account label, fingerprint, source format, and selected-account reference.
+- The LibreOffice bridge stores local account vaults as passphrase-encrypted `.mjkkey` binary containers under the operating system's user-local application-data directory.
+- Legacy passphrase-encrypted account JSON remains supported for parsing and import. On startup, a valid JSON vault is converted to MJKKEY; the JSON file is removed only after the binary replacement is committed successfully.
+- Only non-secret metadata such as the key label and fingerprint is shown in the account manager. Renaming a key does not require unlocking it.
+- `.mjkkey` and encrypted account JSON imports preserve the existing vault and enter the local store locked. They unlock only with the existing account passphrase.
+- MJKKEY is a serialization container, not an extra encryption layer. The encrypted secret blobs remain protected by the existing vault passphrase.
 - Never store a mnemonic, passphrase, decrypted private-key buffer, or unencrypted standalone keypair export in extension settings.
 - Offer explicit lock and account removal.
 - Lock after configured inactivity, operation completion when appropriate, user request, extension shutdown, and cancellation.
