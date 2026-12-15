@@ -47,10 +47,10 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
     required_geometry = (
-        ("PositionX", x * 100),
-        ("PositionY", y * 100),
-        ("Width", width * 100),
-        ("Height", height * 100),
+        ("PositionX", x),
+        ("PositionY", y),
+        ("Width", width),
+        ("Height", height),
     )
     for property_name, property_value in required_geometry:
         if not _set(control, property_name, property_value):
@@ -67,6 +67,43 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
         _set(control, "FontDescriptor", _font_descriptor())
     dialog_model.insertByName(name, control)
     return control
+
+
+def _insert_list_items(list_model, items):
+    """Populate a UNO list-box model through its XItemList interface."""
+    insert_item_text = getattr(list_model, "insertItemText", None)
+    if not callable(insert_item_text):
+        raise RuntimeError("LibreOffice list-box model does not expose XItemList.insertItemText().")
+    for index, item in enumerate(items):
+        insert_item_text(index, str(item))
+
+
+def _appfont_size_to_pixels(toolkit, width, height):
+    """Convert dialog-model AppFont dimensions to native XWindow pixel dimensions."""
+    import uno
+
+    device = toolkit.createScreenCompatibleDevice(1, 1)
+    try:
+        appfont_size = uno.createUnoStruct("com.sun.star.awt.Size")
+        appfont_size.Width = int(width)
+        appfont_size.Height = int(height)
+        appfont_unit = uno.getConstantByName("com.sun.star.util.MeasureUnit.APPFONT")
+        pixel_size = device.convertSizeToPixel(appfont_size, appfont_unit)
+        pixel_width = int(pixel_size.Width)
+        pixel_height = int(pixel_size.Height)
+    finally:
+        try:
+            device.dispose()
+        except Exception:
+            pass
+
+    if pixel_width <= 0 or pixel_height <= 0:
+        raise RuntimeError(
+            "LibreOffice returned invalid pixel dimensions ({}x{}) for AppFont size {}x{}.".format(
+                pixel_width, pixel_height, width, height
+            )
+        )
+    return pixel_width, pixel_height
 
 
 def _report_action_error(context, frame, operation, error):
@@ -133,9 +170,10 @@ def _create_dialog(context, frame, title, width=190, height=142):
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
-    if not _set(dialog_model, "Width", width * 100):
+    # UnoControlDialogModel geometry uses Map AppFont units, not 1/100 mm.
+    if not _set(dialog_model, "Width", width):
         raise RuntimeError("LibreOffice rejected the required dialog width.")
-    if not _set(dialog_model, "Height", height * 100):
+    if not _set(dialog_model, "Height", height):
         raise RuntimeError("LibreOffice rejected the required dialog height.")
 
     model_width = int(dialog_model.getPropertyValue("Width"))
@@ -156,7 +194,7 @@ def _create_dialog(context, frame, title, width=190, height=142):
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     log_diagnostic(
         "ui.create_dialog.services_ready parent_peer={} requested_size={}x{}".format(
-            parent is not None, width * 100, height * 100
+            parent is not None, width, height
         )
     )
     return dialog, dialog_model, toolkit, parent
@@ -172,10 +210,10 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
     if not dialog.setModel(dialog_model):
         raise RuntimeError("LibreOffice rejected the Majik Signature dialog model.")
 
-    # Set bounds on the *control*, not only on its model, before createPeer().
-    # LibreOffice's UnoControl.createPeer() builds the native WindowDescriptor
-    # from the control's current getPosSize(); without this call the control can
-    # retain its default 32767x32767 bounds even when the model has valid sizes.
+    # Dialog-model and child-control geometry is expressed in Map AppFont units.
+    # XWindow.setPosSize uses pixels, so convert with LibreOffice's own virtual
+    # screen device rather than passing AppFont values directly or multiplying
+    # by an assumed DPI-dependent factor.
     model_width = int(dialog_model.getPropertyValue("Width"))
     model_height = int(dialog_model.getPropertyValue("Height"))
     if model_width <= 0 or model_height <= 0:
@@ -184,29 +222,32 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
                 model_width, model_height
             )
         )
+    pixel_width, pixel_height = _appfont_size_to_pixels(
+        toolkit, model_width, model_height
+    )
 
     log_diagnostic(
-        "ui.dialog.bounds.pre_peer.begin requested={}x{}".format(
-            model_width, model_height
+        "ui.dialog.bounds.pre_peer.begin appfont={}x{} pixels={}x{}".format(
+            model_width, model_height, pixel_width, pixel_height
         )
     )
-    dialog.setPosSize(0, 0, model_width, model_height, 15)
+    dialog.setPosSize(0, 0, pixel_width, pixel_height, 15)
     configured_bounds = dialog.getPosSize()
     if (
-        configured_bounds.Width != model_width
-        or configured_bounds.Height != model_height
+        configured_bounds.Width != pixel_width
+        or configured_bounds.Height != pixel_height
     ):
         raise RuntimeError(
-            "LibreOffice did not retain the requested pre-peer dialog bounds "
+            "LibreOffice did not retain the requested pre-peer pixel bounds "
             "({}x{} instead of {}x{}).".format(
                 configured_bounds.Width,
                 configured_bounds.Height,
-                model_width,
-                model_height,
+                pixel_width,
+                pixel_height,
             )
         )
     log_diagnostic(
-        "ui.dialog.bounds.pre_peer.complete size={}x{}".format(
+        "ui.dialog.bounds.pre_peer.complete pixels={}x{}".format(
             configured_bounds.Width, configured_bounds.Height
         )
     )
@@ -223,28 +264,28 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         raise RuntimeError("LibreOffice did not create a native peer for the dialog.")
 
     bounds = dialog.getPosSize()
-    if bounds.Width != model_width or bounds.Height != model_height:
+    if bounds.Width != pixel_width or bounds.Height != pixel_height:
         log_diagnostic(
-            "ui.dialog.peer_size.mismatch native={}x{} requested={}x{}".format(
-                bounds.Width, bounds.Height, model_width, model_height
+            "ui.dialog.peer_size.mismatch native={}x{} expected_pixels={}x{}".format(
+                bounds.Width, bounds.Height, pixel_width, pixel_height
             )
         )
-        # Repair once after peer creation as a defensive fallback, but never
-        # allow an unverified native size to enter the modal paint loop.
-        dialog.setPosSize(0, 0, model_width, model_height, 15)
+        # Repair once after peer creation, but never allow an unverified size
+        # to enter the modal paint loop.
+        dialog.setPosSize(0, 0, pixel_width, pixel_height, 15)
         bounds = dialog.getPosSize()
 
-    if bounds.Width != model_width or bounds.Height != model_height:
+    if bounds.Width != pixel_width or bounds.Height != pixel_height:
         raise RuntimeError(
-            "LibreOffice created a dialog with unexpected native bounds "
+            "LibreOffice created a dialog with unexpected native pixel bounds "
             "({}x{}; expected {}x{}).".format(
-                bounds.Width, bounds.Height, model_width, model_height
+                bounds.Width, bounds.Height, pixel_width, pixel_height
             )
         )
 
     log_diagnostic(
-        "ui.dialog.create_peer.complete native_peer=True size={}x{}".format(
-            bounds.Width, bounds.Height
+        "ui.dialog.create_peer.complete native_peer=True pixels={}x{} appfont={}x{}".format(
+            bounds.Width, bounds.Height, model_width, model_height
         )
     )
 
