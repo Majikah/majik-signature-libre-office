@@ -56,20 +56,17 @@ def main():
         if os.path.exists(DIAGNOSTIC_LOG):
             os.remove(DIAGNOSTIC_LOG)
 
-        toolkit = service_manager.createInstanceWithContext(
-            "com.sun.star.awt.Toolkit", context
-        )
-        dialog_parent = window_peer_from_frame(frame, toolkit)
+        dialog_parent = window_peer_from_frame(frame)
         if dialog_parent is None:
             # This workflow deliberately starts LibreOffice with --headless.
-            # Headless VCL has no native desktop window to parent a visible
-            # dialog to; that is not a failure of the non-visual dispatch test.
+            # Interactive hosts can also use this documented null-parent
+            # fallback: XControl.createPeer then selects the toolkit desktop.
             print(
-                "No native XWindowPeer is exposed in headless mode; "
-                "interactive dialog peer validation is a desktop-only test."
+                "No frame XWindowPeer is exposed; dialog creation uses "
+                "the toolkit desktop default parent."
             )
         else:
-            print("UNO dialog parent peer resolved from frame or toolkit desktop.")
+            print("UNO frame XWindowPeer resolved for dialog parenting.")
         transformer = service_manager.createInstanceWithContext(
             "com.sun.star.util.URLTransformer", context
         )

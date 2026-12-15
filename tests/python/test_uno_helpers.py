@@ -7,6 +7,7 @@ import types
 import unittest
 from unittest.mock import patch
 
+from majik_signature.ui import _activate_dialog
 from majik_signature.uno_helpers import (
     diagnostic_log_path,
     frame_from_initialization_arguments,
@@ -33,83 +34,49 @@ class UnoFrameHelpersTests(unittest.TestCase):
         self.assertIsNone(frame_from_initialization_arguments(()))
         self.assertIsNone(frame_from_initialization_arguments((object(),)))
 
-    def test_queries_window_peer_from_container_window(self):
-        peer_type = type("XWindowPeer", (), {})
-        peer = object()
+    def test_returns_frame_container_when_it_exposes_window_peer_toolkit(self):
+        peer_toolkit = object()
+        container_window = types.SimpleNamespace(getToolkit=lambda: peer_toolkit)
+        frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
+
+        self.assertIs(window_peer_from_frame(frame), container_window)
+
+    def test_uses_none_parent_fallback_when_frame_container_is_only_xwindow(self):
+        # The XWindow returned by getContainerWindow does not expose the
+        # XWindowPeer.getToolkit method. The dialog caller then passes None to
+        # createPeer, which is documented to use the toolkit desktop window.
         container_window = object()
         frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
-        uno_module = types.ModuleType("uno")
-        uno_module.queryInterface = lambda interface, window: peer if (
-            interface is peer_type and window is container_window
-        ) else None
-        awt_module = types.ModuleType("com.sun.star.awt")
-        awt_module.XWindowPeer = peer_type
-        modules = {
-            "uno": uno_module,
-            "com": types.ModuleType("com"),
-            "com.sun": types.ModuleType("com.sun"),
-            "com.sun.star": types.ModuleType("com.sun.star"),
-            "com.sun.star.awt": awt_module,
-        }
-        for name in ("com", "com.sun", "com.sun.star"):
-            modules[name].__path__ = []
-
-        with patch.dict(sys.modules, modules):
-            self.assertIs(window_peer_from_frame(frame), peer)
-
-    def test_falls_back_to_toolkit_desktop_peer_when_frame_peer_is_unavailable(self):
-        peer_type = type("XWindowPeer", (), {})
-        desktop_peer = object()
-        container_window = object()
-        frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
-        uno_module = types.ModuleType("uno")
-        uno_module.queryInterface = lambda interface, window: None
-        awt_module = types.ModuleType("com.sun.star.awt")
-        awt_module.XWindowPeer = peer_type
-        modules = {
-            "uno": uno_module,
-            "com": types.ModuleType("com"),
-            "com.sun": types.ModuleType("com.sun"),
-            "com.sun.star": types.ModuleType("com.sun.star"),
-            "com.sun.star.awt": awt_module,
-        }
-        for name in ("com", "com.sun", "com.sun.star"):
-            modules[name].__path__ = []
-        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: desktop_peer)
-
-        with patch.dict(sys.modules, modules):
-            self.assertIs(window_peer_from_frame(frame, toolkit), desktop_peer)
-
-    def test_prefers_frame_peer_over_toolkit_desktop_peer(self):
-        peer_type = type("XWindowPeer", (), {})
-        frame_peer = object()
-        desktop_peer = object()
-        container_window = object()
-        frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
-        uno_module = types.ModuleType("uno")
-        uno_module.queryInterface = lambda interface, window: frame_peer
-        awt_module = types.ModuleType("com.sun.star.awt")
-        awt_module.XWindowPeer = peer_type
-        modules = {
-            "uno": uno_module,
-            "com": types.ModuleType("com"),
-            "com.sun": types.ModuleType("com.sun"),
-            "com.sun.star": types.ModuleType("com.sun.star"),
-            "com.sun.star.awt": awt_module,
-        }
-        for name in ("com", "com.sun", "com.sun.star"):
-            modules[name].__path__ = []
         toolkit = types.SimpleNamespace(
-            getDesktopWindow=lambda: self.fail("desktop fallback should not be used")
+            getDesktopWindow=lambda: self.fail("helper should not query desktop window")
         )
 
-        with patch.dict(sys.modules, modules):
-            self.assertIs(window_peer_from_frame(frame, toolkit), frame_peer)
+        self.assertIsNone(window_peer_from_frame(frame, toolkit))
 
-    def test_uses_toolkit_desktop_peer_when_frame_is_unavailable(self):
-        desktop_peer = object()
-        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: desktop_peer)
-        self.assertIs(window_peer_from_frame(None, toolkit), desktop_peer)
+    def test_returns_none_when_headless_frame_has_no_native_container(self):
+        frame = types.SimpleNamespace(getContainerWindow=lambda: None)
+        self.assertIsNone(window_peer_from_frame(frame))
+
+    def test_returns_none_when_frame_is_unavailable(self):
+        self.assertIsNone(window_peer_from_frame(None))
+
+    def test_dialog_activation_allows_null_parent_for_toolkit_desktop_default(self):
+        toolkit = object()
+        model = types.SimpleNamespace()
+        peer = object()
+        bounds = types.SimpleNamespace(Width=640, Height=480)
+        calls = []
+        dialog = types.SimpleNamespace(
+            setModel=lambda value: True,
+            createPeer=lambda actual_toolkit, parent: calls.append((actual_toolkit, parent)),
+            getPeer=lambda: peer,
+            getPosSize=lambda: bounds,
+        )
+
+        with patch("majik_signature.ui.log_diagnostic"):
+            _activate_dialog(dialog, model, toolkit, None)
+
+        self.assertEqual(calls, [(toolkit, None)])
 
     def test_error_codes_are_stable_and_namespaced(self):
         self.assertEqual(
@@ -176,10 +143,6 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
         self.assertEqual(opened, expected_directory)
         startfile.assert_called_once_with(expected_directory)
-
-    def test_returns_none_when_headless_toolkit_has_no_desktop_peer(self):
-        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: None)
-        self.assertIsNone(window_peer_from_frame(None, toolkit))
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))

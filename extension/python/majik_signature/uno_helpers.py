@@ -27,46 +27,46 @@ def frame_from_initialization_arguments(arguments):
 
 
 def window_peer_from_frame(frame, toolkit=None):
-    """Resolve an explicit XWindowPeer, preferring the active frame.
+    """Return the frame container when it exposes the XWindowPeer interface.
 
-    A frame exposes its container as XWindow, which may not also expose
-    XWindowPeer in every hosting context. In that case use the toolkit's
-    documented desktop peer rather than passing a null parent into createPeer.
+    PyUNO proxies expose supported UNO interfaces as callable attributes. The
+    XWindowPeer.getToolkit() method is a direct capability check; do not call
+    uno.queryInterface(), which is not exposed as a Python UNO helper.
+
+    The toolkit argument is retained for compatibility with earlier callers.
+    If the frame container is not a peer, callers may pass None to
+    XControl.createPeer; LibreOffice documents that this selects the toolkit's
+    desktop window.
     """
-    if frame is not None:
-        try:
-            container_window = frame.getContainerWindow()
-        except Exception as error:
-            log_exception("dialog_parent.frame_container_failed", error)
-            container_window = None
+    if frame is None:
+        return None
 
-        if container_window is not None:
-            try:
-                import uno
-                from com.sun.star.awt import XWindowPeer
-                peer = uno.queryInterface(XWindowPeer, container_window)
-            except Exception as error:
-                log_exception("dialog_parent.frame_peer_query_failed", error)
-                peer = None
+    try:
+        container_window = frame.getContainerWindow()
+    except Exception as error:
+        log_exception("dialog_parent.frame_container_failed", error)
+        return None
 
-            if peer is not None:
-                log_diagnostic("dialog_parent.source=frame_container")
-                return peer
-            log_diagnostic("dialog_parent.frame_container_peer_unavailable")
+    if container_window is None:
+        log_diagnostic("dialog_parent.frame_container_unavailable")
+        return None
 
-    if toolkit is not None:
-        try:
-            peer = toolkit.getDesktopWindow()
-            if peer is not None:
-                log_diagnostic("dialog_parent.source=toolkit_desktop")
-                return peer
-            log_diagnostic("dialog_parent.toolkit_desktop_unavailable")
-        except Exception as error:
-            log_exception("dialog_parent.desktop_peer_failed", error)
+    try:
+        peer_toolkit = container_window.getToolkit()
+    except AttributeError:
+        # A plain XWindow does not expose XWindowPeer.getToolkit().
+        log_diagnostic("dialog_parent.frame_container_not_peer")
+        return None
+    except Exception as error:
+        log_exception("dialog_parent.frame_peer_capability_check_failed", error)
+        return None
 
-    log_diagnostic("dialog_parent.unavailable")
-    return None
+    if peer_toolkit is None:
+        log_diagnostic("dialog_parent.frame_peer_toolkit_unavailable")
+        return None
 
+    log_diagnostic("dialog_parent.source=frame_container")
+    return container_window
 
 def diagnostic_log_path():
     """Return the absolute path of the local LibreOffice diagnostic log."""
