@@ -207,6 +207,11 @@ impl AccountStore {
             .collect()
     }
 
+    /// Returns the directory containing passphrase-encrypted account JSON snapshots.
+    pub(crate) fn storage_directory(&self) -> &Path {
+        &self.root
+    }
+
     pub(crate) fn selected_fingerprint(&self) -> Option<&str> {
         self.selected.as_deref()
     }

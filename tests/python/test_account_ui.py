@@ -3,6 +3,7 @@
 import unittest
 
 from majik_signature.account_ui import (
+    confirmation_phrase_matches,
     choose_confirmation_positions,
     verify_word_challenge,
 )
@@ -15,6 +16,19 @@ class FixedRandom:
 
 
 class AccountUiTests(unittest.TestCase):
+    def test_destructive_confirmation_requires_exact_uppercase_phrase(self):
+        self.assertTrue(confirmation_phrase_matches("DELETE MY KEY", "DELETE MY KEY"))
+        self.assertTrue(confirmation_phrase_matches("DELETE MY KEY", "  DELETE MY KEY  "))
+        self.assertFalse(confirmation_phrase_matches("DELETE MY KEY", "delete my key"))
+        self.assertFalse(confirmation_phrase_matches("DELETE MY KEY", "DELETE ALL MY KEYS"))
+        self.assertFalse(confirmation_phrase_matches("DELETE MY KEY", None))
+        self.assertTrue(
+            confirmation_phrase_matches("DELETE ALL MY KEYS", "DELETE ALL MY KEYS")
+        )
+        self.assertFalse(
+            confirmation_phrase_matches("DELETE ALL MY KEYS", "DELETE MY KEY")
+        )
+
     def test_challenge_uses_one_based_positions(self):
         positions = choose_confirmation_positions(["w{}".format(i) for i in range(12)], FixedRandom())
         self.assertEqual(positions, [1, 5, 9])

@@ -57,23 +57,31 @@ def sha256_file(path):
 
 
 class SourcePreservingClient:
-    """Audit that the signing bridge operation does not rewrite the saved document."""
+    """Audit that bridge signing preserves both the copied input and original Writer file."""
 
-    def __init__(self, bridge):
+    def __init__(self, bridge, original_path):
         self.bridge = bridge
-        self.source_preserved = False
+        self.original_path = Path(original_path)
+        self.original_before = sha256_file(self.original_path)
+        self.signing_input_preserved = False
+        self.original_preserved = False
 
     def request(self, operation, **parameters):
         if operation != "sign_document_detached":
             return self.bridge.request(operation, **parameters)
 
         source_path = Path(parameters["source_path"])
-        before = sha256_file(source_path)
+        signing_input_before = sha256_file(source_path)
+        original_before = sha256_file(self.original_path)
         result = self.bridge.request(operation, **parameters)
-        after = sha256_file(source_path)
-        if before != after:
-            raise AssertionError("The signing operation modified the Writer source file.")
-        self.source_preserved = True
+        signing_input_after = sha256_file(source_path)
+        original_after = sha256_file(self.original_path)
+        if signing_input_before != signing_input_after:
+            raise AssertionError("The signing operation modified the Signed_ document.")
+        self.signing_input_preserved = True
+        if original_before != original_after or original_after != self.original_before:
+            raise AssertionError("The signing operation modified the original Writer file.")
+        self.original_preserved = True
         return result
 
 
@@ -125,6 +133,9 @@ def main():
 
     bridge = None
     document = None
+    signed_document = None
+    tampered_document = None
+    tampered_signed_document = None
     try:
         context = connect()
         service_manager = context.ServiceManager
@@ -140,8 +151,9 @@ def main():
             sys.path.insert(0, str(python_root))
 
         # Import the production adapters from the installed OXT, not the checkout.
-        from majik_signature.bridge_client import BridgeClient, BridgeError
+        from majik_signature.bridge_client import BridgeClient
         from majik_signature.document_actions import (
+            DocumentActionError,
             sign_active_writer_document,
             verify_active_writer_document,
         )
@@ -232,45 +244,71 @@ def main():
         require(document_path.is_file(),
                 "LibreOffice did not save the synthetic Writer ODT.")
         frame = document.getCurrentController().getFrame()
-        action_client = SourcePreservingClient(bridge)
+        document.store()
+        original_document_bytes = document_path.read_bytes()
+        action_client = SourcePreservingClient(bridge, document_path)
 
         signed = sign_active_writer_document(frame, action_client)
         require(signed.get("signed") is True,
                 "The production Writer signing adapter did not report success.")
-        require(action_client.source_preserved,
-                "The signing adapter did not confirm source-byte preservation.")
-        sidecar_path = Path(signed.get("sidecar_path", ""))
-        expected_sidecar = Path(str(document_path) + ".mjksig")
-        require(sidecar_path == expected_sidecar and sidecar_path.is_file(),
-                "The bridge did not create the expected adjacent .mjksig sidecar.")
+        require(action_client.signing_input_preserved,
+                "The bridge modified the dedicated Signed_ document while signing.")
+        require(action_client.original_preserved,
+                "The signing flow modified the original Writer document.")
 
-        signed_document_bytes = document_path.read_bytes()
-        valid_result = verify_active_writer_document(frame, bridge)
+        signed_document_path = Path(signed.get("signed_output_path", ""))
+        expected_signed_document = document_path.with_name(
+            "Signed_" + document_path.name
+        )
+        require(signed_document_path == expected_signed_document and signed_document_path.is_file(),
+                "The production Writer adapter did not create the expected Signed_ copy.")
+        require(signed_document_path.read_bytes() == original_document_bytes,
+                "The Signed_ output is not a byte-for-byte copy of the saved Writer document.")
+
+        sidecar_path = Path(signed.get("sidecar_path", ""))
+        expected_sidecar = Path(str(signed_document_path) + ".mjksig")
+        require(sidecar_path == expected_sidecar and sidecar_path.is_file(),
+                "The bridge did not create the expected adjacent Signed_ .mjksig sidecar.")
+
+        signed_document = desktop.loadComponentFromURL(
+            uno.systemPathToFileUrl(str(signed_document_path)), "_blank", 0, tuple()
+        )
+        require(signed_document is not None,
+                "LibreOffice could not open the dedicated Signed_ document copy.")
+        signed_document_bytes = signed_document_path.read_bytes()
+        signed_frame = signed_document.getCurrentController().getFrame()
+        valid_result = verify_active_writer_document(signed_frame, bridge)
         require(valid_result.get("verification_completed") is True,
                 "The production Writer verification adapter did not complete.")
         require(valid_result.get("integrity_valid") is True,
-                "The freshly signed Writer document failed integrity verification.")
+                "The freshly signed Signed_ Writer document failed integrity verification.")
         require(valid_result.get("identity_trusted") is True,
                 "The selected local Majik Key did not pin the test signer identity.")
-        require(document_path.read_bytes() == signed_document_bytes,
-                "Verification modified the Writer document.")
+        require(document_path.read_bytes() == original_document_bytes,
+                "Signing or verification modified the original Writer document.")
+        require(signed_document_path.read_bytes() == signed_document_bytes,
+                "Verification modified the Signed_ Writer document.")
 
-        # A second request must fail closed and leave the existing evidence untouched.
+        # Signing the same active source again must not overwrite the existing
+        # Signed_ copy or its matching sidecar.
         original_sidecar_bytes = sidecar_path.read_bytes()
         try:
-            bridge.request("sign_document_detached", source_path=str(document_path))
-        except BridgeError as error:
-            require(error.code == "sidecar_exists",
-                    "Duplicate signing returned an unexpected bridge error.")
+            sign_active_writer_document(frame, action_client)
+        except DocumentActionError as error:
+            require(error.code == "signed_output_exists",
+                    "Duplicate signing returned an unexpected output-copy error.")
         else:
-            raise AssertionError("A duplicate signing request unexpectedly replaced the sidecar.")
+            raise AssertionError("A duplicate signing request unexpectedly replaced the Signed_ copy.")
         require(sidecar_path.read_bytes() == original_sidecar_bytes,
                 "The duplicate signing request modified the existing sidecar.")
+        require(signed_document_path.read_bytes() == signed_document_bytes,
+                "The duplicate signing request modified the existing Signed_ document.")
 
         # Create a second valid ODT with different content, then pair it with
         # the original sidecar. This avoids relying on trailing ZIP-byte behavior.
         tampered_path = root / "documents" / "writer-e2e-tampered.odt"
-        tampered_sidecar = Path(str(tampered_path) + ".mjksig")
+        tampered_signed_path = tampered_path.with_name("Signed_" + tampered_path.name)
+        tampered_sidecar = Path(str(tampered_signed_path) + ".mjksig")
         tampered_document = desktop.loadComponentFromURL(
             "private:factory/swriter", "_blank", 0, tuple()
         )
@@ -289,15 +327,25 @@ def main():
             )
             require(tampered_path.is_file(),
                     "LibreOffice did not save the alternate Writer ODT.")
+            shutil.copy2(tampered_path, tampered_signed_path)
             shutil.copy2(sidecar_path, tampered_sidecar)
-            tampered_frame = tampered_document.getCurrentController().getFrame()
+            tampered_signed_document = desktop.loadComponentFromURL(
+                uno.systemPathToFileUrl(str(tampered_signed_path)), "_blank", 0, tuple()
+            )
+            require(tampered_signed_document is not None,
+                    "LibreOffice could not open the alternate Signed_ document.")
+            tampered_frame = tampered_signed_document.getCurrentController().getFrame()
             tampered_result = verify_active_writer_document(tampered_frame, bridge)
             require(tampered_result.get("verification_completed") is True,
                     "Tampered-document verification did not complete.")
             require(tampered_result.get("integrity_valid") is False,
-                    "The verifier accepted a different Writer document.")
+                    "The verifier accepted a different Signed_ Writer document.")
         finally:
+            if tampered_signed_document is not None:
+                tampered_signed_document.close(True)
+                tampered_signed_document = None
             tampered_document.close(True)
+            tampered_document = None
 
         # Exercise the explicit alternate sidecar protocol path introduced for
         # moved/renamed evidence. The UI file-picker remains an interactive gate.
@@ -305,7 +353,7 @@ def main():
         os.replace(sidecar_path, relocated_sidecar)
         recovered_result = bridge.request(
             "verify_document_detached",
-            source_path=str(document_path),
+            source_path=str(signed_document_path),
             sidecar_path=str(relocated_sidecar),
         )
         require(recovered_result.get("verification_completed") is True,
@@ -320,11 +368,17 @@ def main():
             "identity-pinned verification, tamper rejection, and relocated-sidecar verification."
         )
     finally:
-        if document is not None:
-            try:
-                document.close(True)
-            except Exception:
-                pass
+        for opened_document in (
+            tampered_signed_document,
+            tampered_document,
+            signed_document,
+            document,
+        ):
+            if opened_document is not None:
+                try:
+                    opened_document.close(True)
+                except Exception:
+                    pass
         try:
             if bridge is not None:
                 bridge.close()

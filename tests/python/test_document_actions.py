@@ -10,6 +10,7 @@ from unittest.mock import patch
 from majik_signature.bridge_client import BridgeError
 from majik_signature.document_actions import (
     DocumentActionError,
+    _same_file_identity,
     can_verify_active_writer_document,
     sign_active_writer_document,
     verify_active_writer_document,
@@ -95,6 +96,32 @@ class FakeClient:
         return response
 
 
+class FileIdentityTests(unittest.TestCase):
+    def test_path_and_handle_identity_ignores_windows_timestamp_precision(self):
+        # Windows may expose slightly different timestamp precision/semantics
+        # through lstat(path) and fstat(open_handle) for the same file.
+        path_stat = types.SimpleNamespace(
+            st_dev=7,
+            st_ino=12345,
+            st_size=128,
+            st_mtime_ns=1_700_000_000_123_456_700,
+            st_ctime_ns=1_700_000_000_123_456_700,
+        )
+        handle_stat = types.SimpleNamespace(
+            st_dev=7,
+            st_ino=12345,
+            st_size=128,
+            st_mtime_ns=1_700_000_000_123_456_000,
+            st_ctime_ns=1_700_000_000_123_456_000,
+        )
+        self.assertTrue(_same_file_identity(handle_stat, path_stat))
+
+    def test_path_and_handle_identity_rejects_a_replaced_file(self):
+        first = types.SimpleNamespace(st_dev=7, st_ino=12345)
+        replacement = types.SimpleNamespace(st_dev=7, st_ino=54321)
+        self.assertFalse(_same_file_identity(first, replacement))
+
+
 class DocumentActionsTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -122,7 +149,33 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(len(self.client.calls), 1)
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "sign_document_detached")
-        self.assertEqual(parameters["source_path"], str(self.document_path))
+        self.assertEqual(parameters["source_path"], str(self.root / "Signed_report.odt"))
+
+    def test_creates_and_signs_byte_identical_signed_output_copy(self):
+        original_bytes = self.document_path.read_bytes()
+        document = FakeDocument(self.document_path)
+        result = self.call(document)
+
+        signed_path = self.root / "Signed_report.odt"
+        self.assertEqual(signed_path.read_bytes(), original_bytes)
+        self.assertEqual(self.document_path.read_bytes(), original_bytes)
+        self.assertEqual(result["signed_output_path"], str(signed_path))
+        self.assertEqual(result["copy_bytes"], len(original_bytes))
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["source_path"], str(signed_path))
+
+    def test_refuses_to_overwrite_existing_signed_output_copy(self):
+        signed_path = self.root / "Signed_report.odt"
+        signed_path.write_bytes(b"keep this existing file")
+        document = FakeDocument(self.document_path)
+
+        with self.assertRaises(DocumentActionError) as caught:
+            self.call(document)
+
+        self.assertEqual(caught.exception.code, "signed_output_exists")
+        self.assertEqual(signed_path.read_bytes(), b"keep this existing file")
+        self.assertEqual(self.client.calls, [])
 
     def test_rejects_unsaved_writer_before_storing_or_signing(self):
         document = FakeDocument(self.document_path, located=False)

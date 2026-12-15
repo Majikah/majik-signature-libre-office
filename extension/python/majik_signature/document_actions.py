@@ -17,6 +17,145 @@ class DocumentActionError(RuntimeError):
         super().__init__(message)
 
 
+def _same_file_identity(left, right):
+    """Compare the stable filesystem identity reported for a path and open handle.
+
+    Do not compare timestamps across lstat() and fstat() on Windows: those APIs
+    can expose different timestamp precision/semantics for the same file.
+    Timestamp and size stability are checked separately using fstat() on the
+    same open handle before and after the copy.
+    """
+    return left.st_dev == right.st_dev and left.st_ino == right.st_ino
+
+
+def _same_file_snapshot(left, right):
+    """Compare content-relevant metadata from two fstat() calls on one handle."""
+    return (
+        _same_file_identity(left, right)
+        and left.st_size == right.st_size
+        and getattr(left, "st_mtime_ns", int(left.st_mtime * 1_000_000_000))
+        == getattr(right, "st_mtime_ns", int(right.st_mtime * 1_000_000_000))
+        and getattr(left, "st_ctime_ns", int(left.st_ctime * 1_000_000_000))
+        == getattr(right, "st_ctime_ns", int(right.st_ctime * 1_000_000_000))
+    )
+
+
+def _remove_partial_copy_if_owned(destination_path, destination_identity):
+    """Remove only the partial output file created by this copy attempt."""
+    if destination_identity is None:
+        return
+    try:
+        current = os.lstat(destination_path)
+        if (
+            stat.S_ISREG(current.st_mode)
+            and current.st_dev == destination_identity.st_dev
+            and current.st_ino == destination_identity.st_ino
+        ):
+            os.unlink(destination_path)
+    except OSError:
+        pass
+
+
+def create_signed_output_copy(source_path):
+    """Copy a saved Writer document byte-for-byte to a new Signed_ path without overwriting.
+
+    The copy is created with exclusive file creation, streamed in bounded chunks, flushed,
+    and checked against the source file's identity and metadata before it is accepted.
+    """
+    directory = os.path.dirname(source_path)
+    destination_path = os.path.join(
+        directory, "Signed_" + os.path.basename(source_path)
+    )
+    source_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    source_flags |= getattr(os, "O_NOFOLLOW", 0)
+    destination_flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_BINARY", 0)
+    )
+    destination_identity = None
+
+    try:
+        source_fd = os.open(source_path, source_flags)
+        with os.fdopen(source_fd, "rb") as source:
+            source_before = os.fstat(source.fileno())
+            path_before = os.lstat(source_path)
+            if (
+                not stat.S_ISREG(source_before.st_mode)
+                or stat.S_ISLNK(path_before.st_mode)
+                or not stat.S_ISREG(path_before.st_mode)
+                or not _same_file_identity(source_before, path_before)
+                or source_before.st_size != path_before.st_size
+            ):
+                raise DocumentActionError(
+                    "document_changed_before_copy",
+                    "The saved Writer file changed before its signing copy could be created.",
+                )
+            if source_before.st_size > 100 * 1024 * 1024 * 1024:
+                raise DocumentActionError(
+                    "document_too_large",
+                    "The document exceeds the 100 GiB signing limit.",
+                )
+
+            try:
+                destination_fd = os.open(destination_path, destination_flags, 0o600)
+            except FileExistsError:
+                raise DocumentActionError(
+                    "signed_output_exists",
+                    "A Signed_ copy already exists. Rename or move that file before signing again; existing files are never overwritten.",
+                )
+
+            try:
+                with os.fdopen(destination_fd, "wb") as destination:
+                    destination_identity = os.fstat(destination.fileno())
+                    copied = 0
+                    while True:
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        view = memoryview(chunk)
+                        while view:
+                            written = destination.write(view)
+                            if written is None or written <= 0:
+                                raise OSError("The signed output copy could not be fully written")
+                            copied += written
+                            view = view[written:]
+                    destination.flush()
+                    os.fsync(destination.fileno())
+
+                source_after = os.fstat(source.fileno())
+                path_after = os.lstat(source_path)
+                destination_after = os.lstat(destination_path)
+                if (
+                    copied != source_before.st_size
+                    or not _same_file_snapshot(source_before, source_after)
+                    or not _same_file_identity(source_before, path_after)
+                    or path_after.st_size != copied
+                    or stat.S_ISLNK(destination_after.st_mode)
+                    or not stat.S_ISREG(destination_after.st_mode)
+                    or destination_after.st_dev != destination_identity.st_dev
+                    or destination_after.st_ino != destination_identity.st_ino
+                    or destination_after.st_size != copied
+                ):
+                    raise DocumentActionError(
+                        "document_changed_during_copy",
+                        "The source document changed while its Signed_ copy was being created. No signature was produced.",
+                    )
+                return destination_path, copied
+            except Exception:
+                _remove_partial_copy_if_owned(destination_path, destination_identity)
+                raise
+    except DocumentActionError:
+        raise
+    except OSError:
+        _remove_partial_copy_if_owned(destination_path, destination_identity)
+        raise DocumentActionError(
+            "signed_output_copy_failed",
+            "LibreOffice could not create the separate Signed_ document copy. Check the destination folder and file permissions, then try again.",
+        )
+
+
 def sign_active_writer_document(frame, client):
     """Save the active Writer document, then ask the Rust bridge for detached signing.
 
@@ -110,16 +249,25 @@ def sign_active_writer_document(frame, client):
             "Only regular local Writer document files can be signed.",
         )
 
+    # Sign a separate byte-for-byte copy so the active Writer document and its
+    # existing file path are never the artifact being cryptographically committed.
+    signed_output_path, copied_bytes = create_signed_output_copy(source_path)
     try:
-        result = client.request("sign_document_detached", source_path=source_path)
+        result = client.request(
+            "sign_document_detached", source_path=signed_output_path
+        )
     except Exception:
-        # Preserve the bridge's structured exception for the component to render safely.
+        # Keep the Signed_ copy for inspection/retry; never delete user document data
+        # because the bridge did not finish a signing operation.
         raise
     if not isinstance(result, dict) or result.get("signed") is not True:
         raise DocumentActionError(
             "signing_failed",
-            "The Rust bridge did not confirm creation of a detached signature.",
+            "The Rust bridge did not confirm creation of a detached signature for the Signed_ copy.",
         )
+    result["source_path"] = source_path
+    result["signed_output_path"] = signed_output_path
+    result["copy_bytes"] = copied_bytes
     return result
 
 def can_verify_active_writer_document(frame):

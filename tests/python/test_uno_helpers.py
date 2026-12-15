@@ -21,6 +21,7 @@ from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
     log_exception,
     open_diagnostic_log_directory,
+    open_directory,
     stable_error_code,
     window_peer_from_frame,
 )
@@ -261,6 +262,22 @@ class UnoFrameHelpersTests(unittest.TestCase):
             diagnostic_log_path(),
             os.path.join(tempfile.gettempdir(), "majik-signature-libreoffice.log"),
         )
+
+    def test_open_directory_uses_windows_folder_opener_without_a_shell(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            with (
+                patch("majik_signature.uno_helpers.os.name", "nt"),
+                patch.object(os, "startfile", lambda path: calls.append(path), create=True),
+            ):
+                self.assertEqual(open_directory(directory), directory)
+            self.assertEqual(calls, [directory])
+
+    def test_open_directory_rejects_missing_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = os.path.join(directory, "missing")
+            with self.assertRaises(NotADirectoryError):
+                open_directory(missing)
 
     def test_log_exception_writes_type_and_traceback_without_raising(self):
         with tempfile.TemporaryDirectory() as directory:
