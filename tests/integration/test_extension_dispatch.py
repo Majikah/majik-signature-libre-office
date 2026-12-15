@@ -8,6 +8,15 @@ import time
 import uno
 
 
+EXTENSION_PYTHON = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "extension", "python")
+)
+if EXTENSION_PYTHON not in sys.path:
+    sys.path.insert(0, EXTENSION_PYTHON)
+
+from majik_signature.uno_helpers import window_peer_from_frame
+
+
 UNO_URL = "uno:socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext"
 COMMAND_URL = "org.majikah.majiksignature:Home"
 DIAGNOSTIC_URL = "org.majikah.majiksignature:DiagnosticProbe"
@@ -44,6 +53,16 @@ def main():
 
     try:
         frame = document.getCurrentController().getFrame()
+        toolkit = service_manager.createInstanceWithContext(
+            "com.sun.star.awt.Toolkit", context
+        )
+        dialog_parent = window_peer_from_frame(frame, toolkit)
+        if dialog_parent is None:
+            raise RuntimeError(
+                "No XWindowPeer was available from either the Writer frame or toolkit desktop."
+            )
+        print("UNO dialog parent peer resolved from frame or toolkit desktop.")
+
         if os.path.exists(DIAGNOSTIC_LOG):
             os.remove(DIAGNOSTIC_LOG)
         transformer = service_manager.createInstanceWithContext(
