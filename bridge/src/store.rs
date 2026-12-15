@@ -74,9 +74,7 @@ impl AccountStore {
                 .extension()
                 .and_then(|extension| extension.to_str())
                 .unwrap_or_default();
-            if extension.eq_ignore_ascii_case("mjkkey")
-                || extension.eq_ignore_ascii_case("json")
-            {
+            if extension.eq_ignore_ascii_case("mjkkey") || extension.eq_ignore_ascii_case("json") {
                 paths.push(path);
             }
         }
@@ -85,7 +83,9 @@ impl AccountStore {
         // both formats for the same identity. The legacy JSON is then ignored.
         paths.sort_by(|left, right| {
             let rank = |path: &Path| {
-                if path.extension().and_then(|value| value.to_str())
+                if path
+                    .extension()
+                    .and_then(|value| value.to_str())
                     .is_some_and(|value| value.eq_ignore_ascii_case("mjkkey"))
                 {
                     0
@@ -601,7 +601,10 @@ impl AccountStore {
         };
 
         let persistence = {
-            let account = self.accounts.get(fingerprint).expect("account checked above");
+            let account = self
+                .accounts
+                .get(fingerprint)
+                .expect("account checked above");
             self.persist_replace(account)
         };
         if let Err(error) = persistence {
@@ -611,7 +614,11 @@ impl AccountStore {
             return Err(error);
         }
 
-        Ok(account_summary(self.accounts.get(fingerprint).expect("account remains present")))
+        Ok(account_summary(
+            self.accounts
+                .get(fingerprint)
+                .expect("account remains present"),
+        ))
     }
 
     /// Removes a local encrypted account file. This does not claim forensic erasure.
@@ -777,9 +784,16 @@ mod tests {
 
         let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         let summary = store.insert(account).expect("insert account");
-        assert_eq!(summary["locked"], false, "persisting must not lock the live account");
+        assert_eq!(
+            summary["locked"], false,
+            "persisting must not lock the live account"
+        );
         assert!(
-            store.accounts.get(&fingerprint).expect("live account").is_unlocked(),
+            store
+                .accounts
+                .get(&fingerprint)
+                .expect("live account")
+                .is_unlocked(),
             "the live account remains unlocked after binary persistence"
         );
 
@@ -796,9 +810,16 @@ mod tests {
 
         let mut migrated = AccountStore::open(directory.path().to_path_buf())
             .expect("load and migrate legacy JSON");
-        assert!(!legacy_path.exists(), "legacy JSON is removed after the binary write");
+        assert!(
+            !legacy_path.exists(),
+            "legacy JSON is removed after the binary write"
+        );
         assert!(migrated.account_path(&fingerprint).exists());
-        assert!(migrated.accounts.get(&fingerprint).expect("migrated account").is_locked());
+        assert!(migrated
+            .accounts
+            .get(&fingerprint)
+            .expect("migrated account")
+            .is_locked());
 
         let renamed = migrated
             .rename(&fingerprint, "Renamed signing key")
@@ -809,7 +830,11 @@ mod tests {
         let reloaded = AccountStore::open(directory.path().to_path_buf())
             .expect("reload renamed MJKKEY account");
         assert_eq!(reloaded.list()[0]["label"], "Renamed signing key");
-        assert!(reloaded.accounts.get(&fingerprint).expect("reloaded account").is_locked());
+        assert!(reloaded
+            .accounts
+            .get(&fingerprint)
+            .expect("reloaded account")
+            .is_locked());
     }
 
     #[test]
@@ -824,6 +849,10 @@ mod tests {
             .to_string_lossy()
             .ends_with(".mjkkey"));
         let legacy = store.legacy_account_path("../unexpected/../fingerprint");
-        assert!(legacy.file_name().unwrap().to_string_lossy().ends_with(".json"));
+        assert!(legacy
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with(".json"));
     }
 }
