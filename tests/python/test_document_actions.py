@@ -380,7 +380,6 @@ class DocumentActionsTests(unittest.TestCase):
         with (
             patch(
                 "majik_signature.document_actions._confirm_alternate_sidecar",
-                return_value=True,
             ) as confirm,
             patch(
                 "majik_signature.document_actions._choose_signature_sidecar",
@@ -400,8 +399,9 @@ class DocumentActionsTests(unittest.TestCase):
                 "sidecar_path": str(recovered_sidecar),
             },
         )
-        confirm.assert_called_once()
+        confirm.assert_not_called()
         choose.assert_called_once()
+        self.assertEqual(result["sidecar_path"], str(recovered_sidecar))
 
     def test_offers_recovery_for_a_sound_envelope_with_document_signature_mismatch(self):
         recovered_sidecar = self.root / "recovered-report.mjksig"
@@ -476,19 +476,26 @@ class DocumentActionsTests(unittest.TestCase):
         choose.assert_not_called()
         self.assertEqual(len(self.client.calls), 1)
 
-    def test_cancelled_missing_sidecar_recovery_preserves_original_error(self):
+    def test_cancelled_missing_sidecar_picker_cancels_verification_cleanly(self):
         self.client.errors["verify_document_detached"] = BridgeError(
             "signature_sidecar_missing",
             "No adjacent sidecar.",
         )
-        with patch(
-            "majik_signature.document_actions._confirm_alternate_sidecar",
-            return_value=False,
+        with (
+            patch(
+                "majik_signature.document_actions._confirm_alternate_sidecar",
+            ) as confirm,
+            patch(
+                "majik_signature.document_actions._choose_signature_sidecar",
+                return_value=None,
+            ) as choose,
         ):
-            with self.assertRaises(BridgeError) as caught:
+            with self.assertRaises(DocumentActionError) as caught:
                 self.verify(FakeDocument(self.document_path), context=object())
 
-        self.assertEqual(caught.exception.code, "signature_sidecar_missing")
+        self.assertEqual(caught.exception.code, "signature_sidecar_not_selected")
+        confirm.assert_not_called()
+        choose.assert_called_once()
         self.assertEqual(len(self.client.calls), 1)
 
     def test_historical_revision_verification_keeps_recovered_sidecar_path(self):
