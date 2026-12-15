@@ -653,8 +653,8 @@ def open_account_manager(context, frame, client):
                 opened = open_directory(directory)
                 _show(
                     context, frame, "Key Directory Opened",
-                    "{}\n\nLocal accounts are stored here as passphrase-encrypted .json files. "
-                    "The .mjkkey format is an encrypted export format, not the at-rest filename. "
+                    "{}\n\nNew local keys are stored here as passphrase-encrypted .mjkkey files. "
+                    "Older encrypted JSON account files remain readable and migrate after a validated binary replacement is written. "
                     "Uninstalling the extension does not remove this directory.".format(opened),
                 )
             except Exception as error:
