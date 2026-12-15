@@ -10,6 +10,7 @@ from unittest.mock import patch
 from majik_signature.bridge_client import BridgeError
 from majik_signature.document_actions import (
     DocumentActionError,
+    _same_file_identity,
     can_verify_active_writer_document,
     sign_active_writer_document,
     verify_active_writer_document,
@@ -93,6 +94,32 @@ class FakeClient:
         if isinstance(response, list):
             return response.pop(0)
         return response
+
+
+class FileIdentityTests(unittest.TestCase):
+    def test_path_and_handle_identity_ignores_windows_timestamp_precision(self):
+        # Windows may expose slightly different timestamp precision/semantics
+        # through lstat(path) and fstat(open_handle) for the same file.
+        path_stat = types.SimpleNamespace(
+            st_dev=7,
+            st_ino=12345,
+            st_size=128,
+            st_mtime_ns=1_700_000_000_123_456_700,
+            st_ctime_ns=1_700_000_000_123_456_700,
+        )
+        handle_stat = types.SimpleNamespace(
+            st_dev=7,
+            st_ino=12345,
+            st_size=128,
+            st_mtime_ns=1_700_000_000_123_456_000,
+            st_ctime_ns=1_700_000_000_123_456_000,
+        )
+        self.assertTrue(_same_file_identity(handle_stat, path_stat))
+
+    def test_path_and_handle_identity_rejects_a_replaced_file(self):
+        first = types.SimpleNamespace(st_dev=7, st_ino=12345)
+        replacement = types.SimpleNamespace(st_dev=7, st_ino=54321)
+        self.assertFalse(_same_file_identity(first, replacement))
 
 
 class DocumentActionsTests(unittest.TestCase):
