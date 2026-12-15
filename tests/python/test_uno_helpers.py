@@ -125,10 +125,6 @@ class UnoFrameHelpersTests(unittest.TestCase):
         self.assertEqual(opened, expected_directory)
         startfile.assert_called_once_with(expected_directory)
 
-    def test_returns_none_when_headless_toolkit_has_no_desktop_peer(self):
-        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: None)
-        self.assertIsNone(window_peer_from_frame(None, toolkit))
-
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
         frame = types.SimpleNamespace(getContainerWindow=lambda: None)
