@@ -30,7 +30,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | mnemonic_generate | word_count, language | Generates a 12- or 24-word recovery phrase. The response is sensitive. |
 | account_create | mnemonic, passphrase, language | Derives and stores a new encrypted account. Optional label. |
 | account_import | data_base64 | Imports mnemonic recovery JSON, JSON-only ZIP, encrypted account JSON, or MJKKEY. Recovery sources also require new_passphrase; optional label and language. |
-| account_list | — | Lists non-secret local account summaries and current selection. |
+| account_list | — | Lists non-secret local account summaries, current selection, and the encrypted account storage directory. |
 | account_select | fingerprint | Selects an account without unlocking it. |
 | account_readiness | optional fingerprint | Reports lock state, available key IDs, missing default-hybrid signing keys, and readiness. |
 | account_unlock | fingerprint, passphrase | Unlocks one local account in memory. |
@@ -152,6 +152,14 @@ Failure:
     {"protocol_version":1,"request_id":"r1","ok":false,"error":{"code":"account_not_found","message":"The requested local account was not found."}}
 
 Clients branch on stable error codes, not English error messages.
+
+## Key storage and removal
+
+The bridge stores each local account as a passphrase-encrypted JSON snapshot in the operating system's user-local application-data directory under `MajikSignatureLibreOffice/accounts`. The account filenames are opaque URL-safe encodings of the account fingerprint with a `.json` suffix. The `.mjkkey` format is an encrypted portable export, not the current at-rest filename.
+
+The `account_list` response includes `storage_directory` so the extension can expose an Open Key Directory action. Removing an account locks it in memory and removes its local encrypted account snapshot; it works for both locked and unlocked accounts. This is not forensic erasure and does not remove exported `.mjkkey` files, recovery phrases, external backups, or independently stored trusted-signer records.
+
+Uninstalling the LibreOffice extension does not remove this separate user-data directory. LibreOffice's extension-set change notifications do not provide a dependable pre-uninstall veto/prompt hook, so the extension cannot safely ask a deletion question during the Remove action. Users should delete keys in Manage Keys before uninstalling, or retain the directory for a later reinstall.
 
 ## Secret handling
 
