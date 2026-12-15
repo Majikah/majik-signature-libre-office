@@ -55,11 +55,11 @@ def _confirm(context, frame, title, heading, details, confirm_label):
     _add_control(
         model, "confirm", "com.sun.star.awt.UnoControlButtonModel",
         126, 111, 64, 19, confirm_label, DefaultButton=True,
-        PushButtonType=1, BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        198, 111, 60, 19, "Cancel", PushButtonType=1,
+        198, 111, 60, 19, "Cancel",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _activate_dialog(dialog, model, toolkit, parent)
