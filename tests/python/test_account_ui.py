@@ -3,6 +3,7 @@
 import unittest
 
 from majik_signature.account_ui import (
+    confirmation_phrase_matches,
     choose_confirmation_positions,
     verify_word_challenge,
 )
