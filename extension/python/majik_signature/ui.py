@@ -46,10 +46,19 @@ def _font_descriptor(height=10, bold=False):
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
-    _set(control, "PositionX", x * 100)
-    _set(control, "PositionY", y * 100)
-    _set(control, "Width", width * 100)
-    _set(control, "Height", height * 100)
+    required_geometry = (
+        ("PositionX", x * 100),
+        ("PositionY", y * 100),
+        ("Width", width * 100),
+        ("Height", height * 100),
+    )
+    for property_name, property_value in required_geometry:
+        if not _set(control, property_name, property_value):
+            raise RuntimeError(
+                "LibreOffice rejected required dialog control geometry property {!r}.".format(
+                    property_name
+                )
+            )
     if label:
         _set(control, "Label", label)
     for key, value in properties.items():
@@ -122,8 +131,23 @@ def _create_dialog(context, frame, title, width=190, height=142):
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
-    _set(dialog_model, "Width", width * 100)
-    _set(dialog_model, "Height", height * 100)
+    if not _set(dialog_model, "Width", width * 100):
+        raise RuntimeError("LibreOffice rejected the required dialog width.")
+    if not _set(dialog_model, "Height", height * 100):
+        raise RuntimeError("LibreOffice rejected the required dialog height.")
+
+    model_width = int(dialog_model.getPropertyValue("Width"))
+    model_height = int(dialog_model.getPropertyValue("Height"))
+    if model_width <= 0 or model_height <= 0:
+        raise RuntimeError(
+            "LibreOffice returned invalid dialog model dimensions ({}x{}).".format(
+                model_width, model_height
+            )
+        )
+    log_diagnostic(
+        "ui.dialog.model_size verified={}x{}".format(model_width, model_height)
+    )
+
     _set(dialog_model, "BackgroundColor", WARM_BACKGROUND)
     _set(dialog_model, "Closeable", True)
     _set(dialog_model, "Moveable", True)
@@ -152,6 +176,19 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         raise RuntimeError("LibreOffice did not create a native peer for the dialog.")
 
     bounds = dialog.getPosSize()
+    if bounds.Width <= 0 or bounds.Height <= 0:
+        model_width = int(dialog_model.getPropertyValue("Width"))
+        model_height = int(dialog_model.getPropertyValue("Height"))
+        log_diagnostic(
+            "ui.dialog.peer.zero_size native={}x{} model={}x{}".format(
+                bounds.Width, bounds.Height, model_width, model_height
+            )
+        )
+        # A few VCL hosts do not apply the dialog-model dimensions to the
+        # native peer until an explicit XWindow::setPosSize call.
+        dialog.setPosSize(0, 0, model_width, model_height, 15)
+        bounds = dialog.getPosSize()
+
     if bounds.Width <= 0 or bounds.Height <= 0:
         raise RuntimeError(
             "LibreOffice created a dialog with a non-positive native size ({}x{}).".format(
