@@ -18,10 +18,12 @@ from majik_signature.ui import (
 )
 from majik_signature.uno_helpers import (
     diagnostic_log_path,
+    diagnostic_log_text,
     frame_from_initialization_arguments,
     log_exception,
     open_diagnostic_log_directory,
     open_directory,
+    open_file,
     stable_error_code,
     window_peer_from_frame,
 )
@@ -323,6 +325,63 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
         self.assertEqual(opened, expected_directory)
         startfile.assert_called_once_with(expected_directory)
+
+    def test_open_file_uses_windows_registered_file_opener(self):
+        with tempfile.NamedTemporaryFile() as file:
+            calls = []
+            with (
+                patch("majik_signature.uno_helpers.os.name", "nt"),
+                patch.object(os, "startfile", lambda path: calls.append(path), create=True),
+            ):
+                self.assertEqual(open_file(file.name), os.path.abspath(file.name))
+            self.assertEqual(calls, [os.path.abspath(file.name)])
+
+    def test_open_file_uses_posix_opener_without_a_shell(self):
+        with tempfile.NamedTemporaryFile() as file:
+            with (
+                patch("majik_signature.uno_helpers.os.name", "posix"),
+                patch("majik_signature.uno_helpers.sys.platform", "linux"),
+                patch("majik_signature.uno_helpers.shutil.which", return_value="/usr/bin/xdg-open"),
+                patch("majik_signature.uno_helpers.subprocess.Popen") as popen,
+            ):
+                opened = open_file(file.name)
+            self.assertEqual(opened, os.path.abspath(file.name))
+            args, kwargs = popen.call_args
+            self.assertEqual(args[0], ["/usr/bin/xdg-open", os.path.abspath(file.name)])
+            self.assertNotIn("shell", kwargs)
+            self.assertTrue(kwargs["close_fds"])
+
+    def test_open_file_rejects_missing_paths_and_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(FileNotFoundError):
+                open_file(os.path.join(directory, "missing.txt"))
+            with self.assertRaises(FileNotFoundError):
+                open_file(directory)
+
+    def test_diagnostic_log_text_reads_a_bounded_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "diagnostics.log")
+            with open(path, "wb") as log:
+                log.write(b"0123456789")
+            with patch(
+                "majik_signature.uno_helpers.diagnostic_log_path",
+                return_value=path,
+            ):
+                content = diagnostic_log_text(max_bytes=4)
+            self.assertTrue(content.startswith("[Earlier log content omitted"))
+            self.assertTrue(content.endswith("6789"))
+
+    def test_diagnostic_log_text_handles_a_missing_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "missing.log")
+            with patch(
+                "majik_signature.uno_helpers.diagnostic_log_path",
+                return_value=path,
+            ):
+                self.assertEqual(
+                    diagnostic_log_text(),
+                    "No diagnostic log has been written yet.",
+                )
 
     def test_brand_logo_url_resolves_from_installed_extension_location(self):
         with tempfile.TemporaryDirectory() as directory:
