@@ -32,6 +32,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_import | data_base64 | Imports mnemonic recovery JSON, JSON-only ZIP, encrypted account JSON, or MJKKEY. Recovery sources also require new_passphrase; optional label and language. |
 | account_list | — | Lists non-secret local account summaries, current selection, and the encrypted account storage directory. |
 | account_select | fingerprint | Selects an account without unlocking it. |
+| account_rename | fingerprint, label | Renames the non-secret local account label and persists the encrypted vault without unlocking it. |
 | account_readiness | optional fingerprint | Reports lock state, available key IDs, missing default-hybrid signing keys, and readiness. |
 | account_unlock | fingerprint, passphrase | Unlocks one local account in memory. |
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
@@ -155,7 +156,7 @@ Clients branch on stable error codes, not English error messages.
 
 ## Key storage and removal
 
-The bridge stores each local account as a passphrase-encrypted JSON snapshot in the operating system's user-local application-data directory under `MajikSignatureLibreOffice/accounts`. The account filenames are opaque URL-safe encodings of the account fingerprint with a `.json` suffix. The `.mjkkey` format is an encrypted portable export, not the current at-rest filename.
+The bridge stores each local account as a passphrase-encrypted `.mjkkey` binary container in the operating system's user-local application-data directory under `MajikSignatureLibreOffice/accounts`. Account filenames are opaque URL-safe encodings of the account fingerprint with a `.mjkkey` suffix. The MJKKEY container preserves the vault's existing encrypted secret blobs; it is not a second encryption layer. Existing encrypted account `.json` files remain supported: the bridge reads them, writes and syncs a validated MJKKEY replacement, then removes the JSON file. When both formats are present for one identity after an interrupted migration, the valid MJKKEY file takes precedence and the redundant JSON file is cleaned up.
 
 The `account_list` response includes `storage_directory` so the extension can expose an Open Key Directory action. Removing an account locks it in memory and removes its local encrypted account snapshot; it works for both locked and unlocked accounts. This is not forensic erasure and does not remove exported `.mjkkey` files, recovery phrases, external backups, or independently stored trusted-signer records.
 
@@ -167,7 +168,7 @@ Uninstalling the LibreOffice extension does not remove this separate user-data d
 - The raw JSONL request buffer is zeroized after parsing.
 - Decoded import bytes and response buffers use zeroizing storage where available.
 - Mnemonic generation returns recovery words by design; the UI must keep them transient and clear them when the recovery flow ends.
-- Only passphrase-encrypted account JSON is written to the account store.
+- New account vaults are stored as passphrase-encrypted MJKKEY binary containers; legacy encrypted account JSON remains readable and is migrated on load.
 - The separate trusted-signer directory stores public verification-key descriptors only. Entries are written atomically, bounded, schema-validated, and are never populated automatically from embedded signature data.
 - Imported encrypted Majik Key accounts can be explicitly pinned while locked; removing the imported account does not erase the independent trust decision.
 - The upstream MJKKEY serializer locks the account before export.
