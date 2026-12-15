@@ -59,6 +59,10 @@ pub(crate) enum Operation {
     AccountSelect {
         fingerprint: String,
     },
+    AccountRename {
+        fingerprint: String,
+        label: String,
+    },
     AccountReadiness {
         #[serde(default)]
         fingerprint: Option<String>,
@@ -249,6 +253,10 @@ pub(crate) fn dispatch(
                 let summary = store.select(&fingerprint)?;
                 Ok(json!({ "account": summary, "selected": true }))
             }
+            Operation::AccountRename { fingerprint, label } => {
+                let account = store.rename(&fingerprint, &label)?;
+                Ok(json!({ "account": account, "renamed": true }))
+            }
             Operation::AccountReadiness { fingerprint } => {
                 let summary = store.readiness(fingerprint.as_deref())?;
                 Ok(json!({ "account": summary }))
@@ -333,7 +341,15 @@ fn import_account(
 
     if bytes.starts_with(b"MJKKEY") {
         reject_new_passphrase(new_passphrase)?;
-        let account = MajikKey::from_mjkkey(&bytes).map_err(|_| BridgeError::sdk())?;
+        let mut account = MajikKey::from_mjkkey(&bytes).map_err(|_| BridgeError::sdk())?;
+        if let Some(label) = label.filter(|value| !value.trim().is_empty()) {
+            account.update_label(label).map_err(|_| {
+                BridgeError::new(
+                    "invalid_account_label",
+                    "The imported key name exceeds the 256-character limit.",
+                )
+            })?;
+        }
         return Ok(json!({
             "format": "mjkkey",
             "account": store.insert(account)?,
@@ -373,7 +389,15 @@ fn import_account(
     match kind {
         ImportKind::EncryptedAccount => {
             reject_new_passphrase(new_passphrase)?;
-            let account = MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
+            let mut account = MajikKey::from_json_str(text.as_str()).map_err(|_| BridgeError::sdk())?;
+            if let Some(label) = label.filter(|value| !value.trim().is_empty()) {
+                account.update_label(label).map_err(|_| {
+                    BridgeError::new(
+                        "invalid_account_label",
+                        "The imported key name exceeds the 256-character limit.",
+                    )
+                })?;
+            }
             Ok(json!({
                 "format": "encrypted_account_json",
                 "account": store.insert(account)?,
