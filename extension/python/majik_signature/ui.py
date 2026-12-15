@@ -12,6 +12,8 @@ MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
 
+import os
+
 from .uno_helpers import (
     diagnostic_log_path,
     log_diagnostic,
@@ -68,6 +70,47 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     dialog_model.insertByName(name, control)
     return control
 
+
+def _brand_logo_url(context):
+    """Resolve optional packaged assets/icon.png without relying on a local machine path."""
+    try:
+        import uno
+
+        provider = context.getValueByName(
+            "/singletons/com.sun.star.deployment.PackageInformationProvider"
+        )
+        if provider is None:
+            log_diagnostic("ui.brand_logo.package_provider_unavailable")
+            return None
+        package_url = provider.getPackageLocation("org.majikah.signature.libreoffice")
+        if not package_url:
+            log_diagnostic("ui.brand_logo.package_location_unavailable")
+            return None
+        package_root = os.path.realpath(uno.fileUrlToSystemPath(package_url))
+        logo_path = os.path.realpath(os.path.join(package_root, "assets", "icon.png"))
+        if os.path.commonpath((package_root, logo_path)) != package_root:
+            log_diagnostic("ui.brand_logo.path_rejected")
+            return None
+        if os.path.islink(logo_path) or not os.path.isfile(logo_path):
+            log_diagnostic("ui.brand_logo.asset_unavailable")
+            return None
+        return uno.systemPathToFileUrl(logo_path)
+    except Exception as error:
+        log_exception("ui.brand_logo.resolve_failed", error)
+        return None
+
+
+def _add_brand_logo(dialog_model, context, name, x, y, size):
+    """Add the packaged Majik logo when the OXT contains it."""
+    image_url = _brand_logo_url(context)
+    if not image_url:
+        return False
+    _add_control(
+        dialog_model, name, "com.sun.star.awt.UnoControlImageControlModel",
+        x, y, size, size, ImageURL=image_url, ScaleImage=True, Border=0,
+    )
+    log_diagnostic("ui.brand_logo.added")
+    return True
 
 def _insert_list_items(list_model, items):
     """Populate a UNO list-box model through its XItemList interface."""
@@ -134,20 +177,22 @@ def _report_action_error(context, frame, operation, error):
 
 
 def _listener(dialog, callback, context=None, frame=None, operation="UI action"):
-    """Create a guarded UNO XActionListener that contains callback exceptions."""
+    """Create a guarded listener; STANDARD buttons are closed exactly once here."""
     import unohelper
     from com.sun.star.awt import XActionListener
 
     class ActionListener(unohelper.Base, XActionListener):
         def actionPerformed(self, event):
+            log_diagnostic("ui.action.enter operation={!r}".format(operation))
             try:
                 dialog.endExecute()
+                log_diagnostic("ui.action.dialog_end_execute.complete operation={!r}".format(operation))
                 callback()
+                log_diagnostic("ui.action.callback.complete operation={!r}".format(operation))
             except Exception as error:
+                log_exception("ui.action.failure operation={!r}".format(operation), error)
                 if context is not None:
                     _report_action_error(context, frame, operation, error)
-                else:
-                    log_exception("ui.action_listener.failure operation={!r}".format(operation), error)
 
         def disposing(self, event):
             return None
@@ -290,23 +335,65 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
     )
 
 def _show(context, frame, title, message):
-    dialog, model, toolkit, parent = _create_dialog(context, frame, title, width=178, height=104)
-    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 10, 150, 13,
-        "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True))
-    _add_control(model, "message", "com.sun.star.awt.UnoControlFixedTextModel", 12, 31, 152, 43,
-        message, TextColor=INK, MultiLine=True, VerticalAlign=1)
-    _add_control(model, "close", "com.sun.star.awt.UnoControlButtonModel", 118, 78, 46, 16,
-        "Close", DefaultButton=True, PushButtonType=1, BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    """Show a branded information dialog; center the About panel."""
+    is_about = title == "About Majik Signature"
+    if is_about:
+        dialog, model, toolkit, parent = _create_dialog(
+            context, frame, title, width=220, height=144
+        )
+        has_logo = _add_brand_logo(model, context, "brand_logo", 34, 10, 36)
+        if has_logo:
+            brand_x, brand_width = 78, 108
+        else:
+            brand_x, brand_width = 12, 196
+        _add_control(
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            brand_x, 18, brand_width, 17, "MAJIK SIGNATURE",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True), Align=1,
+        )
+        _add_control(
+            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 53, 196, 14, "Sign. Verify. Trust the Chain.", TextColor=INK, Align=1,
+        )
+        _add_control(
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            18, 72, 184, 39, message,
+            TextColor=INK, MultiLine=True, WordBreak=True, Align=1, VerticalAlign=1,
+        )
+        _add_control(
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            87, 119, 46, 16, "Close", DefaultButton=True,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        )
+    else:
+        dialog, model, toolkit, parent = _create_dialog(
+            context, frame, title, width=178, height=104
+        )
+        _add_control(
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 10, 150, 13, "MAJIK SIGNATURE",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+        )
+        _add_control(
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 31, 152, 43, message, TextColor=INK, MultiLine=True, VerticalAlign=1,
+        )
+        _add_control(
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            118, 78, 46, 16, "Close", DefaultButton=True,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        )
+
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("close").addActionListener(_listener(dialog, lambda: None))
+    dialog.getControl("close").addActionListener(_listener(
+        dialog, lambda: None, context, frame, "information close"
+    ))
     try:
-        log_diagnostic("ui.information.execute.begin")
+        log_diagnostic("ui.information.execute.begin about={}".format(is_about))
         dialog.execute()
-        log_diagnostic("ui.information.execute.complete")
+        log_diagnostic("ui.information.execute.complete about={}".format(is_about))
     finally:
         dialog.dispose()
-
-
 def open_information(context, frame, title, message):
     """Show a small branded information dialog."""
     _show(context, frame, title, message)
@@ -385,7 +472,7 @@ def open_error(
         _add_control(
             model, "close", "com.sun.star.awt.UnoControlButtonModel",
             184, 184, 54, 16, "Close",
-            DefaultButton=True, PushButtonType=1,
+            DefaultButton=True,
             BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
         _activate_dialog(dialog, model, toolkit, parent)
@@ -416,10 +503,17 @@ def open_error(
 def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
-    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
-        "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
-    _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
-        "Sign. Verify. Trust the Chain.", TextColor=INK)
+    has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
+    if has_logo:
+        _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 58, 12, 136, 15,
+            "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
+        _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 58, 30, 136, 12,
+            "Sign. Verify. Trust the Chain.", TextColor=INK)
+    else:
+        _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
+            "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
+        _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
+            "Sign. Verify. Trust the Chain.", TextColor=INK)
     _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
         status_text or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
