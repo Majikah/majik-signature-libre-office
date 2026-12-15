@@ -112,6 +112,14 @@ def _listener(dialog, callback, context=None, frame=None, operation="UI action")
 def _create_dialog(context, frame, title, width=190, height=142):
     log_diagnostic("ui.create_dialog.begin title={!r}".format(title))
     manager = context.ServiceManager
+    toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
+    parent = window_peer_from_frame(frame, toolkit)
+    if parent is None:
+        raise RuntimeError(
+            "LibreOffice did not provide a usable XWindowPeer for the dialog parent."
+        )
+    log_diagnostic("ui.create_dialog.parent_resolved")
+
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
     _set(dialog_model, "Width", width * 100)
@@ -120,18 +128,42 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Closeable", True)
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
-    toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
-    parent = window_peer_from_frame(frame)
-    log_diagnostic("ui.create_dialog.services_ready parent_peer={}".format(parent is not None))
+    log_diagnostic(
+        "ui.create_dialog.services_ready parent_peer=True requested_size={}x{}".format(
+            width * 100, height * 100
+        )
+    )
     return dialog, dialog_model, toolkit, parent
 
 
 def _activate_dialog(dialog, dialog_model, toolkit, parent):
+    if parent is None:
+        raise RuntimeError("A non-null XWindowPeer is required to create a Majik Signature dialog.")
+
     log_diagnostic("ui.dialog.set_model.begin")
-    dialog.setModel(dialog_model)
-    log_diagnostic("ui.dialog.create_peer.begin parent_peer={}".format(parent is not None))
+    if not dialog.setModel(dialog_model):
+        raise RuntimeError("LibreOffice rejected the Majik Signature dialog model.")
+
+    log_diagnostic("ui.dialog.create_peer.begin parent_peer=True")
     dialog.createPeer(toolkit, parent)
-    log_diagnostic("ui.dialog.create_peer.complete")
+
+    peer = dialog.getPeer()
+    if peer is None:
+        raise RuntimeError("LibreOffice did not create a native peer for the dialog.")
+
+    bounds = dialog.getPosSize()
+    if bounds.Width <= 0 or bounds.Height <= 0:
+        raise RuntimeError(
+            "LibreOffice created a dialog with a non-positive native size ({}x{}).".format(
+                bounds.Width, bounds.Height
+            )
+        )
+
+    log_diagnostic(
+        "ui.dialog.create_peer.complete native_peer=True size={}x{}".format(
+            bounds.Width, bounds.Height
+        )
+    )
 
 
 def _show(context, frame, title, message):
