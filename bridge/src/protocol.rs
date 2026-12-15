@@ -242,7 +242,8 @@ pub(crate) fn dispatch(
             ),
             Operation::AccountList => Ok(json!({
                 "accounts": store.list(),
-                "selected_fingerprint": store.selected_fingerprint()
+                "selected_fingerprint": store.selected_fingerprint(),
+                "storage_directory": store.storage_directory().to_string_lossy().into_owned()
             })),
             Operation::AccountSelect { fingerprint } => {
                 let summary = store.select(&fingerprint)?;
