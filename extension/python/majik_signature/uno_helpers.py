@@ -109,6 +109,55 @@ def open_directory(directory):
     return directory
 
 
+def open_file(file_path):
+    """Open an existing regular local file with its registered desktop application."""
+    file_path = os.path.abspath(os.fspath(file_path))
+    if os.path.islink(file_path) or not os.path.isfile(file_path):
+        raise FileNotFoundError("The requested local file is unavailable")
+
+    if os.name == "nt":
+        startfile = getattr(os, "startfile", None)
+        if not callable(startfile):
+            raise OSError("Windows file opener is unavailable")
+        startfile(file_path)
+        return file_path
+
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    executable = shutil.which(opener)
+    if not executable:
+        raise OSError("{} is not available on this system".format(opener))
+    subprocess.Popen(
+        [executable, file_path],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    return file_path
+
+
+def diagnostic_log_text(max_bytes=1024 * 1024):
+    """Read a bounded copy of the diagnostic log for support sharing."""
+    path = diagnostic_log_path()
+    try:
+        with open(path, "rb") as log:
+            log.seek(0, os.SEEK_END)
+            size = log.tell()
+            if size > max_bytes:
+                log.seek(-max_bytes, os.SEEK_END)
+                data = log.read(max_bytes)
+                prefix = "[Earlier log content omitted; showing the latest {} bytes.]\n".format(max_bytes)
+            else:
+                log.seek(0)
+                data = log.read(max_bytes)
+                prefix = ""
+    except FileNotFoundError:
+        return "No diagnostic log has been written yet."
+    except OSError:
+        raise OSError("The diagnostic log could not be read")
+    return prefix + data.decode("utf-8", errors="replace")
+
+
 def open_diagnostic_log_directory():
     """Open the directory containing the diagnostic log without invoking a shell."""
     return open_directory(os.path.dirname(diagnostic_log_path()))
