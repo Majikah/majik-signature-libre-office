@@ -226,10 +226,18 @@ impl AccountStore {
     }
 
     fn persist(&self, account: &MajikKey) -> Result<(), BridgeError> {
-        Self::persist_to(&self.root, account)
+        Self::persist_to(&self.root, account, false)
     }
 
-    fn persist_to(root: &Path, account: &MajikKey) -> Result<(), BridgeError> {
+    fn persist_replace(&self, account: &MajikKey) -> Result<(), BridgeError> {
+        Self::persist_to(&self.root, account, true)
+    }
+
+    fn persist_to(
+        root: &Path,
+        account: &MajikKey,
+        replace_existing: bool,
+    ) -> Result<(), BridgeError> {
         // Convert an encrypted JSON snapshot through the canonical MJKKEY codec.
         // Parse into a temporary locked object so serializing the at-rest file
         // cannot change the caller's live lock/unlock state.
@@ -259,7 +267,7 @@ impl AccountStore {
         }
 
         let destination = root.join(account_file_name(account.fingerprint(), "mjkkey"));
-        if destination.exists() {
+        if destination.exists() && !replace_existing {
             return Err(BridgeError::new(
                 "account_already_exists",
                 "An encrypted account file already exists for this fingerprint.",
@@ -282,12 +290,23 @@ impl AccountStore {
                     "The encrypted MJKKEY account file could not be written safely.",
                 )
             })?;
-        temporary.persist_noclobber(&destination).map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "The encrypted MJKKEY account file could not be committed without replacing an existing file.",
-            )
-        })?;
+        if replace_existing {
+            // tempfile::persist performs an atomic target replacement where the
+            // platform supports it and preserves the old destination on failure.
+            temporary.persist(&destination).map_err(|_| {
+                BridgeError::new(
+                    "account_storage_write_failed",
+                    "The updated encrypted MJKKEY account could not atomically replace its previous version.",
+                )
+            })?;
+        } else {
+            temporary.persist_noclobber(&destination).map_err(|_| {
+                BridgeError::new(
+                    "account_storage_write_failed",
+                    "The encrypted MJKKEY account file could not be committed without replacing an existing file.",
+                )
+            })?;
+        }
         Ok(())
     }
 
@@ -583,7 +602,7 @@ impl AccountStore {
 
         let persistence = {
             let account = self.accounts.get(fingerprint).expect("account checked above");
-            self.persist(account)
+            self.persist_replace(account)
         };
         if let Err(error) = persistence {
             if let Some(account) = self.accounts.get_mut(fingerprint) {
