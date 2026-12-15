@@ -244,6 +244,7 @@ def main():
         require(document_path.is_file(),
                 "LibreOffice did not save the synthetic Writer ODT.")
         frame = document.getCurrentController().getFrame()
+        document.store()
         original_document_bytes = document_path.read_bytes()
         action_client = SourcePreservingClient(bridge, document_path)
 
