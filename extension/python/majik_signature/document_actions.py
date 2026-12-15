@@ -637,13 +637,18 @@ def verify_active_writer_document(frame, client, context=None):
     except BridgeError as error:
         if error.code not in _RECOVERABLE_SIDECAR_ERRORS:
             raise
-        if not _confirm_alternate_sidecar(context, frame):
-            raise
-        selected_sidecar_path = _choose_signature_sidecar(context, source_path)
+        if error.code == "signature_sidecar_missing":
+            # Missing adjacent evidence is a normal file-selection flow, not an
+            # exceptional verification failure. Open the .mjksig picker directly.
+            selected_sidecar_path = _choose_signature_sidecar(context, source_path)
+        else:
+            if not _confirm_alternate_sidecar(context, frame):
+                raise
+            selected_sidecar_path = _choose_signature_sidecar(context, source_path)
         if selected_sidecar_path is None:
             raise DocumentActionError(
                 "signature_sidecar_not_selected",
-                "No alternate signature sidecar was selected. Verification was not performed.",
+                "No .mjksig file was selected, so verification was cancelled.",
             )
         result = client.request(
             "verify_document_detached",
@@ -732,5 +737,10 @@ def verify_active_writer_document(frame, client, context=None):
             result = archive_result
     if selected_sidecar_path is not None:
         result["sidecar_recovery_used"] = True
+        result["sidecar_path"] = selected_sidecar_path
+    elif not result.get("sidecar_path"):
+        adjacent_sidecar = source_path + ".mjksig"
+        if os.path.isfile(adjacent_sidecar) and not os.path.islink(adjacent_sidecar):
+            result["sidecar_path"] = adjacent_sidecar
     return result
 
