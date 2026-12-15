@@ -82,9 +82,12 @@ def stable_error_code(category, reason=None):
     return "MSLO-{}-{}".format(prefix, value[:48])
 
 
-def open_diagnostic_log_directory():
-    """Open the directory containing the diagnostic log without invoking a shell."""
-    directory = os.path.dirname(diagnostic_log_path())
+def open_directory(directory):
+    """Open an existing local directory without shell interpolation."""
+    directory = os.path.abspath(os.fspath(directory))
+    if not os.path.isdir(directory):
+        raise NotADirectoryError("The requested local directory is unavailable")
+
     if os.name == "nt":
         startfile = getattr(os, "startfile", None)
         if not callable(startfile):
@@ -104,6 +107,11 @@ def open_diagnostic_log_directory():
         close_fds=True,
     )
     return directory
+
+
+def open_diagnostic_log_directory():
+    """Open the directory containing the diagnostic log without invoking a shell."""
+    return open_directory(os.path.dirname(diagnostic_log_path()))
 
 
 def log_exception(stage, error):
