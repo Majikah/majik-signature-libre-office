@@ -11,13 +11,15 @@ _PYTHON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PYTHON_ROOT not in sys.path:
     sys.path.insert(0, _PYTHON_ROOT)
 
-from majik_signature.ui import open_error, open_home, open_information
+from majik_signature.ui import open_error, open_home, open_information, open_information_action
 from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
     log_diagnostic,
     log_exception,
     open_diagnostic_log_directory,
+    open_directory,
+    open_file,
     stable_error_code,
 )
 from majik_signature.bridge_client import BridgeError, get_bridge_client
@@ -202,10 +204,15 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 self._context,
                 self._frame,
                 status_text=status,
-                manage_keys_callback=self._open_account_manager,
-                sign_document_callback=self._sign_active_document if can_sign_document else None,
-                verify_document_callback=self._verify_active_document if can_verify_document else None,
-                manage_trust_callback=self._manage_trusted_signers if can_manage_trust else None,
+                manage_keys_callback=self._dashboard_child(self._open_account_manager),
+                sign_document_callback=self._dashboard_child(self._sign_active_document) if can_sign_document else None,
+                verify_document_callback=self._dashboard_child(self._verify_active_document) if can_verify_document else None,
+                manage_trust_callback=self._dashboard_child(self._manage_trusted_signers) if can_manage_trust else None,
+                about_callback=self._dashboard_child(lambda: open_information(
+                    self._context, self._frame, "About Majik Signature",
+                    "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
+                    "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"
+                )),
             )
             if bridge_error is not None:
                 self._show_bridge_error("Rust bridge unavailable", bridge_error, command)
@@ -223,6 +230,20 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
         else:
             raise ValueError("Unsupported Majik Signature menu command: {}".format(command))
+
+    def _dashboard_child(self, callback):
+        """Run a dashboard child action, then restore the command center after it closes."""
+        def run():
+            try:
+                callback()
+            finally:
+                # Queue the next dashboard only after the current dialog's listener
+                # has returned and its owning modal has completed endExecute().
+                post_to_main_thread(
+                    self._context,
+                    lambda: self._dispatch_command("Home"),
+                )
+        return run
 
     def _open_account_manager(self):
         try:
@@ -250,15 +271,17 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             size_text = "{} bytes were signed.".format(byte_count) if isinstance(byte_count, int) else (
                 "The copied document bytes were signed."
             )
-            open_information(
+            open_information_action(
                 self._context,
                 self._frame,
                 "Detached signature created",
                 "SIGNED DOCUMENT\n{}\n\nSIGNATURE SIDECAR\n{}\n\n{}\n"
-                "The original Writer document remains unchanged. Open the Signed_ copy "
-                "when verifying this signature in LibreOffice or another application.".format(
+                "The original Writer document remains unchanged. Verify the matching "
+                "Signed_ document and its .mjksig sidecar.".format(
                     output_path, sidecar, size_text
                 ),
+                "Open Signed File",
+                lambda: open_file(result.get("signed_output_path")),
             )
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
@@ -323,7 +346,18 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 sidecar,
                 details,
             ).strip()
-            open_information(self._context, self._frame, title, message)
+            sidecar_path = result.get("sidecar_path")
+            if sidecar_path and os.path.isfile(sidecar_path):
+                open_information_action(
+                    self._context,
+                    self._frame,
+                    title,
+                    message,
+                    "Open Signature Directory",
+                    lambda: open_directory(os.path.dirname(sidecar_path)),
+                )
+            else:
+                open_information(self._context, self._frame, title, message)
         except DocumentActionError as error:
             self._show_document_error("Could not verify document", error, "VerifyDocument")
         except BridgeError as error:
