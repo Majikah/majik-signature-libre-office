@@ -58,6 +58,8 @@ Signing requires a supported Majik Key account with the private key material req
 
 Recovery backups and encrypted account files are different formats and must not be treated interchangeably. See [Key onboarding](./docs/KEY_ONBOARDING.md) for the format matrix, onboarding UX, Rust/CLI capabilities, and security boundaries.
 
+New local LibreOffice vault files use the passphrase-encrypted `.mjkkey` binary container. Existing encrypted account JSON files remain readable and are migrated after a validated MJKKEY replacement is committed; JSON recovery backups continue to be accepted as imports.
+
 ## Upstream cryptographic projects
 
 - [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary signing and verification implementation.
