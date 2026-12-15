@@ -244,16 +244,21 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         try:
             client = get_bridge_client(self._context)
             result = sign_active_writer_document(self._frame, client)
+            output_path = result.get("signed_output_path") or "the Signed_ output copy"
             sidecar = result.get("sidecar_path") or "the adjacent .mjksig sidecar"
             byte_count = result.get("bytes_processed")
             size_text = "{} bytes were signed.".format(byte_count) if isinstance(byte_count, int) else (
-                "The saved document bytes were signed."
+                "The copied document bytes were signed."
             )
             open_information(
                 self._context,
                 self._frame,
                 "Detached signature created",
-                "{}\n\n{}\nThe original Writer document was not modified.".format(sidecar, size_text),
+                "SIGNED DOCUMENT\n{}\n\nSIGNATURE SIDECAR\n{}\n\n{}\n"
+                "The original Writer document remains unchanged. Open the Signed_ copy "
+                "when verifying this signature in LibreOffice or another application.".format(
+                    output_path, sidecar, size_text
+                ),
             )
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
