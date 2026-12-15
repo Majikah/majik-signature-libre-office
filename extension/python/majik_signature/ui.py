@@ -595,7 +595,7 @@ def open_error(
             log_exception("diagnostic_folder.open_failed", error)
 
 
-def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
+def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None, about_callback=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
@@ -622,9 +622,9 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda: open_information(
             context, frame, "Key management", "The local Rust bridge is not connected.")),
-        "about": lambda: open_information(context, frame, "About Majik Signature",
+        "about": about_callback or (lambda: open_information(context, frame, "About Majik Signature",
             "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"),
+            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")),
     }
     if sign_document_callback is not None:
         callbacks["sign_document"] = sign_document_callback
