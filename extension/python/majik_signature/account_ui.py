@@ -447,10 +447,16 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     if accounts:
         selected = next((i for i, a in enumerate(accounts)
                          if a.get("fingerprint") == selected_fingerprint), 0)
+        account_control = dialog.getControl("accounts")
         try:
-            dialog.getControl("accounts").selectItemPos(selected, True)
-        except Exception:
-            pass
+            account_control.selectItemPos(selected, True)
+            log_diagnostic(
+                "ui.account_manager.initial_selection index={} selected_index={}".format(
+                    selected, account_control.getSelectedItemPos()
+                )
+            )
+        except Exception as error:
+            log_exception("ui.account_manager.initial_selection_failed", error)
         dialog.getControl("empty").setVisible(False)
     else:
         dialog.getControl("accounts").setVisible(False)
@@ -473,8 +479,8 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     selected_index = -1
     try:
         selected_index = dialog.getControl("accounts").getSelectedItemPos()
-    except Exception:
-        pass
+    except Exception as error:
+        log_exception("ui.account_manager.selection_read_failed", error)
     dialog.dispose()
     log_diagnostic(
         "ui.account_manager.result action={} selected_index={}".format(
@@ -491,7 +497,11 @@ def open_account_manager(context, frame, client):
         result = client.request("account_list")
         accounts = result.get("accounts") or []
         selected = result.get("selected_fingerprint")
-        log_diagnostic("bridge.account_list.complete account_count={}".format(len(accounts)))
+        log_diagnostic(
+            "bridge.account_list.complete account_count={} selected_available={}".format(
+                len(accounts), bool(selected)
+            )
+        )
         action, selected_index = _manager_dialog(context, frame, accounts, selected)
         log_diagnostic(
             "account.manager.action action={} selected_index={}".format(action, selected_index)
