@@ -585,10 +585,8 @@ def open_account_manager(context, frame, client):
                 continue
             if not _confirm_typed_phrase(
                 context, frame, "Delete All Majik Keys", "DELETE ALL MY KEYS",
-                "This removes every local encrypted Majik Key account from this device, "
-                "whether locked or unlocked. It does not delete exported .mjkkey files, "
-                "recovery phrases, other backups, or independent trusted-signer records. "
-                "This is not forensic erasure.",
+                "Deletes all local encrypted accounts, locked or unlocked. Exported .mjkkey files "
+                "and external backups are kept.",
             ):
                 continue
             removed = 0
@@ -680,9 +678,8 @@ def open_account_manager(context, frame, client):
             elif action == "delete":
                 if not _confirm_typed_phrase(
                     context, frame, "Delete Majik Key", "DELETE MY KEY",
-                    "This permanently removes this local encrypted account record, "
-                    "whether it is locked or unlocked. It does not delete exported "
-                    ".mjkkey files, recovery phrases, or other backups. This is not forensic erasure.",
+                    "Deletes this local encrypted account, locked or unlocked. Exported .mjkkey files "
+                    "and external backups are kept.",
                 ):
                     continue
                 client.request("account_remove", fingerprint=fingerprint)
