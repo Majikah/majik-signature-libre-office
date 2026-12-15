@@ -12,9 +12,10 @@ The detached-signing workflow signs saved local LibreOffice Writer documents onl
    - pq:ml-dsa-87
 3. Choose Sign Document. The extension asks LibreOffice to store pending edits before resolving the document URL.
 4. The extension accepts only a local `file:` URL and verifies that the resolved source is a regular local file.
-5. The Rust bridge independently validates and opens the file, then streams the exact saved file bytes into the Majik Signature V2 detached batch-signing API.
-6. A detached sidecar named `<original-filename>.mjksig` is created in the same directory. For example, `report.odt.mjksig`.
-7. The original Writer file is not rewritten. If the sidecar already exists, the operation fails and preserves the existing sidecar.
+5. The extension creates a separate byte-for-byte copy in the same directory, prefixed with `Signed_`. For example, `report.odt` becomes `Signed_report.odt`. The copy is created without overwriting an existing file.
+6. The Rust bridge independently validates and opens that copy, then streams its exact bytes into the Majik Signature V2 detached batch-signing API.
+7. A detached sidecar named `<signed-output-filename>.mjksig` is created next to the copy. For example, `Signed_report.odt.mjksig`.
+8. The original Writer file is not rewritten. The Signed_ copy is not opened or modified by the extension after it is copied. Existing Signed_ files and sidecars are never overwritten.
 
 ## Rust and file-safety behavior
 
@@ -29,6 +30,8 @@ The detached-signing workflow signs saved local LibreOffice Writer documents onl
 
 - Writer only; Calc, Impress, and Draw are not enabled.
 - The source document must already have a local file location. The extension saves pending edits but does not show a Save As dialog.
+- The separate `Signed_` copy must not already exist. Rename or move a prior output before signing again; the extension deliberately refuses to overwrite it.
+- Verify the generated sidecar against the corresponding `Signed_` document, not the original document.
 - Live progress UI and in-flight cancellation are not implemented in the current serial JSONL request loop.
 - A persistent trusted-public-key manager, multi-revision archive verification, and sidecar recovery/selection remain follow-on work; see [Writer Detached Verification](./WRITER_VERIFICATION.md).
 - Large-file processing is bounded at 100 GiB, but cancellation and stress tests remain hardening work.
