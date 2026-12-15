@@ -7,7 +7,7 @@ use std::{
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use directories::ProjectDirs;
-use majik_key::{KeyId, MajikKey};
+use majik_key::{KeyId, MajikKey, MajikKeyCreateOptions};
 use serde_json::{json, Value};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
@@ -98,6 +98,7 @@ impl AccountStore {
 
         let mut accounts = BTreeMap::new();
         let mut legacy_files = Vec::new();
+        let mut redundant_legacy_files = Vec::new();
         for path in paths {
             let is_mjkkey = path
                 .extension()
@@ -162,6 +163,7 @@ impl AccountStore {
                         "The local account directory contains duplicate MJKKEY identities.",
                     ));
                 }
+                redundant_legacy_files.push(path);
                 continue;
             }
             if !is_mjkkey {
@@ -191,6 +193,14 @@ impl AccountStore {
                     )
                 })?;
             }
+        }
+        for legacy_path in redundant_legacy_files {
+            fs::remove_file(&legacy_path).map_err(|_| {
+                BridgeError::new(
+                    "account_storage_migration_failed",
+                    "A redundant legacy JSON account file could not be removed after its MJKKEY replacement was validated.",
+                )
+            })?;
         }
 
         Ok(store)
@@ -548,6 +558,12 @@ impl AccountStore {
 
     /// Rename an account without unlocking it and persist the updated binary vault.
     pub(crate) fn rename(&mut self, fingerprint: &str, label: &str) -> Result<Value, BridgeError> {
+        if label.trim().is_empty() || label.chars().count() > 256 {
+            return Err(BridgeError::new(
+                "invalid_account_label",
+                "Key names must contain at least one non-whitespace character and no more than 256 characters.",
+            ));
+        }
         let previous_label = {
             let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
                 BridgeError::new(
@@ -722,6 +738,59 @@ mod tests {
         let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         assert!(store.list().is_empty());
         assert!(store.selected_fingerprint().is_none());
+    }
+
+    #[test]
+    fn encrypted_json_migrates_to_mjkkey_without_changing_live_unlock_state() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let account = MajikKey::create(
+            phrase,
+            "test passphrase",
+            Some("Original label"),
+            &MajikKeyCreateOptions::default(),
+        )
+        .expect("create test account");
+        let fingerprint = account.fingerprint().to_string();
+        let legacy_json = account
+            .to_json_string(true)
+            .expect("serialize encrypted legacy account");
+
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        let summary = store.insert(account).expect("insert account");
+        assert_eq!(summary["locked"], false, "persisting must not lock the live account");
+        assert!(
+            store.accounts.get(&fingerprint).expect("live account").is_unlocked(),
+            "the live account remains unlocked after binary persistence"
+        );
+
+        let binary_path = store.account_path(&fingerprint);
+        assert!(binary_path.exists());
+        let binary = fs::read(&binary_path).expect("read MJKKEY file");
+        assert!(binary.starts_with(b"MJKKEY"));
+
+        // Simulate a pre-migration installation with only the encrypted JSON snapshot.
+        fs::remove_file(&binary_path).expect("remove simulated MJKKEY file");
+        let legacy_path = store.legacy_account_path(&fingerprint);
+        fs::write(&legacy_path, legacy_json).expect("write legacy JSON account");
+        drop(store);
+
+        let mut migrated = AccountStore::open(directory.path().to_path_buf())
+            .expect("load and migrate legacy JSON");
+        assert!(!legacy_path.exists(), "legacy JSON is removed after the binary write");
+        assert!(migrated.account_path(&fingerprint).exists());
+        assert!(migrated.accounts.get(&fingerprint).expect("migrated account").is_locked());
+
+        let renamed = migrated
+            .rename(&fingerprint, "Renamed signing key")
+            .expect("rename while locked");
+        assert_eq!(renamed["label"], "Renamed signing key");
+        drop(migrated);
+
+        let reloaded = AccountStore::open(directory.path().to_path_buf())
+            .expect("reload renamed MJKKEY account");
+        assert_eq!(reloaded.list()[0]["label"], "Renamed signing key");
+        assert!(reloaded.accounts.get(&fingerprint).expect("reloaded account").is_locked());
     }
 
     #[test]
