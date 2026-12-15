@@ -38,7 +38,6 @@ def _set(model, name, value):
 
 def _font_descriptor(height=10, bold=False):
     import uno
-
     descriptor = uno.createUnoStruct("com.sun.star.awt.FontDescriptor")
     descriptor.Name = FONT_NAME
     descriptor.Height = height
@@ -46,9 +45,7 @@ def _font_descriptor(height=10, bold=False):
     return descriptor
 
 
-def _add_control(
-    dialog_model, name, service, x, y, width, height, label="", **properties
-):
+def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
     required_geometry = (
@@ -113,16 +110,8 @@ def _add_brand_logo(dialog_model, context, name, x, y, size):
     if not image_url:
         return False
     _add_control(
-        dialog_model,
-        name,
-        "com.sun.star.awt.UnoControlImageControlModel",
-        x,
-        y,
-        size,
-        size,
-        ImageURL=image_url,
-        ScaleImage=True,
-        Border=0,
+        dialog_model, name, "com.sun.star.awt.UnoControlImageControlModel",
+        x, y, size, size, ImageURL=image_url, ScaleImage=True, Border=0,
     )
     log_diagnostic("ui.brand_logo.added")
     return True
@@ -132,9 +121,7 @@ def _insert_list_items(list_model, items):
     """Populate a UNO list-box model through its XItemList interface."""
     insert_item_text = getattr(list_model, "insertItemText", None)
     if not callable(insert_item_text):
-        raise RuntimeError(
-            "LibreOffice list-box model does not expose XItemList.insertItemText()."
-        )
+        raise RuntimeError("LibreOffice list-box model does not expose XItemList.insertItemText().")
     for index, item in enumerate(items):
         insert_item_text(index, str(item))
 
@@ -187,9 +174,7 @@ def _report_action_error(context, frame, operation, error):
             auto_open_log_folder=True,
         )
     except Exception as report_error:
-        log_exception(
-            "error_dialog.failed while reporting {}".format(code), report_error
-        )
+        log_exception("error_dialog.failed while reporting {}".format(code), report_error)
         try:
             open_diagnostic_log_directory()
         except Exception as folder_error:
@@ -206,19 +191,11 @@ def _listener(dialog, callback, context=None, frame=None, operation="UI action")
             log_diagnostic("ui.action.enter operation={!r}".format(operation))
             try:
                 dialog.endExecute()
-                log_diagnostic(
-                    "ui.action.dialog_end_execute.complete operation={!r}".format(
-                        operation
-                    )
-                )
+                log_diagnostic("ui.action.dialog_end_execute.complete operation={!r}".format(operation))
                 callback()
-                log_diagnostic(
-                    "ui.action.callback.complete operation={!r}".format(operation)
-                )
+                log_diagnostic("ui.action.callback.complete operation={!r}".format(operation))
             except Exception as error:
-                log_exception(
-                    "ui.action.failure operation={!r}".format(operation), error
-                )
+                log_exception("ui.action.failure operation={!r}".format(operation), error)
                 if context is not None:
                     _report_action_error(context, frame, operation, error)
 
@@ -241,9 +218,7 @@ def _create_dialog(context, frame, title, width=190, height=142):
     else:
         log_diagnostic("ui.create_dialog.parent_resolved source=frame_container")
 
-    dialog_model = manager.createInstanceWithContext(
-        "com.sun.star.awt.UnoControlDialogModel", context
-    )
+    dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
     # UnoControlDialogModel geometry uses Map AppFont units, not 1/100 mm.
     if not _set(dialog_model, "Width", width):
@@ -266,9 +241,7 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "BackgroundColor", WARM_BACKGROUND)
     _set(dialog_model, "Closeable", True)
     _set(dialog_model, "Moveable", True)
-    dialog = manager.createInstanceWithContext(
-        "com.sun.star.awt.UnoControlDialog", context
-    )
+    dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     log_diagnostic(
         "ui.create_dialog.services_ready parent_peer={} requested_size={}x{}".format(
             parent is not None, width, height
@@ -366,7 +339,6 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         )
     )
 
-
 def _show(context, frame, title, message):
     """Show a branded information dialog; center the About panel."""
     is_about = title == "About Majik Signature"
@@ -378,113 +350,53 @@ def _show(context, frame, title, message):
         logo_x = (220 - logo_size) // 2
         _add_brand_logo(model, context, "brand_logo", logo_x, 8, logo_size)
         _add_control(
-            model,
-            "brand",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            44,
-            196,
-            16,
-            "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(12, True),
-            Align=1,
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 44, 196, 16, "MAJIK SIGNATURE",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True), Align=1,
         )
         _add_control(
-            model,
-            "tagline",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            62,
-            196,
-            13,
-            "Sign. Verify. Trust the Chain.",
-            TextColor=INK,
-            Align=1,
+            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 62, 196, 13, "Sign. Verify. Trust the Chain.", TextColor=INK, Align=1,
         )
         _add_control(
-            model,
-            "message",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            14,
-            78,
-            192,
-            58,
-            message,
-            TextColor=INK,
-            MultiLine=True,
-            WordBreak=True,
-            Align=1,
-            VerticalAlign=1,
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            14, 78, 192, 58, message,
+            TextColor=INK, MultiLine=True, WordBreak=True, Align=1, VerticalAlign=1,
         )
         _add_control(
-            model,
-            "close",
-            "com.sun.star.awt.UnoControlButtonModel",
-            87,
-            144,
-            46,
-            16,
-            "Close",
-            DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE,
-            TextColor=WHITE,
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            87, 144, 46, 16, "Close", DefaultButton=True,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
     else:
         dialog, model, toolkit, parent = _create_dialog(
             context, frame, title, width=178, height=104
         )
         _add_control(
-            model,
-            "brand",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            10,
-            150,
-            13,
-            "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(12, True),
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 10, 150, 13, "MAJIK SIGNATURE",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
         )
         _add_control(
-            model,
-            "message",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            31,
-            152,
-            43,
-            message,
-            TextColor=INK,
-            MultiLine=True,
-            VerticalAlign=1,
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 31, 152, 43, message, TextColor=INK, MultiLine=True, VerticalAlign=1,
         )
         _add_control(
-            model,
-            "close",
-            "com.sun.star.awt.UnoControlButtonModel",
-            118,
-            78,
-            46,
-            16,
-            "Close",
-            DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE,
-            TextColor=WHITE,
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            118, 78, 46, 16, "Close", DefaultButton=True,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
 
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("close").addActionListener(
-        _listener(dialog, lambda: None, context, frame, "information close")
-    )
+    dialog.getControl("close").addActionListener(_listener(
+        dialog, lambda: None, context, frame, "information close"
+    ))
     try:
         log_diagnostic("ui.information.execute.begin about={}".format(is_about))
         dialog.execute()
         log_diagnostic("ui.information.execute.complete about={}".format(is_about))
     finally:
         dialog.dispose()
-
-
 def open_information(context, frame, title, message):
     """Show a small branded information dialog."""
     _show(context, frame, title, message)
@@ -513,136 +425,66 @@ def open_error(
             context, frame, title, width=250, height=207
         )
         _add_control(
-            model,
-            "brand",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            8,
-            226,
-            13,
-            "MAJIK SIGNATURE  ·  ERROR REPORT",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(12, True),
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 8, 226, 13, "MAJIK SIGNATURE  ·  ERROR REPORT",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
         )
         _add_control(
-            model,
-            "heading",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            27,
-            226,
-            12,
-            "WE COULDN'T COMPLETE THIS ACTION",
-            TextColor=INK,
-            FontDescriptor=_font_descriptor(10, True),
+            model, "heading", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 27, 226, 12, "WE COULDN'T COMPLETE THIS ACTION",
+            TextColor=INK, FontDescriptor=_font_descriptor(10, True),
         )
         _add_control(
-            model,
-            "code",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            42,
-            226,
-            13,
-            "ERROR CODE   {}".format(error_code),
-            TextColor=0x9B3426,
-            FontDescriptor=_font_descriptor(10, True),
+            model, "code", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 42, 226, 13, "ERROR CODE   {}".format(error_code),
+            TextColor=0x9B3426, FontDescriptor=_font_descriptor(10, True),
         )
         _add_control(
-            model,
-            "message",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            59,
-            226,
-            32,
-            str(message)[:900],
-            TextColor=INK,
-            MultiLine=True,
-            WordBreak=True,
-            VerticalAlign=1,
+            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 59, 226, 32, str(message)[:900],
+            TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
         )
         _add_control(
-            model,
-            "technical_heading",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            96,
-            226,
-            11,
-            "TECHNICAL EXPLANATION",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(9, True),
+            model, "technical_heading", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 96, 226, 11, "TECHNICAL EXPLANATION",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(9, True),
         )
         _add_control(
-            model,
-            "technical",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            109,
-            226,
-            40,
-            str(technical_details)[:1100],
-            TextColor=MUTED_INK,
-            MultiLine=True,
-            WordBreak=True,
-            VerticalAlign=1,
+            model, "technical", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 109, 226, 40, str(technical_details)[:1100],
+            TextColor=MUTED_INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
         )
         _add_control(
-            model,
-            "log_path",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            153,
-            226,
-            20,
+            model, "log_path", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 153, 226, 20,
             "DIAGNOSTIC LOG\n{}".format(log_path),
-            TextColor=MUTED_INK,
-            MultiLine=True,
-            WordBreak=True,
+            TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
         )
         if auto_open_log_folder:
             _add_control(
-                model,
-                "auto_open_note",
-                "com.sun.star.awt.UnoControlFixedTextModel",
-                12,
-                175,
-                226,
-                10,
+                model, "auto_open_note", "com.sun.star.awt.UnoControlFixedTextModel",
+                12, 175, 226, 10,
                 "The diagnostics folder will open after you close this message.",
                 TextColor=MUTED_INK,
             )
         _add_control(
-            model,
-            "open_logs",
-            "com.sun.star.awt.UnoControlButtonModel",
-            12,
-            184,
-            96,
-            16,
-            "Open Log Folder",
-            BackgroundColor=WARM_SURFACE,
-            TextColor=INK,
+            model, "open_logs", "com.sun.star.awt.UnoControlButtonModel",
+            12, 184, 96, 16, "Open Log Folder",
+            BackgroundColor=WARM_SURFACE, TextColor=INK,
         )
         _add_control(
-            model,
-            "close",
-            "com.sun.star.awt.UnoControlButtonModel",
-            184,
-            184,
-            54,
-            16,
-            "Close",
+            model, "close", "com.sun.star.awt.UnoControlButtonModel",
+            184, 184, 54, 16, "Close",
             DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE,
-            TextColor=WHITE,
+            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
         _activate_dialog(dialog, model, toolkit, parent)
         dialog.getControl("open_logs").addActionListener(
             _listener(dialog, lambda: state.update(open_logs=True))
         )
-        dialog.getControl("close").addActionListener(_listener(dialog, lambda: None))
+        dialog.getControl("close").addActionListener(
+            _listener(dialog, lambda: None)
+        )
         log_diagnostic("ui.error_dialog.execute.begin code={}".format(error_code))
         dialog.execute()
         log_diagnostic("ui.error_dialog.execute.complete code={}".format(error_code))
@@ -656,137 +498,41 @@ def open_error(
     if state["open_logs"] or auto_open_log_folder:
         try:
             opened_directory = open_diagnostic_log_directory()
-            log_diagnostic(
-                "diagnostic_folder.opened path={!r}".format(opened_directory)
-            )
+            log_diagnostic("diagnostic_folder.opened path={!r}".format(opened_directory))
         except Exception as error:
             log_exception("diagnostic_folder.open_failed", error)
 
 
-def open_home(
-    context,
-    frame,
-    status_text=None,
-    manage_keys_callback=None,
-    sign_document_callback=None,
-    verify_document_callback=None,
-    manage_trust_callback=None,
-):
+def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
     """Show the initial Majik Signature command center."""
-    dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Majik Signature", width=206, height=194
-    )
+    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
     if has_logo:
-        _add_control(
-            model,
-            "brand",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            58,
-            12,
-            136,
-            15,
-            "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model,
-            "tagline",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            58,
-            30,
-            136,
-            12,
-            "Sign. Verify. Trust the Chain.",
-            TextColor=INK,
-        )
+        _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 58, 12, 136, 15,
+            "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
+        _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 58, 30, 136, 12,
+            "Sign. Verify. Trust the Chain.", TextColor=INK)
     else:
-        _add_control(
-            model,
-            "brand",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            9,
-            180,
-            15,
-            "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE,
-            FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model,
-            "tagline",
-            "com.sun.star.awt.UnoControlFixedTextModel",
-            12,
-            27,
-            180,
-            12,
-            "Sign. Verify. Trust the Chain.",
-            TextColor=INK,
-        )
-    _add_control(
-        model,
-        "status_panel",
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        12,
-        47,
-        180,
-        37,
-        status_text
-        or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
-        BackgroundColor=WARM_SURFACE,
-        TextColor=MUTED_INK,
-        MultiLine=True,
-    )
+        _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
+            "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
+        _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
+            "Sign. Verify. Trust the Chain.", TextColor=INK)
+    _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
+        status_text or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
+        BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
     actions = (
         ("manage_keys", "Manage Keys", 12, 94, 84, 19, True),
-        (
-            "sign_document",
-            "Sign Document",
-            104,
-            94,
-            88,
-            19,
-            sign_document_callback is not None,
-        ),
-        (
-            "verify_document",
-            "Verify Document",
-            12,
-            119,
-            88,
-            19,
-            verify_document_callback is not None,
-        ),
+        ("sign_document", "Sign Document", 104, 94, 88, 19, sign_document_callback is not None),
+        ("verify_document", "Verify Document", 12, 119, 88, 19, verify_document_callback is not None),
         ("about", "About", 104, 119, 88, 19, True),
-        (
-            "manage_trust",
-            "Manage Trusted Signers",
-            12,
-            145,
-            180,
-            19,
-            manage_trust_callback is not None,
-        ),
+        ("manage_trust", "Manage Trusted Signers", 12, 145, 180, 19, manage_trust_callback is not None),
     )
     callbacks = {
-        "manage_keys": manage_keys_callback
-        or (
-            lambda: open_information(
-                context,
-                frame,
-                "Key management",
-                "The local Rust bridge is not connected.",
-            )
-        ),
-        "about": lambda: open_information(
-            context,
-            frame,
-            "About Majik Signature",
+        "manage_keys": manage_keys_callback or (lambda: open_information(
+            context, frame, "Key management", "The local Rust bridge is not connected.")),
+        "about": lambda: open_information(context, frame, "About Majik Signature",
             "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0",
-        ),
+            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"),
     }
     if sign_document_callback is not None:
         callbacks["sign_document"] = sign_document_callback
@@ -795,48 +541,17 @@ def open_home(
     if manage_trust_callback is not None:
         callbacks["manage_trust"] = manage_trust_callback
     for name, label, x, y, width, height, enabled in actions:
-        _add_control(
-            model,
-            name,
-            "com.sun.star.awt.UnoControlButtonModel",
-            x,
-            y,
-            width,
-            height,
-            label,
-            Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
-            TextColor=WHITE if enabled else MUTED_INK,
-        )
-    _add_control(
-        model,
-        "footer",
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        12,
-        171,
-        180,
-        10,
-        "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA",
-        TextColor=MUTED_INK,
-    )
+        _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel", x, y, width, height, label,
+            Enabled=enabled, BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
+            TextColor=WHITE if enabled else MUTED_INK)
+    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 171, 180, 10,
+        "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
     try:
         _activate_dialog(dialog, model, toolkit, parent)
-        for name in (
-            "manage_keys",
-            "sign_document",
-            "verify_document",
-            "manage_trust",
-            "about",
-        ):
+        for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
             if name in callbacks:
                 dialog.getControl(name).addActionListener(
-                    _listener(
-                        dialog,
-                        callbacks[name],
-                        context,
-                        frame,
-                        "dashboard button {}".format(name),
-                    )
+                    _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
                 )
         log_diagnostic("ui.dashboard.execute.begin")
         dialog.execute()
