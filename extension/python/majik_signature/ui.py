@@ -172,6 +172,45 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
     if not dialog.setModel(dialog_model):
         raise RuntimeError("LibreOffice rejected the Majik Signature dialog model.")
 
+    # Set bounds on the *control*, not only on its model, before createPeer().
+    # LibreOffice's UnoControl.createPeer() builds the native WindowDescriptor
+    # from the control's current getPosSize(); without this call the control can
+    # retain its default 32767x32767 bounds even when the model has valid sizes.
+    model_width = int(dialog_model.getPropertyValue("Width"))
+    model_height = int(dialog_model.getPropertyValue("Height"))
+    if model_width <= 0 or model_height <= 0:
+        raise RuntimeError(
+            "LibreOffice returned invalid dialog model dimensions ({}x{}).".format(
+                model_width, model_height
+            )
+        )
+
+    log_diagnostic(
+        "ui.dialog.bounds.pre_peer.begin requested={}x{}".format(
+            model_width, model_height
+        )
+    )
+    dialog.setPosSize(0, 0, model_width, model_height, 15)
+    configured_bounds = dialog.getPosSize()
+    if (
+        configured_bounds.Width != model_width
+        or configured_bounds.Height != model_height
+    ):
+        raise RuntimeError(
+            "LibreOffice did not retain the requested pre-peer dialog bounds "
+            "({}x{} instead of {}x{}).".format(
+                configured_bounds.Width,
+                configured_bounds.Height,
+                model_width,
+                model_height,
+            )
+        )
+    log_diagnostic(
+        "ui.dialog.bounds.pre_peer.complete size={}x{}".format(
+            configured_bounds.Width, configured_bounds.Height
+        )
+    )
+
     log_diagnostic(
         "ui.dialog.create_peer.begin parent_peer={} mode={}".format(
             parent is not None, parent_mode
@@ -184,23 +223,22 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         raise RuntimeError("LibreOffice did not create a native peer for the dialog.")
 
     bounds = dialog.getPosSize()
-    if bounds.Width <= 0 or bounds.Height <= 0:
-        model_width = int(dialog_model.getPropertyValue("Width"))
-        model_height = int(dialog_model.getPropertyValue("Height"))
+    if bounds.Width != model_width or bounds.Height != model_height:
         log_diagnostic(
-            "ui.dialog.peer.zero_size native={}x{} model={}x{}".format(
+            "ui.dialog.peer_size.mismatch native={}x{} requested={}x{}".format(
                 bounds.Width, bounds.Height, model_width, model_height
             )
         )
-        # A few VCL hosts do not apply the dialog-model dimensions to the
-        # native peer until an explicit XWindow::setPosSize call.
+        # Repair once after peer creation as a defensive fallback, but never
+        # allow an unverified native size to enter the modal paint loop.
         dialog.setPosSize(0, 0, model_width, model_height, 15)
         bounds = dialog.getPosSize()
 
-    if bounds.Width <= 0 or bounds.Height <= 0:
+    if bounds.Width != model_width or bounds.Height != model_height:
         raise RuntimeError(
-            "LibreOffice created a dialog with a non-positive native size ({}x{}).".format(
-                bounds.Width, bounds.Height
+            "LibreOffice created a dialog with unexpected native bounds "
+            "({}x{}; expected {}x{}).".format(
+                bounds.Width, bounds.Height, model_width, model_height
             )
         )
 
@@ -209,7 +247,6 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
             bounds.Width, bounds.Height
         )
     )
-
 
 def _show(context, frame, title, message):
     dialog, model, toolkit, parent = _create_dialog(context, frame, title, width=178, height=104)
