@@ -60,23 +60,104 @@ class UnoFrameHelpersTests(unittest.TestCase):
     def test_returns_none_when_frame_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
 
-    def test_dialog_activation_allows_null_parent_for_toolkit_desktop_default(self):
+    def test_dialog_bounds_are_set_before_peer_creation_with_null_parent(self):
         toolkit = object()
-        model = types.SimpleNamespace()
+        model_width = 17800
+        model_height = 10400
+        model = types.SimpleNamespace(
+            getPropertyValue=lambda name: {
+                "Width": model_width,
+                "Height": model_height,
+            }[name]
+        )
         peer = object()
-        bounds = types.SimpleNamespace(Width=640, Height=480)
+        state = {"width": 32767, "height": 32767}
         calls = []
+
+        def set_model(value):
+            calls.append("setModel")
+            return True
+
+        def set_pos_size(x, y, width, height, flags):
+            calls.append(("setPosSize", width, height, flags))
+            state["width"] = width
+            state["height"] = height
+
+        def create_peer(actual_toolkit, parent):
+            # The native peer descriptor must already have the requested
+            # geometry when createPeer is entered.
+            calls.append(("createPeer", actual_toolkit, parent))
+            self.assertEqual(state, {"width": model_width, "height": model_height})
+
         dialog = types.SimpleNamespace(
-            setModel=lambda value: True,
-            createPeer=lambda actual_toolkit, parent: calls.append((actual_toolkit, parent)),
+            setModel=set_model,
+            setPosSize=set_pos_size,
+            createPeer=create_peer,
             getPeer=lambda: peer,
-            getPosSize=lambda: bounds,
+            getPosSize=lambda: types.SimpleNamespace(
+                Width=state["width"], Height=state["height"]
+            ),
         )
 
         with patch("majik_signature.ui.log_diagnostic"):
             _activate_dialog(dialog, model, toolkit, None)
 
-        self.assertEqual(calls, [(toolkit, None)])
+        self.assertEqual(
+            calls,
+            [
+                "setModel",
+                ("setPosSize", model_width, model_height, 15),
+                ("createPeer", toolkit, None),
+            ],
+        )
+        self.assertEqual(state, {"width": model_width, "height": model_height})
+
+    def test_dialog_activation_repairs_native_bounds_after_peer_creation(self):
+        toolkit = object()
+        model_width = 20600
+        model_height = 19400
+        model = types.SimpleNamespace(
+            getPropertyValue=lambda name: {
+                "Width": model_width,
+                "Height": model_height,
+            }[name]
+        )
+        state = {"width": 32767, "height": 32767}
+        peer = object()
+        calls = []
+
+        def create_peer(actual_toolkit, parent):
+            calls.append("createPeer")
+            state["width"] = 32767
+            state["height"] = 32767
+
+        def set_pos_size(x, y, width, height, flags):
+            calls.append(("setPosSize", width, height, flags))
+            state["width"] = width
+            state["height"] = height
+
+        dialog = types.SimpleNamespace(
+            setModel=lambda value: True,
+            setPosSize=set_pos_size,
+            createPeer=create_peer,
+            getPeer=lambda: peer,
+            getPosSize=lambda: types.SimpleNamespace(
+                Width=state["width"], Height=state["height"]
+            ),
+        )
+
+        with patch("majik_signature.ui.log_diagnostic"):
+            _activate_dialog(dialog, model, toolkit, object())
+
+        self.assertEqual(state, {"width": model_width, "height": model_height})
+        self.assertEqual(
+            calls,
+            [
+                ("setPosSize", model_width, model_height, 15),
+                "createPeer",
+                ("setPosSize", model_width, model_height, 15),
+            ],
+        )
 
     def test_error_codes_are_stable_and_namespaced(self):
         self.assertEqual(
