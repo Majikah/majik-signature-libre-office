@@ -7,7 +7,12 @@ import types
 import unittest
 from unittest.mock import patch
 
-from majik_signature.ui import _activate_dialog
+from majik_signature.ui import (
+    _activate_dialog,
+    _add_control,
+    _appfont_size_to_pixels,
+    _insert_list_items,
+)
 from majik_signature.uno_helpers import (
     diagnostic_log_path,
     frame_from_initialization_arguments,
@@ -60,10 +65,43 @@ class UnoFrameHelpersTests(unittest.TestCase):
     def test_returns_none_when_frame_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
 
-    def test_dialog_bounds_are_set_before_peer_creation_with_null_parent(self):
-        toolkit = object()
-        model_width = 17800
-        model_height = 10400
+    def _fake_toolkit(self, calls=None):
+        calls = calls if calls is not None else []
+
+        class Device:
+            def convertSizeToPixel(self, size, unit):
+                calls.append(("convertSizeToPixel", size.Width, size.Height, unit))
+                return types.SimpleNamespace(
+                    Width=size.Width * 2,
+                    Height=size.Height * 2,
+                )
+
+            def dispose(self):
+                calls.append("device.dispose")
+
+        return types.SimpleNamespace(
+            createScreenCompatibleDevice=lambda width, height: Device()
+        )
+
+    def _fake_uno_module(self):
+        def create_struct(name):
+            self.assertEqual(name, "com.sun.star.awt.Size")
+            return types.SimpleNamespace(Width=0, Height=0)
+
+        return types.SimpleNamespace(
+            createUnoStruct=create_struct,
+            getConstantByName=lambda name: 17,
+        )
+
+    def test_appfont_size_uses_libreoffice_device_conversion(self):
+        toolkit = self._fake_toolkit()
+        with patch.dict(sys.modules, {"uno": self._fake_uno_module()}):
+            self.assertEqual(_appfont_size_to_pixels(toolkit, 178, 104), (356, 208))
+
+    def test_dialog_bounds_are_converted_to_pixels_before_peer_creation(self):
+        toolkit = self._fake_toolkit()
+        model_width = 178
+        model_height = 104
         model = types.SimpleNamespace(
             getPropertyValue=lambda name: {
                 "Width": model_width,
@@ -84,10 +122,8 @@ class UnoFrameHelpersTests(unittest.TestCase):
             state["height"] = height
 
         def create_peer(actual_toolkit, parent):
-            # The native peer descriptor must already have the requested
-            # geometry when createPeer is entered.
             calls.append(("createPeer", actual_toolkit, parent))
-            self.assertEqual(state, {"width": model_width, "height": model_height})
+            self.assertEqual(state, {"width": 356, "height": 208})
 
         dialog = types.SimpleNamespace(
             setModel=set_model,
@@ -99,23 +135,26 @@ class UnoFrameHelpersTests(unittest.TestCase):
             ),
         )
 
-        with patch("majik_signature.ui.log_diagnostic"):
+        with (
+            patch("majik_signature.ui.log_diagnostic"),
+            patch.dict(sys.modules, {"uno": self._fake_uno_module()}),
+        ):
             _activate_dialog(dialog, model, toolkit, None)
 
         self.assertEqual(
             calls,
             [
                 "setModel",
-                ("setPosSize", model_width, model_height, 15),
+                ("setPosSize", 356, 208, 15),
                 ("createPeer", toolkit, None),
             ],
         )
-        self.assertEqual(state, {"width": model_width, "height": model_height})
+        self.assertEqual(state, {"width": 356, "height": 208})
 
     def test_dialog_activation_repairs_native_bounds_after_peer_creation(self):
-        toolkit = object()
-        model_width = 20600
-        model_height = 19400
+        toolkit = self._fake_toolkit()
+        model_width = 206
+        model_height = 194
         model = types.SimpleNamespace(
             getPropertyValue=lambda name: {
                 "Width": model_width,
@@ -146,18 +185,58 @@ class UnoFrameHelpersTests(unittest.TestCase):
             ),
         )
 
-        with patch("majik_signature.ui.log_diagnostic"):
+        with (
+            patch("majik_signature.ui.log_diagnostic"),
+            patch.dict(sys.modules, {"uno": self._fake_uno_module()}),
+        ):
             _activate_dialog(dialog, model, toolkit, object())
 
-        self.assertEqual(state, {"width": model_width, "height": model_height})
+        self.assertEqual(state, {"width": 412, "height": 388})
         self.assertEqual(
             calls,
             [
-                ("setPosSize", model_width, model_height, 15),
+                ("setPosSize", 412, 388, 15),
                 "createPeer",
-                ("setPosSize", model_width, model_height, 15),
+                ("setPosSize", 412, 388, 15),
             ],
         )
+
+    def test_add_control_keeps_dialog_geometry_in_appfont_units(self):
+        values = {}
+        control = types.SimpleNamespace(
+            setPropertyValue=lambda name, value: values.__setitem__(name, value)
+        )
+        inserted = {}
+        dialog_model = types.SimpleNamespace(
+            createInstance=lambda service: control,
+            insertByName=lambda name, value: inserted.__setitem__(name, value),
+        )
+
+        _add_control(
+            dialog_model,
+            "probe",
+            "com.sun.star.awt.UnoControlFixedTextModel",
+            12,
+            10,
+            150,
+            13,
+            "Probe",
+            FontDescriptor=object(),
+        )
+
+        self.assertEqual(
+            {key: values[key] for key in ("PositionX", "PositionY", "Width", "Height")},
+            {"PositionX": 12, "PositionY": 10, "Width": 150, "Height": 13},
+        )
+        self.assertIs(inserted["probe"], control)
+
+    def test_list_items_are_inserted_through_xitemlist(self):
+        calls = []
+        list_model = types.SimpleNamespace(
+            insertItemText=lambda position, label: calls.append((position, label))
+        )
+        _insert_list_items(list_model, ("Account A", "Account B"))
+        self.assertEqual(calls, [(0, "Account A"), (1, "Account B")])
 
     def test_error_codes_are_stable_and_namespaced(self):
         self.assertEqual(
