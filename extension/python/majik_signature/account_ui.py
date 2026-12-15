@@ -584,7 +584,9 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
                 def disposing(self, event):
                     return None
 
-            account_control.addItemListener(AccountSelectionListener())
+            # Keep the UNO proxy alive for the complete lifetime of the modal dialog.
+            selection_listener = AccountSelectionListener()
+            account_control.addItemListener(selection_listener)
         except Exception as error:
             log_exception("ui.account_manager.selection_listener_failed", error)
         sync_selection()
