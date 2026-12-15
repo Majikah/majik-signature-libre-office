@@ -12,6 +12,7 @@ from .ui import (
     _add_control,
     _create_dialog,
     _font_descriptor,
+    _insert_list_items,
     _show,
     open_error,
 )
@@ -94,22 +95,22 @@ def _manager_dialog(context, frame, accounts, trusted_signers):
         model, "account_label", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 54, 296, 11, "LOCAL MAJIK KEY ACCOUNTS", TextColor=INK,
     )
-    _add_control(
+    account_list = _add_control(
         model, "accounts", "com.sun.star.awt.UnoControlListBoxModel",
         12, 67, 296, 49,
-        StringItemList=tuple(_account_label(item) for item in accounts),
         MultiSelection=False, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
+    _insert_list_items(account_list, (_account_label(item) for item in accounts))
     _add_control(
         model, "trusted_label", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 122, 296, 11, "PINNED TRUSTED SIGNERS", TextColor=INK,
     )
-    _add_control(
+    trusted_list = _add_control(
         model, "trusted", "com.sun.star.awt.UnoControlListBoxModel",
         12, 135, 296, 48,
-        StringItemList=tuple(_trusted_signer_label(item) for item in trusted_signers),
         MultiSelection=False, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
+    _insert_list_items(trusted_list, (_trusted_signer_label(item) for item in trusted_signers))
     actions = (
         ("trust", "Trust account", 12, 190, 80, bool(accounts)),
         ("remove", "Remove trust", 98, 190, 80, bool(trusted_signers)),
