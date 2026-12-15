@@ -8,6 +8,15 @@ import time
 import uno
 
 
+EXTENSION_PYTHON = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "extension", "python")
+)
+if EXTENSION_PYTHON not in sys.path:
+    sys.path.insert(0, EXTENSION_PYTHON)
+
+from majik_signature.uno_helpers import window_peer_from_frame
+
+
 UNO_URL = "uno:socket,host=127.0.0.1,port=2002;urp;StarOffice.ComponentContext"
 COMMAND_URL = "org.majikah.majiksignature:Home"
 DIAGNOSTIC_URL = "org.majikah.majiksignature:DiagnosticProbe"
@@ -46,6 +55,21 @@ def main():
         frame = document.getCurrentController().getFrame()
         if os.path.exists(DIAGNOSTIC_LOG):
             os.remove(DIAGNOSTIC_LOG)
+
+        toolkit = service_manager.createInstanceWithContext(
+            "com.sun.star.awt.Toolkit", context
+        )
+        dialog_parent = window_peer_from_frame(frame, toolkit)
+        if dialog_parent is None:
+            # This workflow deliberately starts LibreOffice with --headless.
+            # Headless VCL has no native desktop window to parent a visible
+            # dialog to; that is not a failure of the non-visual dispatch test.
+            print(
+                "No native XWindowPeer is exposed in headless mode; "
+                "interactive dialog peer validation is a desktop-only test."
+            )
+        else:
+            print("UNO dialog parent peer resolved from frame or toolkit desktop.")
         transformer = service_manager.createInstanceWithContext(
             "com.sun.star.util.URLTransformer", context
         )

@@ -46,10 +46,19 @@ def _font_descriptor(height=10, bold=False):
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
-    _set(control, "PositionX", x * 100)
-    _set(control, "PositionY", y * 100)
-    _set(control, "Width", width * 100)
-    _set(control, "Height", height * 100)
+    required_geometry = (
+        ("PositionX", x * 100),
+        ("PositionY", y * 100),
+        ("Width", width * 100),
+        ("Height", height * 100),
+    )
+    for property_name, property_value in required_geometry:
+        if not _set(control, property_name, property_value):
+            raise RuntimeError(
+                "LibreOffice rejected required dialog control geometry property {!r}.".format(
+                    property_name
+                )
+            )
     if label:
         _set(control, "Label", label)
     for key, value in properties.items():
@@ -112,26 +121,86 @@ def _listener(dialog, callback, context=None, frame=None, operation="UI action")
 def _create_dialog(context, frame, title, width=190, height=142):
     log_diagnostic("ui.create_dialog.begin title={!r}".format(title))
     manager = context.ServiceManager
+    toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
+    parent = window_peer_from_frame(frame, toolkit)
+    if parent is None:
+        raise RuntimeError(
+            "LibreOffice did not provide a usable XWindowPeer for the dialog parent."
+        )
+    log_diagnostic("ui.create_dialog.parent_resolved")
+
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
-    _set(dialog_model, "Width", width * 100)
-    _set(dialog_model, "Height", height * 100)
+    if not _set(dialog_model, "Width", width * 100):
+        raise RuntimeError("LibreOffice rejected the required dialog width.")
+    if not _set(dialog_model, "Height", height * 100):
+        raise RuntimeError("LibreOffice rejected the required dialog height.")
+
+    model_width = int(dialog_model.getPropertyValue("Width"))
+    model_height = int(dialog_model.getPropertyValue("Height"))
+    if model_width <= 0 or model_height <= 0:
+        raise RuntimeError(
+            "LibreOffice returned invalid dialog model dimensions ({}x{}).".format(
+                model_width, model_height
+            )
+        )
+    log_diagnostic(
+        "ui.dialog.model_size verified={}x{}".format(model_width, model_height)
+    )
+
     _set(dialog_model, "BackgroundColor", WARM_BACKGROUND)
     _set(dialog_model, "Closeable", True)
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
-    toolkit = manager.createInstanceWithContext("com.sun.star.awt.Toolkit", context)
-    parent = window_peer_from_frame(frame)
-    log_diagnostic("ui.create_dialog.services_ready parent_peer={}".format(parent is not None))
+    log_diagnostic(
+        "ui.create_dialog.services_ready parent_peer=True requested_size={}x{}".format(
+            width * 100, height * 100
+        )
+    )
     return dialog, dialog_model, toolkit, parent
 
 
 def _activate_dialog(dialog, dialog_model, toolkit, parent):
+    if parent is None:
+        raise RuntimeError("A non-null XWindowPeer is required to create a Majik Signature dialog.")
+
     log_diagnostic("ui.dialog.set_model.begin")
-    dialog.setModel(dialog_model)
-    log_diagnostic("ui.dialog.create_peer.begin parent_peer={}".format(parent is not None))
+    if not dialog.setModel(dialog_model):
+        raise RuntimeError("LibreOffice rejected the Majik Signature dialog model.")
+
+    log_diagnostic("ui.dialog.create_peer.begin parent_peer=True")
     dialog.createPeer(toolkit, parent)
-    log_diagnostic("ui.dialog.create_peer.complete")
+
+    peer = dialog.getPeer()
+    if peer is None:
+        raise RuntimeError("LibreOffice did not create a native peer for the dialog.")
+
+    bounds = dialog.getPosSize()
+    if bounds.Width <= 0 or bounds.Height <= 0:
+        model_width = int(dialog_model.getPropertyValue("Width"))
+        model_height = int(dialog_model.getPropertyValue("Height"))
+        log_diagnostic(
+            "ui.dialog.peer.zero_size native={}x{} model={}x{}".format(
+                bounds.Width, bounds.Height, model_width, model_height
+            )
+        )
+        # A few VCL hosts do not apply the dialog-model dimensions to the
+        # native peer until an explicit XWindow::setPosSize call.
+        dialog.setPosSize(0, 0, model_width, model_height, 15)
+        bounds = dialog.getPosSize()
+
+    if bounds.Width <= 0 or bounds.Height <= 0:
+        raise RuntimeError(
+            "LibreOffice created a dialog with a non-positive native size ({}x{}).".format(
+                bounds.Width, bounds.Height
+            )
+        )
+
+    log_diagnostic(
+        "ui.dialog.create_peer.complete native_peer=True size={}x{}".format(
+            bounds.Width, bounds.Height
+        )
+    )
 
 
 def _show(context, frame, title, message):
@@ -294,11 +363,17 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
             TextColor=WHITE if enabled else MUTED_INK)
     _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 171, 180, 10,
         "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
-    _activate_dialog(dialog, model, toolkit, parent)
-    for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
-        if name in callbacks:
-            dialog.getControl(name).addActionListener(
-                _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
-            )
-    dialog.execute()
-    dialog.dispose()
+    try:
+        _activate_dialog(dialog, model, toolkit, parent)
+        for name in ("manage_keys", "sign_document", "verify_document", "manage_trust", "about"):
+            if name in callbacks:
+                dialog.getControl(name).addActionListener(
+                    _listener(dialog, callbacks[name], context, frame, "dashboard button {}".format(name))
+                )
+        log_diagnostic("ui.dashboard.execute.begin")
+        dialog.execute()
+        log_diagnostic("ui.dashboard.execute.complete")
+    finally:
+        log_diagnostic("ui.dashboard.dispose.begin")
+        dialog.dispose()
+        log_diagnostic("ui.dashboard.dispose.complete")

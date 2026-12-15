@@ -57,6 +57,60 @@ class UnoFrameHelpersTests(unittest.TestCase):
         with patch.dict(sys.modules, modules):
             self.assertIs(window_peer_from_frame(frame), peer)
 
+    def test_falls_back_to_toolkit_desktop_peer_when_frame_peer_is_unavailable(self):
+        peer_type = type("XWindowPeer", (), {})
+        desktop_peer = object()
+        container_window = object()
+        frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
+        uno_module = types.ModuleType("uno")
+        uno_module.queryInterface = lambda interface, window: None
+        awt_module = types.ModuleType("com.sun.star.awt")
+        awt_module.XWindowPeer = peer_type
+        modules = {
+            "uno": uno_module,
+            "com": types.ModuleType("com"),
+            "com.sun": types.ModuleType("com.sun"),
+            "com.sun.star": types.ModuleType("com.sun.star"),
+            "com.sun.star.awt": awt_module,
+        }
+        for name in ("com", "com.sun", "com.sun.star"):
+            modules[name].__path__ = []
+        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: desktop_peer)
+
+        with patch.dict(sys.modules, modules):
+            self.assertIs(window_peer_from_frame(frame, toolkit), desktop_peer)
+
+    def test_prefers_frame_peer_over_toolkit_desktop_peer(self):
+        peer_type = type("XWindowPeer", (), {})
+        frame_peer = object()
+        desktop_peer = object()
+        container_window = object()
+        frame = types.SimpleNamespace(getContainerWindow=lambda: container_window)
+        uno_module = types.ModuleType("uno")
+        uno_module.queryInterface = lambda interface, window: frame_peer
+        awt_module = types.ModuleType("com.sun.star.awt")
+        awt_module.XWindowPeer = peer_type
+        modules = {
+            "uno": uno_module,
+            "com": types.ModuleType("com"),
+            "com.sun": types.ModuleType("com.sun"),
+            "com.sun.star": types.ModuleType("com.sun.star"),
+            "com.sun.star.awt": awt_module,
+        }
+        for name in ("com", "com.sun", "com.sun.star"):
+            modules[name].__path__ = []
+        toolkit = types.SimpleNamespace(
+            getDesktopWindow=lambda: self.fail("desktop fallback should not be used")
+        )
+
+        with patch.dict(sys.modules, modules):
+            self.assertIs(window_peer_from_frame(frame, toolkit), frame_peer)
+
+    def test_uses_toolkit_desktop_peer_when_frame_is_unavailable(self):
+        desktop_peer = object()
+        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: desktop_peer)
+        self.assertIs(window_peer_from_frame(None, toolkit), desktop_peer)
+
     def test_error_codes_are_stable_and_namespaced(self):
         self.assertEqual(
             stable_error_code("bridge", "bridge_timeout"),
@@ -122,6 +176,10 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
         self.assertEqual(opened, expected_directory)
         startfile.assert_called_once_with(expected_directory)
+
+    def test_returns_none_when_headless_toolkit_has_no_desktop_peer(self):
+        toolkit = types.SimpleNamespace(getDesktopWindow=lambda: None)
+        self.assertIsNone(window_peer_from_frame(None, toolkit))
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))
