@@ -27,7 +27,7 @@ COMPONENT_PATH = "python/majik_signature/component.py"
 MAX_PACKAGE_FILE_BYTES = 128 * 1024 * 1024
 LOGO_RELATIVE_PATH = "assets/icon.png"
 LOGO_MEDIA_TYPE = "image/png"
-PNG_SIGNATURE = b"\\x89PNG\\r\\n\\x1a\\n"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_LOGO_BYTES = 16 * 1024 * 1024
 
 
