@@ -87,11 +87,15 @@ def _brand_logo_url(context):
             log_diagnostic("ui.brand_logo.package_location_unavailable")
             return None
         package_root = os.path.realpath(uno.fileUrlToSystemPath(package_url))
-        logo_path = os.path.realpath(os.path.join(package_root, "assets", "icon.png"))
+        candidate_path = os.path.join(package_root, "assets", "icon.png")
+        if os.path.islink(candidate_path):
+            log_diagnostic("ui.brand_logo.symlink_rejected")
+            return None
+        logo_path = os.path.realpath(candidate_path)
         if os.path.commonpath((package_root, logo_path)) != package_root:
             log_diagnostic("ui.brand_logo.path_rejected")
             return None
-        if os.path.islink(logo_path) or not os.path.isfile(logo_path):
+        if not os.path.isfile(logo_path):
             log_diagnostic("ui.brand_logo.asset_unavailable")
             return None
         return uno.systemPathToFileUrl(logo_path)
@@ -111,6 +115,7 @@ def _add_brand_logo(dialog_model, context, name, x, y, size):
     )
     log_diagnostic("ui.brand_logo.added")
     return True
+
 
 def _insert_list_items(list_model, items):
     """Populate a UNO list-box model through its XItemList interface."""
