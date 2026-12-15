@@ -20,6 +20,7 @@ from .ui import (
     _add_control,
     _create_dialog,
     _font_descriptor,
+    _insert_list_items,
     _show,
     open_error,
 )
@@ -356,11 +357,12 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         12, 26, 220, 12, "Select, unlock, or lock an encrypted local account.", TextColor=INK)
     list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
     list_model.setPropertyValue("Name", "accounts")
-    list_model.setPropertyValue("PositionX", 1200)
-    list_model.setPropertyValue("PositionY", 4200)
-    list_model.setPropertyValue("Width", 22600)
-    list_model.setPropertyValue("Height", 9500)
-    list_model.setPropertyValue("StringItemList", tuple(_account_label(item) for item in accounts))
+    # List-box model coordinates use AppFont units just like other dialog controls.
+    list_model.setPropertyValue("PositionX", 12)
+    list_model.setPropertyValue("PositionY", 42)
+    list_model.setPropertyValue("Width", 226)
+    list_model.setPropertyValue("Height", 95)
+    _insert_list_items(list_model, (_account_label(item) for item in accounts))
     list_model.setPropertyValue("MultiSelection", False)
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
