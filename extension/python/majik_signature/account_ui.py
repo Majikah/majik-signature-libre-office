@@ -193,6 +193,23 @@ def _ask_passphrase(context, frame, title, description):
     return first
 
 
+def _show_key_success(context, frame, client, title, message):
+    """Show a completed key operation with a direct key-directory action."""
+    def open_keys():
+        listing = client.request("account_list")
+        directory = listing.get("storage_directory")
+        if not directory:
+            raise BridgeError(
+                "storage_unavailable",
+                "The Rust bridge did not return the local key directory.",
+            )
+        open_directory(directory)
+
+    open_information_action(
+        context, frame, title, message, "Open Key Directory", open_keys
+    )
+
+
 def _create_account(context, frame, client):
     log_diagnostic("account.create.begin")
     values = _form(
@@ -255,8 +272,10 @@ def _create_account(context, frame, client):
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
-        _show(context, frame, "Majik Key created",
-            "Your encrypted local account has been created. The recovery phrase is not stored by this extension.")
+        _show_key_success(
+            context, frame, client, "Majik Key created",
+            "Your encrypted local key has been created. The recovery phrase is not stored by this extension.",
+        )
         return True
     finally:
         passphrase = ""
@@ -305,8 +324,10 @@ def _restore_phrase(context, frame, client):
         fingerprint = account.get("fingerprint") or result.get("fingerprint")
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
-        _show(context, frame, "Majik Key restored",
-            "The phrase was validated and a new encrypted local account was created.")
+        _show_key_success(
+            context, frame, client, "Majik Key restored",
+            "The phrase was validated and a new encrypted local key was created.",
+        )
         return True
     finally:
         mnemonic = ""
@@ -351,6 +372,20 @@ def _import_account(context, frame, client):
     data = None
     encoded = ""
     passphrase = ""
+    values = _form(
+        context, frame, "Import Majik Key",
+        [("label", "Key name / label (optional)", False, "")],
+        width=230,
+        instructions="Choose a display name for this imported key. Leave it blank to keep its existing name.",
+    )
+    if values is None:
+        log_diagnostic("account.import.label_form.cancelled")
+        return False
+    label = values.get("label", "").strip() or None
+    values.clear()
+    if label is not None and len(label) > 256:
+        _show(context, frame, "Key name is too long", "Key names must be 256 characters or fewer.")
+        return False
     try:
         data = _choose_import_file(context, frame)
         if data is None:
@@ -360,7 +395,9 @@ def _import_account(context, frame, client):
         encoded = base64.b64encode(data).decode("ascii")
         try:
             log_diagnostic("bridge.account_import.begin passphrase_supplied=False")
-            result = client.request("account_import", data_base64=encoded)
+            result = client.request(
+                "account_import", data_base64=encoded, label=label
+            )
         except BridgeRemoteError as error:
             if error.code != "new_passphrase_required":
                 raise
@@ -374,7 +411,10 @@ def _import_account(context, frame, client):
                 return False
             log_diagnostic("bridge.account_import.begin passphrase_supplied=True")
             result = client.request(
-                "account_import", data_base64=encoded, new_passphrase=passphrase
+                "account_import",
+                data_base64=encoded,
+                new_passphrase=passphrase,
+                label=label,
             )
         account = result.get("account") or {}
         fingerprint = account.get("fingerprint")
@@ -382,8 +422,10 @@ def _import_account(context, frame, client):
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
-        _show(context, frame, "Majik Key imported",
-            "The account was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.")
+        _show_key_success(
+            context, frame, client, "Majik Key imported",
+            "The key was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.",
+        )
         return True
     finally:
         passphrase = ""
@@ -682,11 +724,34 @@ def open_account_manager(context, frame, client):
                 imported = _import_account(context, frame, client)
                 log_diagnostic("account.manager.import.complete imported={}".format(imported))
                 continue
-            if action in ("select", "unlock", "lock", "delete") and account is None:
+            if action in ("select", "unlock", "lock", "delete", "rename") and account is None:
                 _show(context, frame, "Select an account", "Choose an account from the list first.")
                 continue
             fingerprint = account.get("fingerprint")
-            if action == "select":
+            if action == "rename":
+                current_label = str(account.get("label") or "")
+                values = _form(
+                    context, frame, "Rename Majik Key",
+                    [("label", "New key name", False, current_label)],
+                    width=230,
+                    instructions="Change the display name shown in the account manager.",
+                )
+                if values is None:
+                    continue
+                new_label = values.get("label", "").strip()
+                values.clear()
+                if not new_label:
+                    _show(context, frame, "Key name required", "Enter a non-empty name for this key.")
+                    continue
+                if len(new_label) > 256:
+                    _show(context, frame, "Key name is too long", "Key names must be 256 characters or fewer.")
+                    continue
+                renamed = client.request(
+                    "account_rename", fingerprint=fingerprint, label=new_label
+                ).get("account", {})
+                _show(context, frame, "Majik Key renamed",
+                    "The key is now named: {}".format(renamed.get("label") or new_label))
+            elif action == "select":
                 client.request("account_select", fingerprint=fingerprint)
                 readiness = client.request("account_readiness", fingerprint=fingerprint).get("account", {})
                 missing = readiness.get("missing_hybrid_signing_keys") or []
