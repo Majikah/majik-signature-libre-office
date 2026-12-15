@@ -7,7 +7,7 @@ use std::{
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use directories::ProjectDirs;
-use majik_key::{KeyId, MajikKey, MajikKeyCreateOptions};
+use majik_key::{KeyId, MajikKey};
 use serde_json::{json, Value};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
@@ -173,7 +173,7 @@ impl AccountStore {
         }
 
         let trusted_signers = TrustedSignerStore::open(root.join("trusted-signers"))?;
-        let mut store = Self {
+        let store = Self {
             root,
             accounts,
             selected: None,
@@ -757,6 +757,7 @@ fn set_owner_only_file_permissions(path: &Path) -> Result<(), BridgeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use majik_key::MajikKeyCreateOptions;
 
     #[test]
     fn account_store_starts_empty_and_does_not_select_an_account() {
