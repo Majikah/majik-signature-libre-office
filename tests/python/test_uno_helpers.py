@@ -9,7 +9,10 @@ from unittest.mock import patch
 
 from majik_signature.ui import (
     _activate_dialog,
+    _add_brand_logo,
+    _brand_logo_url,
     _add_control,
+    _listener,
     _appfont_size_to_pixels,
     _insert_list_items,
 )
@@ -303,6 +306,58 @@ class UnoFrameHelpersTests(unittest.TestCase):
 
         self.assertEqual(opened, expected_directory)
         startfile.assert_called_once_with(expected_directory)
+
+    def test_brand_logo_url_resolves_from_installed_extension_location(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logo_path = os.path.join(directory, "assets", "icon.png")
+            os.makedirs(os.path.dirname(logo_path), exist_ok=True)
+            with open(logo_path, "wb") as logo:
+                logo.write(bytes.fromhex("89504e470d0a1a0a"))
+
+            provider = types.SimpleNamespace(
+                getPackageLocation=lambda extension_id: "package-url"
+            )
+            context = types.SimpleNamespace(getValueByName=lambda name: provider)
+            uno_module = types.SimpleNamespace(
+                fileUrlToSystemPath=lambda url: directory,
+                systemPathToFileUrl=lambda path: "file-url:" + path,
+            )
+
+            with patch.dict(sys.modules, {"uno": uno_module}):
+                resolved = _brand_logo_url(context)
+
+            self.assertEqual(resolved, "file-url:" + os.path.realpath(logo_path))
+
+    def test_listener_ends_standard_dialog_once_then_runs_callback(self):
+        events = []
+        dialog = types.SimpleNamespace(endExecute=lambda: events.append("endExecute"))
+        callback = lambda: events.append("callback")
+
+        unohelper = types.ModuleType("unohelper")
+        unohelper.Base = type("UnoBase", (), {})
+        com = types.ModuleType("com")
+        com.__path__ = []
+        sun = types.ModuleType("com.sun")
+        sun.__path__ = []
+        star = types.ModuleType("com.sun.star")
+        star.__path__ = []
+        awt = types.ModuleType("com.sun.star.awt")
+        awt.XActionListener = type("XActionListener", (), {})
+
+        with (
+            patch.dict(sys.modules, {
+                "unohelper": unohelper,
+                "com": com,
+                "com.sun": sun,
+                "com.sun.star": star,
+                "com.sun.star.awt": awt,
+            }),
+            patch("majik_signature.ui.log_diagnostic"),
+        ):
+            listener = _listener(dialog, callback, operation="form submit")
+            listener.actionPerformed(None)
+
+        self.assertEqual(events, ["endExecute", "callback"])
 
     def test_returns_none_when_frame_or_container_is_unavailable(self):
         self.assertIsNone(window_peer_from_frame(None))

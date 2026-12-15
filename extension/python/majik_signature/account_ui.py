@@ -24,7 +24,7 @@ from .ui import (
     _show,
     open_error,
 )
-from .uno_helpers import log_exception, stable_error_code
+from .uno_helpers import log_diagnostic, log_exception, stable_error_code
 
 
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
@@ -50,6 +50,9 @@ def verify_word_challenge(words, positions, answers):
 
 def _form(context, frame, title, fields, width=216, instructions=None):
     """Show a native form and return its text values, or None when cancelled."""
+    log_diagnostic(
+        "ui.form.begin title={!r} field_count={}".format(title, len(fields))
+    )
     rows = len(fields)
     height = 72 + rows * 25 + (15 if instructions else 0)
     dialog, model, toolkit, parent = _create_dialog(context, frame, title, width=width, height=height)
@@ -74,26 +77,41 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         action["accepted"] = True
 
     y = height - 27
+    # Use STANDARD buttons: _listener owns endExecute() and state capture.
+    # Built-in OK/CANCEL button actions would also close the modal dialog.
     _add_control(model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        width - 106, y, 42, 17, "Cancel", PushButtonType=2)
+        width - 106, y, 42, 17, "Cancel")
     _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
-        width - 58, y, 46, 17, "Continue", DefaultButton=True, PushButtonType=1,
+        width - 58, y, 46, 17, "Continue", DefaultButton=True,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None, context, frame, "account form cancel"))
     dialog.getControl("continue").addActionListener(_listener(dialog, accept, context, frame, "account form submit"))
-    dialog.execute()
     values = None
-    if action["accepted"]:
-        values = {key: dialog.getControl(key).getText() for key, _, _, _ in fields}
-    dialog.dispose()
-    return values
+    log_diagnostic("ui.form.execute.begin title={!r}".format(title))
+    try:
+        execute_result = dialog.execute()
+        if action["accepted"]:
+            values = {key: dialog.getControl(key).getText() for key, _, _, _ in fields}
+        log_diagnostic(
+            "ui.form.execute.complete title={!r} result={} accepted={}".format(
+                title, execute_result, action["accepted"]
+            )
+        )
+        return values
+    finally:
+        log_diagnostic("ui.form.dispose.begin title={!r}".format(title))
+        dialog.dispose()
+        log_diagnostic("ui.form.dispose.complete title={!r}".format(title))
 
 
 def _confirm_phrase(context, frame, mnemonic):
     """Reveal a new phrase and require a three-word confirmation challenge."""
     words = mnemonic.split()
     positions = choose_confirmation_positions(words)
+    log_diagnostic(
+        "account.recovery_phrase.confirmation.begin word_count={}".format(len(words))
+    )
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Save your recovery phrase", width=238, height=176
     )
@@ -108,16 +126,25 @@ def _confirm_phrase(context, frame, mnemonic):
         12, 57, 210, 75, Text=mnemonic, ReadOnly=True, MultiLine=True, Border=1,
         HScroll=False, VScroll=True)
     _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
-        164, 143, 58, 18, "Continue", DefaultButton=True, PushButtonType=1,
+        164, 143, 58, 18, "Continue", DefaultButton=True,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
     _activate_dialog(dialog, model, toolkit, parent)
     accepted = {"continue": False}
     dialog.getControl("continue").addActionListener(
         _listener(dialog, lambda: accepted.update({"continue": True}), context, frame, "recovery phrase confirmation")
     )
-    dialog.execute()
-    dialog.dispose()
+    log_diagnostic("account.recovery_phrase.display.begin")
+    try:
+        execute_result = dialog.execute()
+        log_diagnostic(
+            "account.recovery_phrase.display.complete result={} accepted={}".format(
+                execute_result, accepted["continue"]
+            )
+        )
+    finally:
+        dialog.dispose()
     if not accepted["continue"]:
+        log_diagnostic("account.recovery_phrase.confirmation.cancelled")
         return False
 
     fields = [
@@ -137,6 +164,7 @@ def _confirm_phrase(context, frame, mnemonic):
     )
     answers.clear()
     words.clear()
+    log_diagnostic("account.recovery_phrase.confirmation.result valid={}".format(valid))
     return valid
 
 
@@ -147,7 +175,9 @@ def _ask_passphrase(context, frame, title, description):
         instructions=description,
     )
     if values is None:
+        log_diagnostic("account.passphrase.form.cancelled title={!r}".format(title))
         return None
+    log_diagnostic("account.passphrase.form.accepted title={!r}".format(title))
     first = values["passphrase"]
     second = values["confirm"]
     if not first:
@@ -163,6 +193,7 @@ def _ask_passphrase(context, frame, title, description):
 
 
 def _create_account(context, frame, client):
+    log_diagnostic("account.create.begin")
     values = _form(
         context, frame, "Create a new Majik Key",
         [("label", "Account label (optional)", False, ""),
@@ -172,7 +203,9 @@ def _create_account(context, frame, client):
         instructions="A new recovery phrase will be generated. Keep it offline; it is the root recovery secret.",
     )
     if values is None:
+        log_diagnostic("account.create.form.cancelled")
         return False
+    log_diagnostic("account.create.form.accepted")
     passphrase = values["passphrase"]
     try:
         if not passphrase:
@@ -188,15 +221,26 @@ def _create_account(context, frame, client):
         if word_count not in (12, 24):
             _show(context, frame, "Invalid recovery length", "Choose either 12 or 24 words.")
             return False
+        log_diagnostic(
+            "bridge.mnemonic_generate.begin word_count={}".format(word_count)
+        )
         generated = client.request("mnemonic_generate", word_count=word_count, language="en")
         mnemonic = str(generated.get("mnemonic") or "")
+        log_diagnostic(
+            "bridge.mnemonic_generate.complete returned_word_count={}".format(
+                len(mnemonic.split())
+            )
+        )
         if len(mnemonic.split()) != word_count:
             raise BridgeError("invalid_mnemonic_response", "The bridge did not return the requested recovery phrase length.")
+        log_diagnostic("account.create.recovery_confirmation.begin")
         confirmed = _confirm_phrase(context, frame, mnemonic)
+        log_diagnostic("account.create.recovery_confirmation.complete confirmed={}".format(confirmed))
         if not confirmed:
             _show(context, frame, "Recovery confirmation failed",
                 "The requested words did not match, or the recovery step was cancelled. No account was created.")
             return False
+        log_diagnostic("bridge.account_create.begin")
         result = client.request(
             "account_create",
             mnemonic=mnemonic,
@@ -206,8 +250,10 @@ def _create_account(context, frame, client):
         )
         account = result.get("account") or {}
         fingerprint = account.get("fingerprint") or result.get("fingerprint")
+        log_diagnostic("bridge.account_create.complete fingerprint_available={}".format(bool(fingerprint)))
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
+            log_diagnostic("bridge.account_select.complete")
         _show(context, frame, "Majik Key created",
             "Your encrypted local account has been created. The recovery phrase is not stored by this extension.")
         return True
@@ -300,32 +346,41 @@ def _choose_import_file(context, frame):
 
 
 def _import_account(context, frame, client):
+    log_diagnostic("account.import.begin")
     data = None
     encoded = ""
     passphrase = ""
     try:
         data = _choose_import_file(context, frame)
         if data is None:
+            log_diagnostic("account.import.file_picker.cancelled")
             return False
+        log_diagnostic("account.import.file_selected byte_count={}".format(len(data)))
         encoded = base64.b64encode(data).decode("ascii")
         try:
+            log_diagnostic("bridge.account_import.begin passphrase_supplied=False")
             result = client.request("account_import", data_base64=encoded)
         except BridgeRemoteError as error:
             if error.code != "new_passphrase_required":
                 raise
+            log_diagnostic("bridge.account_import.passphrase_required")
             passphrase = _ask_passphrase(
                 context, frame, "Protect recovered account",
                 "This is a mnemonic recovery backup. Choose a new passphrase for the encrypted local account.",
             )
             if passphrase is None:
+                log_diagnostic("account.import.passphrase_form.cancelled")
                 return False
+            log_diagnostic("bridge.account_import.begin passphrase_supplied=True")
             result = client.request(
                 "account_import", data_base64=encoded, new_passphrase=passphrase
             )
         account = result.get("account") or {}
         fingerprint = account.get("fingerprint")
+        log_diagnostic("bridge.account_import.complete fingerprint_available={}".format(bool(fingerprint)))
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
+            log_diagnostic("bridge.account_select.complete")
         _show(context, frame, "Majik Key imported",
             "The account was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.")
         return True
@@ -392,10 +447,16 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     if accounts:
         selected = next((i for i, a in enumerate(accounts)
                          if a.get("fingerprint") == selected_fingerprint), 0)
+        account_control = dialog.getControl("accounts")
         try:
-            dialog.getControl("accounts").selectItemPos(selected, True)
-        except Exception:
-            pass
+            account_control.selectItemPos(selected, True)
+            log_diagnostic(
+                "ui.account_manager.initial_selection index={} selected_index={}".format(
+                    selected, account_control.getSelectedItemPos()
+                )
+            )
+        except Exception as error:
+            log_exception("ui.account_manager.initial_selection_failed", error)
         dialog.getControl("empty").setVisible(False)
     else:
         dialog.getControl("accounts").setVisible(False)
@@ -408,23 +469,43 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         dialog.getControl(name).addActionListener(
             _listener(dialog, callback, context, frame, "account manager {}".format(name))
         )
-    dialog.execute()
+    log_diagnostic("ui.account_manager.execute.begin account_count={}".format(len(accounts)))
+    execute_result = dialog.execute()
+    log_diagnostic(
+        "ui.account_manager.execute.complete result={} action={}".format(
+            execute_result, state["action"]
+        )
+    )
     selected_index = -1
     try:
         selected_index = dialog.getControl("accounts").getSelectedItemPos()
-    except Exception:
-        pass
+    except Exception as error:
+        log_exception("ui.account_manager.selection_read_failed", error)
     dialog.dispose()
+    log_diagnostic(
+        "ui.account_manager.result action={} selected_index={}".format(
+            state["action"], selected_index
+        )
+    )
     return state["action"], selected_index
 
 
 def open_account_manager(context, frame, client):
     """Run the account manager loop using the persistent Rust bridge session."""
+    log_diagnostic("account.manager.open")
     while True:
         result = client.request("account_list")
         accounts = result.get("accounts") or []
         selected = result.get("selected_fingerprint")
+        log_diagnostic(
+            "bridge.account_list.complete account_count={} selected_available={}".format(
+                len(accounts), bool(selected)
+            )
+        )
         action, selected_index = _manager_dialog(context, frame, accounts, selected)
+        log_diagnostic(
+            "account.manager.action action={} selected_index={}".format(action, selected_index)
+        )
         if action in ("close", None):
             return
         account = accounts[selected_index] if 0 <= selected_index < len(accounts) else None
@@ -432,13 +513,17 @@ def open_account_manager(context, frame, client):
             if action == "refresh":
                 continue
             if action == "create":
-                _create_account(context, frame, client)
+                log_diagnostic("account.manager.create.dispatch")
+                created = _create_account(context, frame, client)
+                log_diagnostic("account.manager.create.complete created={}".format(created))
                 continue
             if action == "restore":
                 _restore_phrase(context, frame, client)
                 continue
             if action == "import":
-                _import_account(context, frame, client)
+                log_diagnostic("account.manager.import.dispatch")
+                imported = _import_account(context, frame, client)
+                log_diagnostic("account.manager.import.complete imported={}".format(imported))
                 continue
             if action in ("select", "unlock", "lock") and account is None:
                 _show(context, frame, "Select an account", "Choose an account from the list first.")

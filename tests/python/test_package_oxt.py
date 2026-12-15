@@ -92,6 +92,40 @@ class PackageOxtTests(unittest.TestCase):
             )
             self.assertEqual(archive.namelist()[0], "META-INF/manifest.xml")
 
+    def test_copies_repository_level_logo_into_oxt_and_registers_png(self):
+        logo = self.root / "assets" / "icon.png"
+        logo.parent.mkdir(parents=True, exist_ok=True)
+        logo_bytes = bytes.fromhex("89504e470d0a1a0a") + b"logo-payload"
+        logo.write_bytes(logo_bytes)
+
+        package, _, _ = build_package(
+            self.extension, self.bridge, "linux-x86_64", self.package
+        )
+        with zipfile.ZipFile(package) as archive:
+            self.assertEqual(archive.read("assets/icon.png"), logo_bytes)
+            manifest_root = ET.fromstring(archive.read("META-INF/manifest.xml"))
+            logo_entries = [
+                item for item in manifest_root.findall(
+                    "{{{}}}file-entry".format(MANIFEST_NS)
+                )
+                if item.get("{{{}}}full-path".format(MANIFEST_NS)) == "assets/icon.png"
+            ]
+            self.assertEqual(len(logo_entries), 1)
+            self.assertEqual(
+                logo_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)),
+                "image/png",
+            )
+
+    def test_rejects_invalid_repository_level_logo(self):
+        logo = self.root / "assets" / "icon.png"
+        logo.parent.mkdir(parents=True, exist_ok=True)
+        logo.write_bytes(b"not a PNG")
+
+        with self.assertRaisesRegex(PackageError, "not a PNG image"):
+            build_package(
+                self.extension, self.bridge, "linux-x86_64", self.package
+            )
+
     def test_rejects_bridge_binary_missing_executable_manifest_registration(self):
         package, _, _ = build_package(
             self.extension, self.bridge, "linux-x86_64", self.package

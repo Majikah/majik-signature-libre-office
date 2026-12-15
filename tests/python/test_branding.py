@@ -5,6 +5,8 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 UI_SOURCE = (ROOT / "extension/python/majik_signature/ui.py").read_text(encoding="utf-8")
+ACCOUNT_UI_SOURCE = (ROOT / "extension/python/majik_signature/account_ui.py").read_text(encoding="utf-8")
+TRUSTED_UI_SOURCE = (ROOT / "extension/python/majik_signature/trusted_signer_ui.py").read_text(encoding="utf-8")
 
 
 class BrandingTests(unittest.TestCase):
@@ -24,6 +26,15 @@ class BrandingTests(unittest.TestCase):
         self.assertIn("MeasureUnit.APPFONT", UI_SOURCE)
         self.assertNotIn("x * 100", UI_SOURCE)
         self.assertNotIn("width * 100", UI_SOURCE)
+
+    def test_listener_owned_form_buttons_do_not_use_builtin_ok_cancel(self):
+        for source in (UI_SOURCE, ACCOUNT_UI_SOURCE, TRUSTED_UI_SOURCE):
+            self.assertNotIn("PushButtonType=", source)
+
+    def test_main_and_about_panels_load_optional_packaged_brand_logo(self):
+        self.assertIn('_add_brand_logo(model, context, "brand_logo"', UI_SOURCE)
+        self.assertIn('os.path.join(package_root, "assets", "icon.png")', UI_SOURCE)
+        self.assertIn('Align=1', UI_SOURCE)
 
     def test_signing_actions_are_disabled_in_dashboard(self):
         self.assertIn('("sign_document", "Sign Document"', UI_SOURCE)
