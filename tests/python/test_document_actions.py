@@ -122,7 +122,7 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(len(self.client.calls), 1)
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "sign_document_detached")
-        self.assertEqual(parameters["source_path"], str(self.document_path))
+        self.assertEqual(parameters["source_path"], str(self.root / "Signed_report.odt"))
 
     def test_creates_and_signs_byte_identical_signed_output_copy(self):
         original_bytes = self.document_path.read_bytes()
