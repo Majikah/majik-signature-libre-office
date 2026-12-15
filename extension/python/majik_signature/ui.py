@@ -406,26 +406,26 @@ def open_information(context, frame, title, message):
 def open_information_action(context, frame, title, message, action_label, action_callback):
     """Show a success message with one explicit follow-up action and a close button."""
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, title, width=244, height=126
+        context, frame, title, width=280, height=126
     )
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 220, 13, "MAJIK SIGNATURE",
+        12, 8, 256, 13, "MAJIK SIGNATURE",
         TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
     )
     _add_control(
         model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 27, 220, 56, str(message)[:1200],
+        12, 27, 256, 56, str(message)[:1200],
         TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
     )
     _add_control(
         model, "action", "com.sun.star.awt.UnoControlButtonModel",
-        12, 94, 142, 18, action_label,
+        12, 94, 176, 18, action_label,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        176, 94, 56, 18, "Close", DefaultButton=True,
+        208, 94, 60, 18, "Close", DefaultButton=True,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _activate_dialog(dialog, model, toolkit, parent)
