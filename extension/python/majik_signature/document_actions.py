@@ -17,11 +17,21 @@ class DocumentActionError(RuntimeError):
         super().__init__(message)
 
 
+def _same_file_identity(left, right):
+    """Compare the stable filesystem identity reported for a path and open handle.
+
+    Do not compare timestamps across lstat() and fstat() on Windows: those APIs
+    can expose different timestamp precision/semantics for the same file.
+    Timestamp and size stability are checked separately using fstat() on the
+    same open handle before and after the copy.
+    """
+    return left.st_dev == right.st_dev and left.st_ino == right.st_ino
+
+
 def _same_file_snapshot(left, right):
-    """Compare a regular file's identity and content-relevant metadata."""
+    """Compare content-relevant metadata from two fstat() calls on one handle."""
     return (
-        left.st_dev == right.st_dev
-        and left.st_ino == right.st_ino
+        _same_file_identity(left, right)
         and left.st_size == right.st_size
         and getattr(left, "st_mtime_ns", int(left.st_mtime * 1_000_000_000))
         == getattr(right, "st_mtime_ns", int(right.st_mtime * 1_000_000_000))
@@ -75,7 +85,8 @@ def create_signed_output_copy(source_path):
                 not stat.S_ISREG(source_before.st_mode)
                 or stat.S_ISLNK(path_before.st_mode)
                 or not stat.S_ISREG(path_before.st_mode)
-                or not _same_file_snapshot(source_before, path_before)
+                or not _same_file_identity(source_before, path_before)
+                or source_before.st_size != path_before.st_size
             ):
                 raise DocumentActionError(
                     "document_changed_before_copy",
@@ -119,7 +130,8 @@ def create_signed_output_copy(source_path):
                 if (
                     copied != source_before.st_size
                     or not _same_file_snapshot(source_before, source_after)
-                    or not _same_file_snapshot(source_before, path_after)
+                    or not _same_file_identity(source_before, path_after)
+                    or path_after.st_size != copied
                     or stat.S_ISLNK(destination_after.st_mode)
                     or not stat.S_ISREG(destination_after.st_mode)
                     or destination_after.st_dev != destination_identity.st_dev
