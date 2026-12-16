@@ -4,14 +4,14 @@
 
 The Writer verifier supports detached .mjksig sidecars with one or more V2 document revisions. It separates verification of the latest saved file, verification of historical signature commitments, and verification of the actual historical file bytes.
 
-There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous Writer documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
+There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous LibreOffice documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
 
 Calc, Impress, and embedded-envelope verification are not included.
 
 ## User workflow
 
-1. Open the Writer document and save it. It must have no unsaved changes.
-2. Open the Majik Signature dashboard and choose Verify Document.
+1. Open the Writer, Calc, Impress, or Draw document and save it. It must have no unsaved changes.
+2. Open the Majik Signature dashboard and choose Verify.
 3. The extension opens a dedicated verification panel. Choose one source: **TOFU** (embedded envelope keys only), **My Majik Key account** (one selected local account), or **Trusted signer contact** (one selected Majik Contact).
 4. TOFU is immediately ready. Account mode defaults to the currently selected account; when no account is available, use **Manage Keys** to create or import one. Contact mode requires an explicit contact selection; an empty list provides **Add / Import Contact** to import a Majik Contact JSON record or card.
 5. The extension checks the adjacent sidecar. For report.odt, this is report.odt.mjksig. If it is missing or malformed, LibreOffice asks whether to locate another sidecar. If the adjacent sidecar has a structurally sound envelope but its signature does not match this document, the user may also explicitly request an alternate-sidecar check.
