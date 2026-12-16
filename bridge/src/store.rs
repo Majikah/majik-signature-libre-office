@@ -479,11 +479,7 @@ impl AccountStore {
         }
 
         if overwrite_sidecar {
-            crate::document::sign_document_detached_with_overwrite(
-                source_path,
-                account,
-                true,
-            )
+            crate::document::sign_document_detached_with_overwrite(source_path, account, true)
         } else {
             crate::document::sign_document_detached(source_path, account)
         }
