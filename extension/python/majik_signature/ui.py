@@ -749,7 +749,7 @@ def about_message():
         "cryptographic identity, verifiable ownership, and business workflows.\n\n"
         "Majikah Solutions OPC is recognized as a Qualified Startup Business under the Philippine "
         "Innovative Startup Act (Republic Act No. 11337).\n\n"
-        "Founded by Zelijah, a self-taught software engineer and two-time startup founder.\n\n"
+        "Founded by Josef Elijah \"Zelijah\" Fabian.\n\n"
         "Version {}  ·  Apache 2.0\n"
         "© 2026 Majikah Solutions OPC. All rights reserved.\n"
         "signature.majikah.solutions"
