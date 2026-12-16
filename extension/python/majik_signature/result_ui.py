@@ -14,6 +14,7 @@ from .ui import (
     _font_descriptor,
     _listener,
 )
+from .time_format import format_relative_datetime
 from .uno_helpers import log_exception
 
 
@@ -22,6 +23,15 @@ def _text(value, maximum=84):
     if len(rendered) > maximum:
         return rendered[: maximum - 1] + "…"
     return rendered
+
+
+def _display_value(value, maximum=118):
+    """Render an ISO timestamp relatively and expose its localized absolute form as a tooltip."""
+    temporal = format_relative_datetime(value)
+    if temporal is not None:
+        relative, absolute = temporal
+        return _text(relative, maximum), absolute
+    return _text(value, maximum), ""
 
 
 def _technical_table_rows(value, prefix="", maximum=16):
@@ -91,7 +101,11 @@ def _result_dialog(
         TextColor=INK, FontDescriptor=_font_descriptor(12, True),
     )
 
-    for index, (label, value) in enumerate(rows[:7]):
+    for index, row in enumerate(rows[:7]):
+        label, value = row[:2]
+        explicit_tooltip = row[2] if len(row) > 2 else ""
+        rendered_value, detected_tooltip = _display_value(value, 118)
+        value_tooltip = explicit_tooltip or detected_tooltip
         y = 52 + index * 18
         _add_control(
             model, "field_label_{}".format(index),
@@ -102,8 +116,9 @@ def _result_dialog(
         _add_control(
             model, "field_value_{}".format(index),
             "com.sun.star.awt.UnoControlFixedTextModel",
-            150, y, 456, 15, _text(value, 118),
+            150, y, 456, 15, rendered_value,
             TextColor=INK, FontDescriptor=_font_descriptor(9, False),
+            HelpText=value_tooltip,
         )
 
     table_top = 190
@@ -120,7 +135,7 @@ def _result_dialog(
         header_specs = (
             ("signer_header", 14, 232, "SIGNER"),
             ("status_header", 252, 74, "STATUS"),
-            ("signed_at_header", 332, 156, "SIGNED AT · UTC"),
+            ("signed_at_header", 332, 156, "SIGNED AT"),
             ("timestamp_source_header", 496, 110, "TIME SOURCE"),
         )
         for name, x, width, label in header_specs:
@@ -135,13 +150,14 @@ def _result_dialog(
             y = table_top + 38 + index * 18
             signer, signer_status, signed_at, source = item
             background = WARM_SURFACE if index % 2 == 0 else 0xFFFFFF
+            signed_at_display, signed_at_tooltip = _display_value(signed_at, 27)
             values = (
-                ("signer", 14, 232, _text(signer, 38)),
-                ("state", 252, 74, _text(signer_status, 12)),
-                ("time", 332, 156, _text(signed_at, 27)),
-                ("source", 496, 110, _text(source, 18)),
+                ("signer", 14, 232, _text(signer, 38), ""),
+                ("state", 252, 74, _text(signer_status, 12), ""),
+                ("time", 332, 156, signed_at_display, signed_at_tooltip),
+                ("source", 496, 110, _text(source, 18), ""),
             )
-            for suffix, x, width, value in values:
+            for suffix, x, width, value, tooltip in values:
                 name = "signer_{}_{}".format(suffix, index)
                 _add_control(
                     model, name, "com.sun.star.awt.UnoControlFixedTextModel",
@@ -149,6 +165,7 @@ def _result_dialog(
                     TextColor=BRAND_ORANGE if suffix == "state" and signer_status == "PENDING" else INK,
                     FontDescriptor=_font_descriptor(8, suffix == "state"),
                     BackgroundColor=background,
+                    HelpText=tooltip,
                 )
                 signer_names.append(name)
         if len(signer_rows) > 14:
@@ -186,12 +203,14 @@ def _result_dialog(
             ("value", 252, 354, _text(value, 64)),
         ):
             name = "technical_{}_{}".format(suffix, index)
+            value_display, value_tooltip = _display_value(rendered, 64) if suffix == "value" else (rendered, "")
             _add_control(
                 model, name, "com.sun.star.awt.UnoControlFixedTextModel",
-                x, y, width, 16, rendered,
+                x, y, width, 16, value_display,
                 TextColor=INK,
                 FontDescriptor=_font_descriptor(8, suffix == "field"),
                 BackgroundColor=background,
+                HelpText=value_tooltip,
             )
             technical_names.append(name)
 
@@ -349,7 +368,17 @@ def open_verification_result(context, frame, title, lead, identity_line, result)
         for signer in signatures
         if signer.get("valid_until")
     ]
-    expiry = ", ".join(str(item) for item in expiry_values[:2]) if expiry_values else "No expiration recorded"
+    formatted_expiries = [
+        format_relative_datetime(item)
+        for item in expiry_values[:2]
+    ]
+    expiry = ", ".join(
+        item[0] if item is not None else str(raw)
+        for item, raw in zip(formatted_expiries, expiry_values[:2])
+    ) if expiry_values else "No expiration recorded"
+    expiry_tooltip = " · ".join(
+        item[1] for item in formatted_expiries if item is not None
+    )
     if result.get("seal_present") is True:
         seal_label = "Valid" if result.get("seal_integrity_valid") is True else "Present · check failed"
     else:
@@ -360,7 +389,7 @@ def open_verification_result(context, frame, title, lead, identity_line, result)
         ("Selected identity", identity_line or mode.upper()),
         ("Signatures", "{} valid · {} invalid of {}".format(valid_count, invalid_count, total)),
         ("Document bytes", result.get("bytes_checked") or "—"),
-        ("Expiration", expiry),
+        ("Expiration", expiry, expiry_tooltip),
         ("Seal", seal_label),
     ]
     signer_rows = []
