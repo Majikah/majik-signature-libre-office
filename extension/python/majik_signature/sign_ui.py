@@ -16,6 +16,7 @@ from .ui import (
     _insert_list_items,
     _listener,
 )
+from .uno_helpers import log_exception
 
 EXPIRATION_PRESETS = (
     ("24h", "24 hours"),
@@ -98,6 +99,24 @@ def expiration_to_utc(enabled, preset_id, custom_value="", now=None):
     if expiry <= local_now:
         raise ValueError("The expiration date and time must be in the future.")
     return expiry.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _live_listener(callback, operation):
+    """A non-modal button listener for wizard navigation and inline control updates."""
+    import unohelper
+    from com.sun.star.awt import XActionListener
+
+    class ActionListener(unohelper.Base, XActionListener):
+        def actionPerformed(self, event):
+            try:
+                callback()
+            except Exception as error:
+                log_exception("ui.sign_wizard.failure operation={!r}".format(operation), error)
+
+        def disposing(self, event):
+            return None
+
+    return ActionListener()
 
 
 def _contact_label(contact):
@@ -389,9 +408,13 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         "expiry_enabled": update_expiry_controls,
         "expiry_preset": update_expiry_controls,
     }
-    for name, callback in callbacks.items():
+    for name in ("back", "next", "expiry_enabled", "expiry_preset"):
         dialog.getControl(name).addActionListener(
-            _listener(dialog, callback, context, frame, "sign wizard {}".format(name))
+            _live_listener(callbacks[name], "sign wizard {}".format(name))
+        )
+    for name in ("sign", "cancel", "manage_contacts"):
+        dialog.getControl(name).addActionListener(
+            _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
         )
 
     try:
