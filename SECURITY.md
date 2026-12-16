@@ -34,6 +34,10 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 - Clearly label integrity-only verification when no trusted signer key has been supplied.
 - Do not invent or silently downgrade protocol, signature, or hash algorithms.
 
+## Timestamp provenance
+
+Current detached signatures report a local system-clock timestamp source. The relative date/time labels and absolute hover text in the UNO UI are presentation only. Do not describe these timestamps as TSA-attested or independently trusted. Majikah TSA/RFC 3161 integration is not implemented.
+
 ## File and process boundaries
 
 - Sign the exact saved document bytes, not an unsaved in-memory representation.
@@ -46,4 +50,4 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 
 ## Supported versions
 
-Security fixes will be prioritized for the latest supported release. Until the project publishes its first stable release, this repository is pre-alpha and must not be treated as a production signing environment.
+Security fixes will be prioritized for the latest supported release. Until the project publishes its first stable release, this repository is pre-alpha and must not be treated as a production signing environment. Project-owner testing confirms installed Writer and Calc signing/verification, but that does not constitute a release security audit or validate every supported LibreOffice module/platform.
