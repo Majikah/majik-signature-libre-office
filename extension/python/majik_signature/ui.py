@@ -12,8 +12,9 @@ MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
 EXTENSION_VERSION = "0.1.9"
-HOME_HIGHLIGHT_COLOR = 0xA25718
+HOME_HIGHLIGHT_COLOR = 0xD9944D
 HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
+DESKTOP_DOWNLOAD_URL = "https://majikah.solutions/products/majik-signature/download"
 
 import os
 
@@ -23,6 +24,7 @@ from .uno_helpers import (
     log_diagnostic,
     log_exception,
     open_diagnostic_log_directory,
+    open_url,
     stable_error_code,
     window_peer_from_frame,
 )
@@ -373,8 +375,13 @@ def _show(context, frame, title, message):
             TextColor=INK, FontDescriptor=_font_descriptor(9),
         )
         _add_control(
+            model, "desktop_download", "com.sun.star.awt.UnoControlButtonModel",
+            12, 234, 194, 17, "Get Majik Signature for Desktop",
+            BackgroundColor=WARM_SURFACE, TextColor=INK,
+        )
+        _add_control(
             model, "close", "com.sun.star.awt.UnoControlButtonModel",
-            112, 234, 52, 17, "Close", DefaultButton=True,
+            214, 234, 50, 17, "Close", DefaultButton=True,
             BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
     else:
@@ -400,6 +407,14 @@ def _show(context, frame, title, message):
     dialog.getControl("close").addActionListener(_listener(
         dialog, lambda: None, context, frame, "information close"
     ))
+    if is_about:
+        dialog.getControl("desktop_download").addActionListener(_listener(
+            dialog,
+            lambda: open_url(DESKTOP_DOWNLOAD_URL),
+            context,
+            frame,
+            "About desktop download link",
+        ))
     try:
         log_diagnostic("ui.information.execute.begin about={}".format(is_about))
         dialog.execute()
@@ -409,6 +424,73 @@ def _show(context, frame, title, message):
 def open_information(context, frame, title, message):
     """Show a small branded information dialog."""
     _show(context, frame, title, message)
+
+
+def choose_signed_output_conflict(
+    context, frame, signed_output_path, sidecar_path, sidecar_exists
+):
+    """Ask how to resolve an existing Signed_ document without overwriting it silently."""
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Signed output already exists", width=340, height=176
+    )
+    action_text = (
+        "Replace only the existing .mjksig sidecar. The Signed_ document itself will remain "
+        "unchanged, and the replacement signature will cover its current bytes."
+        if sidecar_exists
+        else "Create a new .mjksig sidecar for the existing Signed_ document. The document "
+        "itself will remain unchanged."
+    )
+    message = (
+        "A Signed_ document already exists:\n{}\n\n{}\n\n"
+        "Or choose another folder to create a fresh Signed_ copy from the currently saved "
+        "Writer document."
+    ).format(signed_output_path, action_text)
+    _add_control(
+        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 10, 316, 14, "MAJIK SIGNATURE  ·  OUTPUT CONFLICT",
+        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
+    )
+    _add_control(
+        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 31, 316, 64, message,
+        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    )
+    replace_label = "Overwrite .mjksig" if sidecar_exists else "Create .mjksig"
+    _add_control(
+        model, "replace", "com.sun.star.awt.UnoControlButtonModel",
+        12, 111, 112, 20, replace_label,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _add_control(
+        model, "different_folder", "com.sun.star.awt.UnoControlButtonModel",
+        132, 111, 148, 20, "Choose Different Folder",
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    )
+    _add_control(
+        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
+        288, 111, 40, 20, "Cancel",
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _activate_dialog(dialog, model, toolkit, parent)
+    selection = {"value": "cancel"}
+    dialog.getControl("replace").addActionListener(_listener(
+        dialog, lambda: selection.update(value="replace"),
+        context, frame, "signed output replace sidecar choice",
+    ))
+    dialog.getControl("different_folder").addActionListener(_listener(
+        dialog, lambda: selection.update(value="folder"),
+        context, frame, "signed output choose folder choice",
+    ))
+    dialog.getControl("cancel").addActionListener(_listener(
+        dialog, lambda: selection.update(value="cancel"),
+        context, frame, "signed output conflict cancel",
+    ))
+    try:
+        log_diagnostic("ui.signed_output_conflict.execute.begin sidecar_exists={}".format(sidecar_exists))
+        dialog.execute()
+        return selection["value"]
+    finally:
+        dialog.dispose()
 
 
 def open_information_action(context, frame, title, message, action_label, action_callback):
@@ -738,7 +820,7 @@ def open_home(
     list_model.setPropertyValue("LineCount", 3)
     list_model.setPropertyValue(
         "HelpText",
-        "Single-click to highlight an account. Double-click to make it the active account for this LibreOffice session. Sign uses the highlighted account.",
+        "Click an account to select it. Sign and Manage Keys use the selected account.",
     )
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
@@ -827,54 +909,33 @@ def open_home(
             sync_account_status()
             try:
                 import unohelper
-                from com.sun.star.awt import XItemListener, XMouseListener
+                from com.sun.star.awt import XItemListener
 
                 class HomeAccountSelectionListener(unohelper.Base, XItemListener):
                     def itemStateChanged(self, event):
+                        account = current_account()
+                        if account is not None and account_select_callback is not None:
+                            fingerprint = account.get("fingerprint")
+                            try:
+                                account_select_callback(fingerprint)
+                                log_diagnostic(
+                                    "ui.home.account.selected fingerprint={!r}".format(
+                                        fingerprint
+                                    )
+                                )
+                            except Exception as error:
+                                log_exception("ui.home.account.select_failed", error)
+                                _report_action_error(
+                                    context, frame, "home account selection", error
+                                )
                         sync_account_status()
 
                     def disposing(self, event):
                         return None
 
-                class HomeAccountActivationListener(unohelper.Base, XMouseListener):
-                    def mousePressed(self, event):
-                        if int(getattr(event, "ClickCount", 0)) < 2:
-                            return
-                        account = current_account()
-                        if account is None or account_select_callback is None:
-                            return
-                        fingerprint = account.get("fingerprint")
-                        try:
-                            account_select_callback(fingerprint)
-                            log_diagnostic(
-                                "ui.home.account.double_click_selected fingerprint={!r}".format(
-                                    fingerprint
-                                )
-                            )
-                            sync_account_status()
-                        except Exception as error:
-                            log_exception("ui.home.account.double_click_select_failed", error)
-                            _report_action_error(
-                                context, frame, "home account selection", error
-                            )
-
-                    def mouseReleased(self, event):
-                        return None
-
-                    def mouseEntered(self, event):
-                        return None
-
-                    def mouseExited(self, event):
-                        return None
-
-                    def disposing(self, event):
-                        return None
-
-                # Keep UNO listener proxies alive for as long as the modal dialog is open.
+                # Keep the UNO listener proxy alive for as long as the modal dialog is open.
                 account_selection_listener = HomeAccountSelectionListener()
-                account_activation_listener = HomeAccountActivationListener()
                 account_control.addItemListener(account_selection_listener)
-                account_control.addMouseListener(account_activation_listener)
             except Exception as error:
                 log_exception("ui.home.account_listener_registration_failed", error)
         else:
