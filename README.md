@@ -9,7 +9,7 @@ Bring local-first Majik Signature signing and verification into LibreOffice Writ
 
 Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to LibreOffice through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
 
-The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Detached signing and verification are implemented for saved local Writer, Calc, Impress, and Draw documents. Signing uses a four-stage Choose → Configure → Review → Sign wizard with expiration presets and Majik Contact expected signers. Expected signers append sequentially to a V2 detached envelope; the original issuer can seal it after all pending signers complete. Compact signing and verification results expose technical envelope details on demand. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Math and other unsupported document modules, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and a standard-library OXT packager with a Windows x86-64 build script. Detached signing and verification are implemented for saved local Writer, Calc, Impress, and Draw documents by hashing their exact file bytes. The four-stage Choose → Configure → Review → Sign wizard supports expiration, Majik Contact expected signers, sequential V2 envelope append, and issuer-only sealing. Verification supports explicit TOFU/account/contact identity modes, revision commitments, archive-assisted history checks, and one-time alternate-sidecar selection. The project owner confirms that the extension installs and signs/verifies Writer and Calc in a real LibreOffice installation. Impress and Draw still need interactive confirmation; Math and other modules are unsupported. Majik Key PNG recovery, live progress/cancellation, full OXT build/install CI, and public release work remain outstanding.
 
 ## Project goals
 
@@ -28,7 +28,7 @@ A catalog listing would be a third-party extension listing, not a claim that the
 ## Planned architecture
 
 ```text
-LibreOffice Writer / Calc / Impress
+LibreOffice Writer / Calc / Impress / Draw
               |
        Python + UNO layer
    menus, dialogs, document state
@@ -92,8 +92,8 @@ This project is an integration adapter, not a new cryptographic implementation o
 ## Initial product scope
 
 1. Majik Key onboarding, local account selection, secure unlock/lock, and signing-profile compatibility checks.
-2. LibreOffice Writer, Calc, Impress, and Draw: save-state handling, detached signing, detached verification, and signature details. The bridge hashes exact saved file bytes without parsing their office format.
-3. Calc and Impress integration using the same document and bridge contracts.
+2. LibreOffice Writer, Calc, Impress, and Draw: saved-document state handling, detached signing, detached verification, and signature details. The bridge hashes exact saved file bytes without parsing the office format.
+3. Interactive validation of every declared module and representative ODF/OOXML file types; Writer and Calc are currently owner-confirmed, while Impress and Draw remain unverified in an installed build.
 4. Platform-specific packaging, installation testing, accessibility, localization, and release automation.
 
 The supported document extensions and LibreOffice versions will be declared only after compatibility tests. The initial format target is saved ODF and OOXML documents; detached signing operates on the document's exact file bytes.
@@ -117,18 +117,24 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
 
+## Current validation evidence
+
+The project owner reports that the extension has been installed successfully and that detached signing and verification work in Writer and Calc in a real LibreOffice installation. The exact OS/LibreOffice build, extension version, and OXT checksum still need to be recorded in the release validation matrix. Adapter unit tests cover Impress and Draw service paths, but those modules have not yet been confirmed in an installed interactive test.
+
+Current GitHub Actions workflows run the Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. They do not yet build the full OXT target matrix or execute the integration scripts under `tests/integration/`.
+
 ## Project status
 
 | Area | Status |
 | --- | --- |
 | Repository scaffold and project plan | Complete |
 | Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
-| Rust process bridge | Persistent JSONL bridge with account lifecycle, Majik Contact JSON management, Writer detached signing, and identity-mode-aware verification |
-| UNO extension | Native shell with Writer detached signing and verification MVP |
-| Detached signing | Four-stage Writer wizard, hybrid expected-signer allowlists, expiry presets, sequential V2 signer append, and issuer sealing implemented |
-| Detached verification | Revision-aware Writer sidecar verification with commitment-only and archive-assisted historical checks, TOFU/account/contact modes, and compact results with expandable technical details |
-| `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
-| Official catalog submission | Not started |
+| Rust process bridge | Persistent JSONL bridge with encrypted account lifecycle, Majik Contact management, module-neutral detached signing/verification, envelope inspection, append, and issuer sealing |
+| UNO extension | Native shell, account/contact managers, multi-module file adapter, signing wizard, verification panel, sealing, and structured result UI |
+| Detached signing | Four-stage wizard, hybrid expected-signer allowlists, external sidecars, expiry presets, sequential V2 signer append, and issuer sealing implemented |
+| Detached verification | Revision-aware verification for supported LibreOffice modules with commitment-only and archive-assisted history, TOFU/account/contact modes, and structured results |
+| `.oxt` packaging | Standard-library packager, target validation for Linux x86-64/Windows x86-64/macOS arm64, committed Cargo.lock, and Windows local build script; full OXT matrix/install CI not yet wired |
+| Interactive module validation | Writer and Calc confirmed by project owner; Impress and Draw pending |\n| Official catalog submission | Not started |
 
 ## License
 
@@ -137,4 +143,4 @@ Apache-2.0. See [LICENSE](./LICENSE). Before catalog submission, confirm the cur
 
 ### Native UI experience
 
-The extension package declares the Majik PNG logo as its Extension Manager icon. Native dialogs are scaled and centered within LibreOffice's taskbar-aware usable desktop area, keeping the panels and their navigation controls visible on shorter screens. Cold Rust bridge initialization is shown in a branded non-blocking startup overlay. The Writer signing wizard provides native expiration controls, bounded 12-hour time entry with five-minute dropdown steps, and searchable available/selected expected-signer panes. Signing and verification timestamps appear as localized relative times with the full local date/time available on hover. Contact search prioritizes exact and substring matches, supports fuzzy name matching, and searches public-key fragments within the Rust bridge without exporting key bytes to the UI.
+The extension package declares the Majik PNG logo as its Extension Manager icon. Native dialogs are scaled and centered within LibreOffice's taskbar-aware usable desktop area, keeping the panels and their navigation controls visible on shorter screens. Cold Rust bridge initialization is shown in a branded non-blocking startup overlay. The signing wizard provides native expiration controls, bounded 12-hour time entry with five-minute dropdown steps, external sidecar loading, and searchable available/selected expected-signer panes. Signing and verification timestamps appear as localized relative times with the full local date/time available on hover. Contact search prioritizes exact and substring matches, supports fuzzy name matching, and searches public-key fragments within the Rust bridge without exporting key bytes to the UI.
