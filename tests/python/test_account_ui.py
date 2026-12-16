@@ -104,7 +104,7 @@ class SignUnlockTests(unittest.TestCase):
 
     def test_cancelled_unlock_does_not_call_the_bridge(self):
         client = self.FakeClient({})
-        with unittest.mock.patch(
+        with mock.patch(
             "majik_signature.account_ui._form", return_value=None
         ):
             result = unlock_account_for_signing(
@@ -116,11 +116,11 @@ class SignUnlockTests(unittest.TestCase):
     def test_empty_passphrase_does_not_attempt_unlock(self):
         client = self.FakeClient({})
         with (
-            unittest.mock.patch(
+            mock.patch(
                 "majik_signature.account_ui._form",
                 return_value={"passphrase": ""},
             ),
-            unittest.mock.patch("majik_signature.account_ui._show") as show,
+            mock.patch("majik_signature.account_ui._show") as show,
         ):
             result = unlock_account_for_signing(
                 object(), None, client, "fingerprint-1", "Personal Key"
@@ -136,11 +136,11 @@ class SignUnlockTests(unittest.TestCase):
             "missing_hybrid_signing_keys": ["ML-DSA-87"],
         })
         with (
-            unittest.mock.patch(
+            mock.patch(
                 "majik_signature.account_ui._form",
                 return_value={"passphrase": "correct horse"},
             ),
-            unittest.mock.patch("majik_signature.account_ui._show") as show,
+            mock.patch("majik_signature.account_ui._show") as show,
         ):
             result = unlock_account_for_signing(
                 object(), None, client, "fingerprint-1", "Personal Key"
