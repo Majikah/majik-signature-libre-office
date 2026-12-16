@@ -406,10 +406,14 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             except Exception:
                 document_path = document_url
 
+            sidecar_path = document_path + ".mjksig" if document_path else ""
+            has_sidecar = bool(sidecar_path and os.path.isfile(sidecar_path))
             document_summary = {
                 "title": title,
                 "path": document_path,
                 "size": document_size,
+                "sidecar_path": sidecar_path,
+                "has_sidecar": has_sidecar,
             }
 
             while True:
@@ -434,6 +438,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
 
             expected_contact_ids = selection.get("expected_contact_ids") or []
             valid_until = selection.get("valid_until")
+            existing_sidecar_path = selection.get("existing_sidecar_path")
 
             try:
                 result = sign_active_writer_document(
@@ -441,6 +446,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     client,
                     expected_contact_ids=expected_contact_ids,
                     valid_until=valid_until,
+                    existing_sidecar_path=existing_sidecar_path,
                 )
             except DocumentActionError as error:
                 if error.code != "signed_output_exists":
@@ -465,6 +471,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         overwrite_sidecar=True,
                         expected_contact_ids=expected_contact_ids,
                         valid_until=valid_until,
+                        existing_sidecar_path=existing_sidecar_path,
                     )
                 elif choice == "folder":
                     output_directory = choose_output_directory(
