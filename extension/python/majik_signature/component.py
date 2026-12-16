@@ -41,7 +41,14 @@ from majik_signature.document_actions import (
     can_verify_active_writer_document,
     choose_output_directory,
     sign_active_writer_document,
+    seal_detached_writer_sidecar,
     verify_active_writer_document,
+)
+from majik_signature.sign_ui import open_sign_wizard
+from majik_signature.result_ui import (
+    open_sealing_result,
+    open_signing_result,
+    open_verification_result,
 )
 
 
@@ -329,7 +336,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._show_bridge_error("Trusted signers unavailable", error, "ManageTrust")
 
     def _sign_active_document(self, selected_fingerprint=None):
-        """Unlock the selected key when needed, then sign the active Writer document."""
+        """Run the desktop-equivalent four-stage Writer signing wizard."""
         try:
             client = get_bridge_client(self._context)
             listing = client.request("account_list")
@@ -383,7 +390,97 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 return
 
             try:
-                result = sign_active_writer_document(self._frame, client)
+                document = self._frame.getController().getModel()
+                title = document.getTitle() or "Active Writer document"
+                document_url = document.getURL() or ""
+            except Exception:
+                title = "Active Writer document"
+                document_url = ""
+
+            document_path = ""
+            document_size = None
+            try:
+                import uno
+                document_path = uno.fileUrlToSystemPath(document_url)
+                document_size = os.path.getsize(document_path)
+            except Exception:
+                document_path = document_url
+
+            sidecar_path = document_path + ".mjksig" if document_path else ""
+            has_sidecar = bool(sidecar_path and os.path.isfile(sidecar_path))
+            envelope_inspection = None
+            if has_sidecar:
+                try:
+                    envelope_inspection = client.request(
+                        "inspect_document_detached",
+                        sidecar_path=sidecar_path,
+                    )
+                except BridgeError as inspection_error:
+                    log_diagnostic(
+                        "sign.wizard.envelope_inspection_failed code={}".format(
+                            getattr(inspection_error, "code", "unknown")
+                        )
+                    )
+            can_seal_existing = bool(
+                envelope_inspection
+                and envelope_inspection.get("can_be_sealed") is True
+                and envelope_inspection.get("issuer_signer_id") == fingerprint
+            )
+            can_continue_existing = bool(
+                envelope_inspection
+                and envelope_inspection.get("is_sealed") is not True
+                and int(envelope_inspection.get("pending_signer_count") or 0) > 0
+            )
+            document_summary = {
+                "title": title,
+                "path": document_path,
+                "size": document_size,
+                "sidecar_path": sidecar_path,
+                "has_sidecar": has_sidecar,
+                "envelope_inspection": envelope_inspection,
+                "can_seal_existing": can_seal_existing,
+                "can_continue_existing": can_continue_existing,
+            }
+
+            while True:
+                contact_result = client.request("contact_list")
+                contacts = contact_result.get("contacts") or []
+                selection = open_sign_wizard(
+                    self._context,
+                    self._frame,
+                    document_summary,
+                    account,
+                    contacts,
+                )
+                action = selection.get("action")
+                if action in ("cancel", None):
+                    return
+                if action == "manage_contacts":
+                    self._manage_trusted_signers()
+                    continue
+                if action == "seal_existing":
+                    sealed = seal_detached_writer_sidecar(
+                        client,
+                        sidecar_path,
+                    )
+                    open_sealing_result(self._context, self._frame, sealed)
+                    return
+                if action != "sign":
+                    return
+                break
+
+            expected_contact_ids = selection.get("expected_contact_ids") or []
+            valid_until = selection.get("valid_until")
+            existing_sidecar_path = selection.get("existing_sidecar_path")
+
+            try:
+                result = sign_active_writer_document(
+                    self._frame,
+                    client,
+                    expected_contact_ids=expected_contact_ids,
+                    valid_until=valid_until,
+                    existing_sidecar_path=existing_sidecar_path,
+                )
             except DocumentActionError as error:
                 if error.code != "signed_output_exists":
                     raise
@@ -405,6 +502,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         client,
                         existing_output_path=existing_output,
                         overwrite_sidecar=True,
+                        expected_contact_ids=expected_contact_ids,
+                        valid_until=valid_until,
+                        existing_sidecar_path=existing_sidecar_path,
                     )
                 elif choice == "folder":
                     output_directory = choose_output_directory(
@@ -417,33 +517,28 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         self._frame,
                         client,
                         output_directory=output_directory,
+                        expected_contact_ids=expected_contact_ids,
+                        valid_until=valid_until,
                     )
                 else:
                     log_diagnostic("sign.output_conflict.cancelled")
                     return
 
-            output_path = result.get("signed_output_path") or "the Signed_ output copy"
-            sidecar = result.get("sidecar_path") or "the adjacent .mjksig sidecar"
-            byte_count = result.get("bytes_processed")
-            size_text = "{} bytes were signed.".format(byte_count) if isinstance(byte_count, int) else (
-                "The copied document bytes were signed."
-            )
-            reuse_note = (
-                "\n\nThe existing Signed_ document was left unchanged; its .mjksig sidecar was created or replaced."
-                if result.get("output_reused_existing")
-                else "\n\nThe original Writer document remains unchanged."
-            )
-            open_information_action(
+            current_contacts = client.request("contact_list").get("contacts") or []
+            result["expected_contact_ids"] = expected_contact_ids
+            action = open_signing_result(
                 self._context,
                 self._frame,
-                "Detached signature created",
-                "SIGNED DOCUMENT\n{}\n\nSIGNATURE SIDECAR\n{}\n\n{}{}\n"
-                "Verify the matching Signed_ document and its .mjksig sidecar.".format(
-                    output_path, sidecar, size_text, reuse_note
-                ),
-                "Open Signed File",
-                lambda: open_file(result.get("signed_output_path")),
+                result,
+                account,
+                current_contacts,
             )
+            if action == "action":
+                sealed = seal_detached_writer_sidecar(
+                    client,
+                    result.get("sidecar_path") or "",
+                )
+                open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
         except BridgeError as error:
@@ -568,33 +663,18 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     history_text = "Historical revisions: {}/{} prior revision(s) were verified from retained files.".format(verified_count, historical_count)
                 else:
                     history_text = "Historical revisions: signed commitments and chain integrity were checked, but the original prior file bytes were not fully verified."
-            details = "\n".join(signer_lines)
-            recovery_text = (
-                "An alternate sidecar was selected for this verification attempt."
-                if result.get("sidecar_recovery_used") is True
-                else ""
-            )
-            message = "{}\n\n{}\n{}\n{}\n{}\n{}\n{}".format(
+            result["verification_mode"] = verification_mode
+            result["identity_line"] = identity_line
+            result["history_summary"] = history_text
+            result["recovery_used"] = result.get("sidecar_recovery_used") is True
+            open_verification_result(
+                self._context,
+                self._frame,
+                title,
                 lead,
                 identity_line,
-                byte_text,
-                history_text,
-                recovery_text,
-                sidecar,
-                details,
-            ).strip()
-            sidecar_path = result.get("sidecar_path")
-            if sidecar_path and os.path.isfile(sidecar_path):
-                open_information_action(
-                    self._context,
-                    self._frame,
-                    title,
-                    message,
-                    "Open Signature Directory",
-                    lambda: open_directory(os.path.dirname(sidecar_path)),
-                )
-            else:
-                open_information(self._context, self._frame, title, message)
+                result,
+            )
         except DocumentActionError as error:
             self._show_document_error("Could not verify document", error, "VerifyDocument")
         except BridgeError as error:

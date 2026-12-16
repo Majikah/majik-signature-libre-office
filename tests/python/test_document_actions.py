@@ -145,6 +145,44 @@ class DocumentActionsTests(unittest.TestCase):
                 FakeFrame(document), self.client, **options
             )
 
+
+    def test_forwards_expected_signer_contacts_and_expiration(self):
+        expected_ids = ["contact-alice", "contact-bob"]
+        expiry = "2027-01-15T08:30:00.000Z"
+        result = self.call(
+            FakeDocument(self.document_path),
+            expected_contact_ids=expected_ids,
+            valid_until=expiry,
+        )
+        self.assertTrue(result["signed"])
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["expected_contact_ids"], expected_ids)
+        self.assertEqual(parameters["valid_until"], expiry)
+
+    def test_seal_helper_requires_a_regular_absolute_sidecar(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        with self.assertRaises(DocumentActionError) as caught:
+            seal_detached_writer_sidecar(self.client, "relative.mjksig")
+        self.assertEqual(caught.exception.code, "invalid_signature_sidecar_path")
+
+    def test_seal_helper_sends_sidecar_to_bridge_and_requires_success(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        self.client.result = {
+            "sealed": True,
+            "sealed_sidecar_path": str(self.root / "Sealed_Signed_report.odt.mjksig"),
+        }
+        result = seal_detached_writer_sidecar(self.client, str(sidecar))
+        self.assertTrue(result["sealed"])
+        self.assertEqual(
+            self.client.calls,
+            [("seal_document_detached", {"sidecar_path": str(sidecar)})],
+        )
+
     def test_saves_writer_before_requesting_detached_signing(self):
         document = FakeDocument(self.document_path)
         result = self.call(document)
@@ -171,6 +209,39 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["source_path"], str(signed_path))
         self.assertFalse(parameters["overwrite_sidecar"])
+
+    def test_appends_to_adjacent_sidecar_without_creating_nested_signed_copy(self):
+        document = FakeDocument(self.document_path)
+        sidecar = str(self.document_path) + ".mjksig"
+        Path(sidecar).write_bytes(b"existing envelope")
+
+        result = self.call(
+            document,
+            existing_sidecar_path=sidecar,
+            valid_until="2027-01-15T08:30:00.000Z",
+        )
+
+        self.assertEqual(result["signed_output_path"], str(self.document_path))
+        self.assertTrue(result["output_reused_existing"])
+        self.assertEqual(
+            self.client.calls[0],
+            ("sign_document_detached", {
+                "source_path": str(self.document_path),
+                "overwrite_sidecar": False,
+                "expected_contact_ids": [],
+                "valid_until": "2027-01-15T08:30:00.000Z",
+                "existing_sidecar_path": sidecar,
+            }),
+        )
+
+    def test_append_requires_the_adjacent_mjksig_sidecar(self):
+        with self.assertRaises(DocumentActionError) as caught:
+            self.call(
+                FakeDocument(self.document_path),
+                existing_sidecar_path=str(self.root / "another.mjksig"),
+            )
+        self.assertEqual(caught.exception.code, "signature_sidecar_mismatch")
+        self.assertEqual(self.client.calls, [])
 
     def test_refuses_to_overwrite_existing_signed_output_copy(self):
         signed_path = self.root / "Signed_report.odt"
@@ -210,7 +281,7 @@ class DocumentActionsTests(unittest.TestCase):
             self.client.calls,
             [(
                 "sign_document_detached",
-                {"source_path": str(signed_path), "overwrite_sidecar": True},
+                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None},
             )],
         )
 
@@ -233,6 +304,9 @@ class DocumentActionsTests(unittest.TestCase):
             ("sign_document_detached", {
                 "source_path": str(signed_path),
                 "overwrite_sidecar": False,
+                "expected_contact_ids": [],
+                "valid_until": None,
+                "existing_sidecar_path": None,
             }),
         )
 

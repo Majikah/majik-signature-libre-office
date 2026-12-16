@@ -4,7 +4,7 @@ This is the local Rust process used by the LibreOffice extension to call the exi
 
 ## Current implementation
 
-The bridge implements the Rust-side Majik Key lifecycle and the first Writer detached-signing and verification operations:
+The bridge implements the Rust-side Majik Key lifecycle, a four-stage Writer signing wizard, detached V2 signing/verification, sequential expected-signer append, envelope inspection, and issuer sealing:
 
 - Generate 12- and 24-word recovery phrases using Majik Key-supported BIP-39 languages.
 - Create a new encrypted local account from a user-supplied or generated phrase.
@@ -12,13 +12,16 @@ The bridge implements the Rust-side Majik Key lifecycle and the first Writer det
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
 - List, select, unlock, lock, export, and remove local accounts.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
-- Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API.
+- Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
+- Append each outstanding expected signer to the existing detached V2 envelope using bounded-memory reader hashing; verify the document still matches the issuer's original signed bytes before atomically replacing the sidecar.
+- Inspect an existing envelope's issuer and signed/pending signer state without changing it.
+- Seal a completed envelope only when every expected signer has signed and the selected account is the original issuer; create a separate Sealed_ sidecar without overwriting the unsealed original.
 - Verify latest document bytes and historical signer commitments in adjacent `.mjksig` sidecars.
 - Optionally verify retained historical revisions by matching streaming digests to the sidecar revision chain and verifying the associated signatures.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
-- Pin multiple signer identities from local/imported Majik Key accounts after an explicit confirmation; no unlock is required to read public keys.
+- Store public-only Majik Contact identities independently of local Majik Key accounts; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
 
 Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
 
@@ -73,6 +76,10 @@ Other operations:
     {"protocol_version":1,"op":"account_export","fingerprint":"<fingerprint>","format":"mjkkey"}
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
+    {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/Signed_report.odt","existing_sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
+    {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt","expected_contact_ids":["contact-alice","contact-bob"],"valid_until":"2027-01-15T08:30:00.000Z"}
+    {"protocol_version":1,"op":"inspect_document_detached","sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
+    {"protocol_version":1,"op":"seal_document_detached","sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
     {"protocol_version":1,"op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}

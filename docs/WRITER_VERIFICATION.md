@@ -18,6 +18,7 @@ Calc, Impress, and embedded-envelope verification are not included.
 6. Rust validates the file paths and envelope, verifies the latest saved document bytes using bounded streaming reads, and checks the policy, revision, version-chain, and optional seal integrity.
 7. For an envelope with historical revisions, the bridge also verifies each older signature as a signed commitment. The UI reports that these earlier files are not yet content-verified.
 8. The extension offers a multi-select file picker for retained historical document versions. Selecting files starts a separate archive-assisted streaming verification. Cancelling or selecting no files preserves the commitment-only result.
+9. The default verification result card shows the verdict, signer validity, identity trust, expiration, byte count, and seal state. Use **Show technical details** to inspect the full envelope and verification structures; the details are collapsed by default.
 
 An alternate sidecar is used only for the current verification request; it is not copied, moved, renamed, or set as a persistent default. The bridge validates the selected absolute path as a regular local file separate from the Writer document, rejects symbolic links/reparse points and special files, and rechecks file identity and modification state after reading. A selected file is not accepted simply because the user chose it: its signatures still have to verify against the exact saved document bytes.
 

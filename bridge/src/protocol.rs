@@ -96,6 +96,18 @@ pub(crate) enum Operation {
         source_path: String,
         #[serde(default)]
         overwrite_sidecar: bool,
+        #[serde(default)]
+        expected_contact_ids: Vec<String>,
+        #[serde(default)]
+        valid_until: Option<String>,
+        #[serde(default)]
+        existing_sidecar_path: Option<String>,
+    },
+    SealDocumentDetached {
+        sidecar_path: String,
+    },
+    InspectDocumentDetached {
+        sidecar_path: String,
     },
     VerifyDocumentDetached {
         source_path: String,
@@ -336,7 +348,22 @@ pub(crate) fn dispatch(
             Operation::SignDocumentDetached {
                 source_path,
                 overwrite_sidecar,
-            } => store.sign_document_detached(&source_path, overwrite_sidecar),
+                expected_contact_ids,
+                valid_until,
+                existing_sidecar_path,
+            } => store.sign_document_detached(
+                &source_path,
+                overwrite_sidecar,
+                &expected_contact_ids,
+                valid_until.as_deref(),
+                existing_sidecar_path.as_deref(),
+            ),
+            Operation::SealDocumentDetached { sidecar_path } => {
+                store.seal_document_detached(&sidecar_path)
+            }
+            Operation::InspectDocumentDetached { sidecar_path } => {
+                store.inspect_document_detached(&sidecar_path)
+            }
             Operation::VerifyDocumentDetached {
                 source_path,
                 sidecar_path,

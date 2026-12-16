@@ -1000,9 +1000,9 @@ dependencies = [
 
 [[package]]
 name = "majik-signature"
-version = "2.2.0"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de3672052158c59f3c906547979f4bc2f1ca1690c2aa905983ea3e93b05e5c29"
+checksum = "17158e83de6c7556c21cf3e5d9a467aef889af6eae4676a47743a61121030d98"
 dependencies = [
  "base64",
  "ciborium",
@@ -1041,6 +1041,7 @@ dependencies = [
  "serde_json",
  "sha3 0.10.9",
  "tempfile",
+ "time",
  "windows-sys 0.61.2",
  "zeroize",
  "zip",
@@ -1638,6 +1639,7 @@ dependencies = [
  "powerfmt",
  "serde_core",
  "time-core",
+ "time-macros",
 ]
 
 [[package]]
@@ -1645,6 +1647,16 @@ name = "time-core"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
+
+[[package]]
+name = "time-macros"
+version = "0.2.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
+dependencies = [
+ "num-conv",
+ "time-core",
+]
 
 [[package]]
 name = "tinyvec"
