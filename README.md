@@ -2,14 +2,14 @@
 
 **Sign. Verify. Trust the Chain. Just like Majik**
 
-Bring local-first Majik Signature signing and verification into LibreOffice Writer.
+Bring local-first Majik Signature signing and verification into LibreOffice Writer, Calc, Impress, and Draw.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 ![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
 
-Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to Writer through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
+Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to LibreOffice through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
 
-The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Writer detached signing and verification are implemented for saved local documents. Signing uses a four-stage Choose → Configure → Review → Sign wizard with expiration presets and Majik Contact expected signers. Expected signers append sequentially to a V2 detached envelope; the original issuer can seal it after all pending signers complete. Compact signing and verification results expose technical envelope details on demand. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Detached signing and verification are implemented for saved local Writer, Calc, Impress, and Draw documents. Signing uses a four-stage Choose → Configure → Review → Sign wizard with expiration presets and Majik Contact expected signers. Expected signers append sequentially to a V2 detached envelope; the original issuer can seal it after all pending signers complete. Compact signing and verification results expose technical envelope details on demand. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Math and other unsupported document modules, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
@@ -92,7 +92,7 @@ This project is an integration adapter, not a new cryptographic implementation o
 ## Initial product scope
 
 1. Majik Key onboarding, local account selection, secure unlock/lock, and signing-profile compatibility checks.
-2. LibreOffice Writer: save-state handling, detached signing, detached verification, and signature details.
+2. LibreOffice Writer, Calc, Impress, and Draw: save-state handling, detached signing, detached verification, and signature details. The bridge hashes exact saved file bytes without parsing their office format.
 3. Calc and Impress integration using the same document and bridge contracts.
 4. Platform-specific packaging, installation testing, accessibility, localization, and release automation.
 
