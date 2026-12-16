@@ -40,10 +40,13 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('model.insertByName("accounts", list_model)', UI_SOURCE)
         self.assertIn('HighlightColor', UI_SOURCE)
         self.assertIn('HighlightTextColor', UI_SOURCE)
-        self.assertIn('0xA25718', UI_SOURCE)
+        self.assertIn('0xD9944D', UI_SOURCE)
         self.assertIn('0xFFF5E8', UI_SOURCE)
-        self.assertIn('addMouseListener(account_activation_listener)', UI_SOURCE)
-        self.assertIn('ClickCount', UI_SOURCE)
+        self.assertIn('"SELECT AN ACCOUNT  ·  CLICK TO SELECT"', UI_SOURCE)
+        self.assertIn('account_select_callback(fingerprint)', UI_SOURCE)
+        self.assertNotIn('XMouseListener', UI_SOURCE)
+        self.assertNotIn('ClickCount', UI_SOURCE)
+        self.assertNotIn('DOUBLE-CLICK', UI_SOURCE)
 
     def test_brand_and_product_taglines_are_distinct_and_present(self):
         self.assertIn('Sign. Verify. Trust the Chain.', UI_SOURCE)
@@ -56,6 +59,17 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('can_sign_document = bool(accounts)', component)
         self.assertIn('unlock_account_for_signing(', component)
         self.assertIn('client.request("account_select", fingerprint=fingerprint)', component)
+
+    def test_about_includes_desktop_download_button(self):
+        self.assertIn('Get Majik Signature for Desktop', UI_SOURCE)
+        self.assertIn('https://majikah.solutions/products/majik-signature/download', UI_SOURCE)
+        self.assertIn('open_url(DESKTOP_DOWNLOAD_URL)', UI_SOURCE)
+
+    def test_signed_output_conflict_offers_explicit_sidecar_or_folder_choice(self):
+        self.assertIn('def choose_signed_output_conflict(', UI_SOURCE)
+        self.assertIn('Overwrite .mjksig', UI_SOURCE)
+        self.assertIn('Choose Different Folder', UI_SOURCE)
+        self.assertIn('the new signature will cover its current bytes', UI_SOURCE)
 
     def test_home_footer_is_user_facing_not_internal_release_status(self):
         self.assertIn('YOUR KEYS STAY LOCAL', UI_SOURCE)
