@@ -2102,6 +2102,15 @@ mod tests {
             .expect("detached signing test thread should finish");
     }
     #[test]
+    fn generated_envelope_timestamps_use_canonical_millisecond_utc_format() {
+        let timestamp = canonical_timestamp_now().expect("format canonical UTC timestamp");
+        assert_eq!(timestamp.len(), 24);
+        assert_eq!(&timestamp[19..20], ".");
+        assert_eq!(&timestamp[23..24], "Z");
+        assert!(OffsetDateTime::parse(&timestamp, &Rfc3339).is_ok());
+    }
+
+    #[test]
     fn expected_signer_can_append_streamingly_then_issuer_can_seal_original_envelope() {
         std::thread::Builder::new()
             .name("writer-expected-signer-append-test".to_owned())
