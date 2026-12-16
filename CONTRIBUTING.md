@@ -46,13 +46,13 @@ Read [SECURITY.md](./SECURITY.md) before working on sensitive code.
 
 Run the tests relevant to your change and record the commands/results in the PR. As implementation lands, the expected validation layers will include:
 
-- Python unit tests for UNO adapter logic.
+- Python/UNO unit tests under `tests/python`.
 - Rust unit and bridge-contract tests.
-- `.oxt` package and manifest validation.
-- LibreOffice installation and headless/UNO integration tests.
-- Cross-platform tests for every platform claimed by a release.
+- OXT packager unit tests and extension XML validation.
+- Installed-OXT/headless LibreOffice integration scripts under `tests/integration` (these currently exist but are not run by the active GitHub Actions workflows).
+- Interactive LibreOffice validation for the document modules, OSes, and versions claimed by a release.
 
-Do not mark an integration test as passing if it was skipped because LibreOffice or a platform runtime was unavailable.
+Do not mark an integration test as passing if it was skipped because LibreOffice or a platform runtime was unavailable. State clearly whether CI ran a test, a local installed build was tested, or only adapter/unit coverage exists.
 
 ## Pull requests
 
