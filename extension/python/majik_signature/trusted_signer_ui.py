@@ -118,7 +118,7 @@ def _manager_dialog(context, frame, contacts):
     )
 
     buttons = (
-        ("import", "Import Contact JSON / PNG", 12, 174, 112, True),
+        ("import", "Import JSON / PNG", 12, 174, 112, True),
         ("export", "Export JSON", 130, 174, 72, bool(contacts)),
         ("remove", "Remove", 208, 174, 56, bool(contacts)),
         ("refresh", "Refresh", 270, 174, 60, True),
@@ -211,9 +211,9 @@ def _read_contact_import_file(path):
         raise ValueError("Choose a Majik Contact .json file or a MajikBytes .png contact card.")
     metadata = os.lstat(path)
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-        raise ValueError("Choose a regular local JSON file, not a symbolic link or special file.")
+        raise ValueError("Choose a regular local contact file, not a symbolic link or special file.")
     if metadata.st_size <= 0 or metadata.st_size > MAX_CONTACT_JSON_BYTES:
-        raise ValueError("The contact JSON must be between 1 byte and 16 MiB.")
+        raise ValueError("The selected contact file must be between 1 byte and 16 MiB.")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as source:
