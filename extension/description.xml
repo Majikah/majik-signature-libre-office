@@ -10,5 +10,5 @@
   <dependencies>
     <OpenOffice.org-minimal-version value="2.4" dep:name="OpenOffice.org 2.4 or newer"/>
   </dependencies>
-  <extension-description><src lang="en" xlink:href="https://github.com/Majikah/majik-signature-libre-office"/></extension-description>
+  <extension-description><src lang="en" xlink:href="description/desc_en.txt"/></extension-description>
 </description>
