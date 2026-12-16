@@ -702,7 +702,8 @@ impl AccountStore {
             ));
         }
         self.accounts.remove(fingerprint);
-        self.failed_unlock_attempts.remove(fingerprint);
+        // Preserve the failure counter even if the account is removed and later
+        // re-imported in this process. Only a fresh bridge session resets it.
         if self.selected.as_deref() == Some(fingerprint) {
             self.selected = None;
         }
