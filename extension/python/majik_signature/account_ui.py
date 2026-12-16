@@ -221,9 +221,28 @@ def unlock_account_for_signing(context, frame, client, fingerprint, label=None):
                 "Enter the passphrase protecting this Majik Key to continue signing.",
             )
             return False
-        unlocked = client.request(
-            "account_unlock", fingerprint=fingerprint, passphrase=passphrase
-        ).get("account", {})
+        try:
+            unlocked = client.request(
+                "account_unlock", fingerprint=fingerprint, passphrase=passphrase
+            ).get("account", {})
+        except BridgeError as error:
+            if error.code.lower() == "unlock_failed":
+                _show(
+                    context,
+                    frame,
+                    "Wrong passphrase",
+                    error.message or "The passphrase was incorrect. Try again.",
+                )
+                return False
+            if error.code.lower() == "unlock_attempts_exhausted":
+                _show(
+                    context,
+                    frame,
+                    "Key unlock locked for this session",
+                    error.message,
+                )
+                return False
+            raise
     finally:
         passphrase = ""
         values.clear()
