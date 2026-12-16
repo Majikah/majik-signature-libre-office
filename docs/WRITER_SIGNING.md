@@ -2,13 +2,13 @@
 
 ## Scope
 
-The signing workflow supports saved local LibreOffice Writer documents only. Calc, Impress, Draw, and remote/cloud documents are not included. Detached verification is documented separately in [Writer Detached Verification](./WRITER_VERIFICATION.md).
+The signing workflow supports saved local LibreOffice Writer, Calc, Impress, and Draw documents. Remote/cloud URLs, unsaved documents, and other unsupported LibreOffice modules are not included. The signature covers the exact saved file bytes; it is not tied to the document's internal office format. Detached verification is documented separately in [Writer Detached Verification](./WRITER_VERIFICATION.md).
 
 ## Four-stage signing wizard
 
 The native UNO wizard follows the desktop sequence:
 
-1. **Choose** — review the saved local Writer document and choose either a new detached envelope or to continue an adjacent existing .mjksig envelope. Continuing is offered only while an unsealed envelope has pending expected signers.
+1. **Choose** — review the active saved local document and choose either a new detached envelope or to continue an adjacent existing .mjksig envelope, either adjacent to the document or explicitly loaded from another folder. Continuing is offered only while an unsealed envelope has pending expected signers.
 2. **Configure** — optionally set expiration using desktop-style quick presets (24 hours, 3, 7, 14, 30, or 90 days; 6 months; 1, 3, or 5 years), or enter a custom local date/time. The selected local date/time is converted to UTC ISO 8601 before signing. Select zero or more saved Majik Contacts as additional expected signers when creating a new envelope.
 3. **Review** — confirm the selected Majik Key issuer, Ed25519 + ML-DSA-87 profile, expiration, output path, and expected signer policy.
 4. **Sign** — create the detached signature, then review a compact signing result. Technical envelope metadata is hidden by default and can be expanded.
@@ -19,7 +19,7 @@ The expected-signer picker only offers contacts that contain both public keys re
 
 For a new signature, the extension stores pending Writer edits, validates the local file, creates a non-overwriting byte-for-byte Signed_ copy, and streams that exact copy into the Majik Signature V2 detached signing API. A sidecar named <signed-output-filename>.mjksig is created next to the copy. The original document is not modified.
 
-For a subsequent signer, open the already signed Signed_ document in Writer and choose **Continue existing .mjksig envelope** in the wizard. The current local Majik Key must match one outstanding expected signer in the envelope. The bridge uses bounded-memory reader hashing to append that signature to the existing V2 envelope, verifies that the document bytes still match the issuer's signed content, checks file identity/state, and atomically replaces only the adjacent .mjksig sidecar. The document is not copied to a nested Signed_Signed_ output, and the issuer's allowlist cannot be changed.
+For a subsequent signer, open the exact document file originally signed in LibreOffice and choose **Load Existing .mjksig…** to select the issuer's sidecar, then enable **Continue existing .mjksig envelope** in the wizard. The sidecar may be stored in a separate folder. The current local Majik Key must match one outstanding expected signer in the envelope. The bridge uses bounded-memory reader hashing to append that signature to the existing V2 envelope, verifies that the document bytes still match the issuer's signed content, checks file identity/state, and atomically replaces only the adjacent .mjksig sidecar. The document is not copied to a nested Signed_Signed_ output, and the issuer's allowlist cannot be changed.
 
 A signer who is not on the allowlist, has already signed, or has a public-key set that differs from the expected contact is rejected. Appending to a sealed envelope is rejected.
 
@@ -69,10 +69,10 @@ The bridge tests cover initial detached signing, expected-signer allowlist creat
 
 ## Signing wizard controls
 
-The native Writer signing wizard offers every quick expiration preset in one native dropdown, plus a custom local date/time picker. The selected preset is visibly retained when navigating the wizard. The local value is validated as a future timestamp and converted to UTC RFC 3339 milliseconds before it is forwarded to the bridge.
+The native LibreOffice signing wizard offers every quick expiration preset in one native dropdown, plus a custom local date/time picker. The selected preset is visibly retained when navigating the wizard. The local value is validated as a future timestamp and converted to UTC RFC 3339 milliseconds before it is forwarded to the bridge.
 
 Expected signers are selected using separate Available Contacts and Expected Signers lists. Search accepts contact names, fingerprints, and public-key fragments. Name search uses deterministic standard-library fuzzy matching after exact, prefix, and substring matches. Fingerprints are matched as identifiers rather than fuzzy text. Public-key fragments are searched inside the Rust contact store; the bridge returns matching contact IDs only and never returns the key bytes to Python. Repeated public-key queries during a list refresh reuse the cached contact-ID result.
 
-The contact set is normalized before display: duplicate stable contact IDs and duplicate signer fingerprints are collapsed. Every list refresh replaces the native list-box contents using the UNO list model's clear-items operation before inserting the current rows; it never appends search results onto stale rows. Selected contacts are excluded from Available Contacts. The user can add or remove individual signers, double-click a row for the same action, or use **Clear Expected Signers** to reset the selected allowlist.
+The contact set is normalized before display: duplicate stable contact IDs and duplicate signer fingerprints are collapsed. Every list refresh replaces the native list-box contents using the UNO list model's clear-items operation before inserting the current rows; it never appends search results onto stale rows. Selected contacts are excluded from Available Contacts. The user can add or remove individual signers, double-click a row for the same action, or use **Clear Expected Signers** to reset the selected allowlist. An existing .mjksig can be explicitly loaded from another folder; the bridge then checks signer authorization and the exact current document bytes.
 
 With no expected signers selected, the V2 envelope uses open signing: any compatible Majik Key may append a signature while the envelope remains unsealed. When expected signers are selected, the issuer's allowlist restricts who may append signatures. The signer policy is committed by the first signature and cannot be changed by later participants.
