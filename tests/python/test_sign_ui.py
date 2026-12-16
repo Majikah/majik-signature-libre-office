@@ -14,6 +14,7 @@ from majik_signature.sign_ui import (
     _wizard_action_callbacks,
     eligible_expected_signer_contacts,
     expiration_to_utc,
+    search_expected_signer_contacts,
 )
 
 
@@ -64,6 +65,48 @@ class SignWizardConfigurationTests(unittest.TestCase):
             expiration_to_utc(True, "1y", now=leap_day),
             "2025-03-01T04:00:00.000Z",
         )
+
+    def test_custom_date_and_time_fields_convert_to_sdk_utc_timestamp(self):
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(
+            expiration_to_utc(
+                True,
+                "custom",
+                {"year": 2027, "month": 1, "day": 15, "hour": 8, "minute": 30},
+                now=now,
+            ),
+            "2027-01-15T08:30:00.000Z",
+        )
+
+    def test_custom_date_and_time_fields_reject_invalid_calendar_values(self):
+        with self.assertRaisesRegex(ValueError, "valid custom expiration"):
+            expiration_to_utc(
+                True,
+                "custom",
+                {"year": 2027, "month": 2, "day": 30, "hour": 8, "minute": 30},
+                now=datetime(2026, 12, 16, tzinfo=timezone.utc),
+            )
+
+    def test_fuzzy_contact_search_ranks_typo_matches_and_excludes_selected_contacts(self):
+        contacts = [
+            {"id": "alice", "label": "Alice Fabian", "fingerprint": "fingerprint-alice"},
+            {"id": "bob", "label": "Bob Smith", "fingerprint": "fingerprint-bob"},
+            {"id": "carol", "label": "Carol Jones", "fingerprint": "fingerprint-carol"},
+        ]
+        results = search_expected_signer_contacts(contacts, "Alcie", selected_ids=["bob"])
+        self.assertEqual([item["id"] for item in results], ["alice"])
+
+    def test_contact_search_matches_fingerprint_substrings_and_public_key_hits(self):
+        contacts = [
+            {"id": "alice", "label": "Alice", "fingerprint": "abc123456789"},
+            {"id": "bob", "label": "Bob", "fingerprint": "def987654321"},
+        ]
+        fingerprint_results = search_expected_signer_contacts(contacts, "123456")
+        self.assertEqual([item["id"] for item in fingerprint_results], ["alice"])
+        public_key_results = search_expected_signer_contacts(
+            contacts, "AQIDBAUGCA", public_key_matches=["bob"]
+        )
+        self.assertEqual([item["id"] for item in public_key_results], ["bob"])
 
     def test_custom_expiration_requires_local_datetime_and_future_time(self):
         now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
