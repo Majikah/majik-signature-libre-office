@@ -395,7 +395,8 @@ def _execute_with_disposal(dialog, callback):
 
 
 def open_sign_wizard(
-    context, frame, document_summary, account, contacts, contact_search_callback=None
+    context, frame, document_summary, account, contacts,
+    contact_search_callback=None, load_sidecar_callback=None,
 ):
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
     contacts = eligible_expected_signer_contacts(contacts)
@@ -413,8 +414,8 @@ def open_sign_wizard(
         TextColor=INK, FontDescriptor=_font_descriptor(10, True),
     )
 
-    display_name = str(document_summary.get("title") or "Active Writer document")
-    display_path = str(document_summary.get("path") or "Saved local Writer file")
+    display_name = str(document_summary.get("title") or "Active local document")
+    display_path = str(document_summary.get("path") or "Saved local file")
     file_size = document_summary.get("size")
     size_line = "{} bytes".format(file_size) if isinstance(file_size, int) else "Size checked when signing"
     choose_text = (
@@ -424,9 +425,9 @@ def open_sign_wizard(
         display_path,
         size_line,
         (
-            "An adjacent detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
+            "A detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
             if document_summary.get("has_sidecar") else
-            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original Writer document will not be modified."
+            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original file will not be modified."
         ),
     )
     _add_control(
@@ -446,6 +447,18 @@ def open_sign_wizard(
         14, 243, 184, 20, "Seal Completed Envelope",
         Enabled=bool(document_summary.get("can_seal_existing")),
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    )
+    _add_control(
+        model, "load_existing", "com.sun.star.awt.UnoControlButtonModel",
+        14, 272, 202, 22, "Load Existing .mjksig…",
+        Enabled=callable(load_sidecar_callback),
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _add_control(
+        model, "load_info", "com.sun.star.awt.UnoControlFixedTextModel",
+        226, 271, 380, 46,
+        "Load the issuer's .mjksig file to append your signature, even when it is stored separately from the document.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
@@ -646,7 +659,7 @@ def open_sign_wizard(
         "available_contact_ids": [],
         "expiry_preset": "7d",
         "valid_until": None,
-        "existing_sidecar_path": None,
+        "existing_sidecar_path": document_summary.get("sidecar_path"),
     }
 
     def expiry_enabled():
@@ -829,7 +842,7 @@ def open_sign_wizard(
         review = (
             "SIGNING ACCOUNT\n{}  ·  {}\n\n"
             "SIGNATURE PROFILE\nEd25519 + ML-DSA-87\n\n"
-            "OUTPUT\nDetached .mjksig sidecar next to a Signed_ document copy\n\n"
+            "OUTPUT\nDetached .mjksig sidecar next to a Signed_ file copy\n\n"
             "EXPIRATION\n{}\n\n"
             "EXPECTED SIGNERS\n{}"
         ).format(
@@ -843,11 +856,11 @@ def open_sign_wizard(
             (
                 "READY TO APPEND SIGNATURE\n\n"
                 "The selected local Majik Key will append a signature to the existing V2 envelope. "
-                "The issuer's expected-signer allowlist is retained and the sidecar is replaced atomically. "
-                "The document content must still match the original signed bytes.\n\n"
+                "The issuer's expected-signer allowlist is retained and only the selected sidecar is replaced atomically. "
+                "The open document content must still match the original signed bytes.\n\n"
             ) if append_existing else (
                 "READY TO SIGN\n\n"
-                "The saved Writer document will be copied byte-for-byte to a Signed_ output. "
+                "The saved document will be copied byte-for-byte to a Signed_ output. "
                 "Its detached signature will include the selected expiration and expected-signer policy. "
                 "The original source document will not be overwritten.\n\n"
             )
@@ -865,7 +878,7 @@ def open_sign_wizard(
         "continue_info", "config_error",
     )
     pages = {
-        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing")),
+        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing", "load_existing", "load_info")),
         1: ("STEP 2 OF 4  ·  CONFIGURE", configure_controls),
         2: ("STEP 3 OF 4  ·  REVIEW", ("review_summary",)),
         3: ("STEP 4 OF 4  ·  SIGN", ("sign_summary",)),
@@ -883,7 +896,14 @@ def open_sign_wizard(
         dialog.getControl("cancel").setVisible(True)
         if page == 0:
             dialog.getControl("continue_existing").setVisible(bool(document_summary.get("can_continue_existing")))
+            dialog.getControl("continue_existing").setEnable(bool(document_summary.get("can_continue_existing")))
             dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
+            dialog.getControl("seal_existing").setEnable(bool(document_summary.get("can_seal_existing")))
+            dialog.getControl("load_existing").setVisible(callable(load_sidecar_callback))
+            if document_summary.get("sidecar_path") and document_summary.get("has_sidecar"):
+                dialog.getControl("load_info").setText(
+                    "Detected sidecar: {}".format(document_summary.get("sidecar_path"))
+                )
         update_expiry_controls()
         if page == 1:
             append_existing = continuing_existing()
@@ -918,6 +938,56 @@ def open_sign_wizard(
         if page != 1:
             dialog.getControl("config_error").setVisible(False)
 
+    def load_existing_sidecar():
+        if not callable(load_sidecar_callback):
+            return
+        try:
+            loaded = load_sidecar_callback()
+            if not loaded:
+                return
+            if not isinstance(loaded, dict) or not loaded.get("sidecar_path"):
+                raise ValueError("The selected sidecar could not be inspected.")
+            document_summary["sidecar_path"] = loaded["sidecar_path"]
+            document_summary["has_sidecar"] = True
+            document_summary["envelope_inspection"] = loaded.get("envelope_inspection") or {}
+            document_summary["can_continue_existing"] = loaded.get("can_continue_existing") is True
+            document_summary["can_seal_existing"] = loaded.get("can_seal_existing") is True
+            state["existing_sidecar_path"] = loaded["sidecar_path"]
+            dialog.getControl("continue_existing").setState(
+                1 if document_summary["can_continue_existing"] else 0
+            )
+            dialog.getControl("continue_existing").setEnable(
+                document_summary["can_continue_existing"]
+            )
+            dialog.getControl("seal_existing").setEnable(
+                document_summary["can_seal_existing"]
+            )
+            message = str(loaded.get("load_message") or "")
+            inspection = document_summary["envelope_inspection"]
+            if document_summary["can_continue_existing"]:
+                pending_count = int(inspection.get("pending_signer_count") or 0)
+                message = "Loaded {} · {} pending signer(s). Enable Continue existing to append your signature.".format(
+                    loaded["sidecar_path"], pending_count
+                )
+            elif document_summary["can_seal_existing"]:
+                message = "Loaded {} · complete and ready for the original issuer to seal.".format(
+                    loaded["sidecar_path"]
+                )
+            elif not message:
+                if inspection.get("is_sealed") is True:
+                    message = "This envelope is already sealed and cannot accept more signatures."
+                elif int(inspection.get("pending_signer_count") or 0) == 0:
+                    message = "All expected signers have completed. Only the original issuer can seal this envelope."
+                else:
+                    message = "This envelope is not ready for the selected signing account."
+            dialog.getControl("load_info").setText(message[:420])
+            update_page()
+        except Exception as error:
+            log_exception("ui.sign_wizard.sidecar_load_failed", error)
+            dialog.getControl("load_info").setText(str(error)[:420])
+            dialog.getControl("config_error").setText(str(error)[:420])
+            dialog.getControl("config_error").setVisible(True)
+
     def go_next():
         if state["page"] == 1:
             try:
@@ -941,6 +1011,7 @@ def open_sign_wizard(
     callbacks["add_expected"] = add_expected_signer
     callbacks["remove_expected"] = remove_expected_signer
     callbacks["clear_expected"] = clear_expected_signers
+    callbacks["load_existing"] = load_existing_sidecar
     listeners = []
 
     def execute_wizard():
@@ -989,7 +1060,7 @@ def open_sign_wizard(
         dialog.getControl("available_contacts").addMouseListener(available_mouse_listener)
         dialog.getControl("selected_contacts").addMouseListener(selected_mouse_listener)
 
-        for name in ("add_expected", "remove_expected", "clear_expected", "back", "next"):
+        for name in ("add_expected", "remove_expected", "clear_expected", "load_existing", "back", "next"):
             if name in ("back", "next"):
                 continue
             listener = _live_listener(callbacks[name], "sign wizard {}".format(name))
