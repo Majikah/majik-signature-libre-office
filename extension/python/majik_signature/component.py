@@ -426,6 +426,11 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 and envelope_inspection.get("can_be_sealed") is True
                 and envelope_inspection.get("issuer_signer_id") == fingerprint
             )
+            can_continue_existing = bool(
+                envelope_inspection
+                and envelope_inspection.get("is_sealed") is not True
+                and int(envelope_inspection.get("pending_signer_count") or 0) > 0
+            )
             document_summary = {
                 "title": title,
                 "path": document_path,
@@ -434,6 +439,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 "has_sidecar": has_sidecar,
                 "envelope_inspection": envelope_inspection,
                 "can_seal_existing": can_seal_existing,
+                "can_continue_existing": can_continue_existing,
             }
 
             while True:
