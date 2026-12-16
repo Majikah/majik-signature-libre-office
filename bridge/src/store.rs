@@ -501,10 +501,7 @@ impl AccountStore {
             // as well as the additional expected contacts.
             let issuer_signer = MajikSignature::expected_signer_from_key_with_algorithms(
                 account,
-                &[
-                    "classic:ed25519".to_owned(),
-                    "pq:ml-dsa-87".to_owned(),
-                ],
+                &["classic:ed25519".to_owned(), "pq:ml-dsa-87".to_owned()],
             )
             .map_err(|_| {
                 BridgeError::new(
