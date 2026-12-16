@@ -174,26 +174,28 @@ def _contact_search_rank(contact, query, public_key_matches=()):
 
     label = str(contact.get("label") or "")
     fingerprint = str(contact.get("fingerprint") or "")
-    fields = (
-        (label, 0),
-        (fingerprint, 1),
-        (contact_id, 2),
-    )
-    for value, field_rank in fields:
-        candidate = _normalized_search_text(value)
-        if not candidate:
+    # Human-readable names are case-insensitive; fingerprints are Base64-like
+    # identifiers and must retain their case to avoid false-positive matches.
+    name_candidate = _normalized_search_text(label)
+    name_query = normalized_query
+    for field_rank, candidate, candidate_query in (
+        (0, name_candidate, name_query),
+        (1, fingerprint.strip(), str(query).strip()),
+        (2, _normalized_search_text(contact_id), normalized_query),
+    ):
+        if not candidate or not candidate_query:
             continue
-        if candidate == normalized_query:
+        if candidate == candidate_query:
             return (1, field_rank, 0)
-        if candidate.startswith(normalized_query):
+        if candidate.startswith(candidate_query):
             return (2, field_rank, 0)
-        position = candidate.find(normalized_query)
+        position = candidate.find(candidate_query)
         if position >= 0:
             return (3, field_rank, position)
 
     # Fuzzy matching is limited to human-readable names and tokens. Fingerprints
     # and public keys are high-entropy identifiers and should match exactly.
-    name = _normalized_search_text(label)
+    name = name_candidate
     tokens = name.split()
     ratios = [SequenceMatcher(None, normalized_query, name).ratio()] if name else []
     ratios.extend(
