@@ -139,9 +139,11 @@ class DocumentActionsTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def call(self, document):
+    def call(self, document, **options):
         with patch.dict(sys.modules, {"uno": self.uno}):
-            return sign_active_writer_document(FakeFrame(document), self.client)
+            return sign_active_writer_document(
+                FakeFrame(document), self.client, **options
+            )
 
     def test_saves_writer_before_requesting_detached_signing(self):
         document = FakeDocument(self.document_path)
@@ -194,9 +196,8 @@ class DocumentActionsTests(unittest.TestCase):
         signed_path.write_bytes(original_signed_bytes)
         document = FakeDocument(self.document_path)
 
-        result = sign_active_writer_document(
-            FakeFrame(document),
-            self.client,
+        result = self.call(
+            document,
             existing_output_path=str(signed_path),
             overwrite_sidecar=True,
         )
@@ -217,9 +218,8 @@ class DocumentActionsTests(unittest.TestCase):
         output_directory = self.root / "alternate"
         output_directory.mkdir()
         original_bytes = self.document_path.read_bytes()
-        result = sign_active_writer_document(
-            FakeFrame(FakeDocument(self.document_path)),
-            self.client,
+        result = self.call(
+            FakeDocument(self.document_path),
             output_directory=str(output_directory),
         )
 
