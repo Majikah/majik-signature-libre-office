@@ -14,7 +14,7 @@ Install these requirements before building:
 
 | Requirement | What to install / why |
 | --- | --- |
-| Rust toolchain | Install Rust using [rustup](https://rustup.rs/). The script selects the stable toolchain and adds x86_64-pc-windows-msvc. |
+| Rust toolchain | Install Rust using [rustup](https://rustup.rs/). The script selects the stable toolchain and adds x86_64-pc-windows-msvc. It reuses the committed `bridge/Cargo.lock` and uses locked Cargo commands. |
 | Microsoft C++ toolchain | Install [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) or Visual Studio 2022, including the **Desktop development with C++** workload. |
 | MSVC linker and Windows SDK | Include the x64 MSVC build tools (v143 for Visual Studio 2022) and a Windows 10 or Windows 11 SDK. These are required by Rust's MSVC target. |
 | Python | Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/windows/) and enable Add Python to PATH. The repository CI currently uses Python 3.11. |
@@ -103,7 +103,7 @@ dist/
 
 The script lists generated packages when it finishes. A failed build does not produce a success message.
 
-If the script generated bridge/Cargo.lock, keep it available for subsequent locked local builds. The project currently resolves one shared lockfile during CI packaging; a reviewed lockfile must be committed before a tagged/reproducible release.
+The repository includes a reviewed `bridge/Cargo.lock`. Keep it committed and do not regenerate it as part of a release build; the script uses `--locked` for Cargo tests, Clippy, and release compilation.
 
 ## 6. Verify the package checksum
 
@@ -136,7 +136,7 @@ Write-Host "SHA-256 verified: $ActualHash" -ForegroundColor Green
 3. Select **Tools → Extensions** (or **Extensions → Manage Extensions**, depending on the LibreOffice version).
 4. Choose **Add**, select the generated .oxt, and complete the installation prompts.
 5. Restart LibreOffice if requested.
-6. Open a Writer document and look for the **Majik Signature** menu.
+6. Open a Writer or Calc document and look for the **Majik Signature** menu.
 
 For an update, remove the previous development build through Extension Manager before installing the new package if LibreOffice does not replace it cleanly.
 
@@ -144,11 +144,11 @@ For an update, remove the previous development build through Extension Manager b
 
 A successful local build confirms that the Windows bridge compiled, Rust checks passed, the Python unit suite passed, extension XML parsed, and the OXT package passed the repository's archive/target validation.
 
-It does **not** replace interactive testing in LibreOffice on Windows. Manually exercise the extension menu, dashboard, account creation/import, account unlock/lock, Writer signing, and Writer verification on your machine.
+It does **not** replace interactive testing in LibreOffice on Windows. Manually exercise the extension menu, dashboard, account creation/import, account unlock/lock, Writer signing/verification, and Calc signing/verification on your machine. The project owner has confirmed that installation plus Writer and Calc signing/verification work in a real installed LibreOffice environment; record the exact tested LibreOffice/Windows versions and OXT checksum in the release validation matrix.
 
-The automated installed-OXT Writer end-to-end workflow currently runs on Linux CI. Do not interpret a successful Windows package build as proof that every Windows LibreOffice dialog, file picker, or supported LibreOffice release has been interactively validated.
+The repository contains headless UNO/OXT integration scripts, but the current GitHub Actions workflows do not execute them or build a full OXT matrix. A successful Windows package build is not proof that every dialog, file picker, module, or LibreOffice release has been interactively validated.
 
-The current integration is Writer-focused. Calc/Impress workflows and MajikByte PNG backup import are not yet supported by this build.
+The adapter supports Writer, Calc, Impress, and Draw saved local documents by hashing their exact file bytes. Writer and Calc signing/verification have owner-confirmed interactive evidence. Impress and Draw still need interactive testing. MajikByte PNG account-recovery import and ZIP archives containing PNG remain unsupported.
 
 ## Troubleshooting
 
