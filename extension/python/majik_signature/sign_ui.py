@@ -15,7 +15,9 @@ from .ui import (
     _font_descriptor,
     _insert_list_items,
     _listener,
+    _set,
 )
+from .time_format import format_relative_datetime
 from .uno_helpers import log_exception
 
 EXPIRATION_PRESETS = (
@@ -67,19 +69,18 @@ def eligible_expected_signer_contacts(contacts):
 
 
 def normalize_12h_time(hour_value, minute_value, meridiem):
-    """Validate editable 12-hour fields and return normalized 24-hour values."""
+    """Clamp editable 12-hour fields and return normalized 24-hour values."""
     try:
         hour = int(str(hour_value).strip())
         minute = int(str(minute_value).strip())
     except (TypeError, ValueError):
         raise ValueError("Enter numeric hours and minutes for the custom expiration time.")
     period = str(meridiem or "").strip().casefold()
-    if hour < 1 or hour > 12:
-        raise ValueError("Hours must be between 1 and 12.")
-    if minute < 0 or minute > 59:
-        raise ValueError("Minutes must be between 00 and 59.")
     if period not in ("am", "pm"):
         raise ValueError("Choose AM or PM for the custom expiration time.")
+
+    hour = max(1, min(12, hour))
+    minute = max(0, min(59, minute))
     normalized_hour = hour % 12
     if period == "pm":
         normalized_hour += 12
@@ -503,7 +504,7 @@ def open_sign_wizard(
         Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(minute_model, ["{:02d}".format(value) for value in range(60)])
+    _insert_list_items(minute_model, ["{:02d}".format(value) for value in range(0, 60, 5)])
     meridiem_model = _add_control(
         model, "custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel",
         360, 123, 66, 22, "",
@@ -514,7 +515,7 @@ def open_sign_wizard(
     _add_control(
         model, "expiry_hint", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 151, 592, 14,
-        "Enter or select hours (1–12) and minutes (00–59), then choose AM or PM. The value is normalized to UTC before signing.",
+        "Choose minutes in 5-minute steps or type any value from 00–59. Hours are limited to 1–12; values are clamped before signing and normalized to UTC.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
@@ -675,11 +676,16 @@ def open_sign_wizard(
         preset_id = state["expiry_preset"]
         if preset_id == "custom":
             selected_date = dialog.getControl("custom_expiry_date").getDate()
+            hour_control = dialog.getControl("custom_expiry_hour")
+            minute_control = dialog.getControl("custom_expiry_minute")
             hour_24, minute = normalize_12h_time(
-                dialog.getControl("custom_expiry_hour").getText(),
-                dialog.getControl("custom_expiry_minute").getText(),
+                hour_control.getText(),
+                minute_control.getText(),
                 dialog.getControl("custom_expiry_meridiem").getSelectedItem(),
             )
+            # Reflect the clamped values back into the editable controls as well.
+            hour_control.setText(str(hour_24 % 12 or 12))
+            minute_control.setText("{:02d}".format(minute))
             custom_value = {
                 "year": selected_date.Year,
                 "month": selected_date.Month,
@@ -834,7 +840,12 @@ def open_sign_wizard(
         state["existing_sidecar_path"] = (
             document_summary.get("sidecar_path") if append_existing else None
         )
-        expiry_display = expiry or "No expiration"
+        expiry_display = "No expiration"
+        expiry_tooltip = ""
+        if expiry:
+            formatted_expiry = format_relative_datetime(expiry)
+            if formatted_expiry:
+                expiry_display, expiry_tooltip = formatted_expiry
         signer_display = (
             "Existing allowlist retained. The selected Majik Key must match one of the pending expected signers."
             if append_existing
@@ -852,7 +863,9 @@ def open_sign_wizard(
             expiry_display,
             signer_display,
         )
-        dialog.getControl("review_summary").setText(review)
+        review_control = dialog.getControl("review_summary")
+        review_control.setText(review)
+        _set(review_control.getModel(), "HelpText", expiry_tooltip)
         dialog.getControl("sign_summary").setText(
             (
                 "READY TO APPEND SIGNATURE\n\n"
