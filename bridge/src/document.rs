@@ -119,7 +119,10 @@ pub(crate) fn sign_document_detached_with_options(
     .map_err(|error| {
         BridgeError::new(
             "document_signing_failed",
-            format!("Majik Signature could not sign the saved document: {}", error.message()),
+            format!(
+                "Majik Signature could not sign the saved document: {}",
+                error.message()
+            ),
         )
     })?;
 
