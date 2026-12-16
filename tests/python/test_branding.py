@@ -47,7 +47,7 @@ class BrandingTests(unittest.TestCase):
         description = ROOT / "extension/description/desc_en.txt"
         self.assertTrue(description.is_file())
         content = description.read_text(encoding="utf-8")
-        self.assertIn("Ed25519 + ML-DSA-87", content)
+        self.assertIn("Ed25519 with ML-DSA-87", content)
         self.assertIn("saved local Writer documents", content)
         manifest = (ROOT / "extension/META-INF/manifest.xml").read_text(encoding="utf-8")
         self.assertIn('manifest:full-path="description/desc_en.txt"', manifest)
