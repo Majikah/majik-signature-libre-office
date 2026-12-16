@@ -20,6 +20,7 @@ from majik_signature.ui import (
     choose_signed_output_conflict,
 )
 from majik_signature.ui_thread import post_to_main_thread
+from majik_signature.startup_ui import run_startup_splash
 from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
     log_diagnostic,
@@ -104,11 +105,28 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 log_exception("diagnostic_folder.queue_failure_open_failed", folder_error)
 
     def _dispatch_safely(self, command):
-        """Keep unexpected Python exceptions from escaping through the UNO callback."""
+        """Initialize the local bridge with visible feedback before opening bridge-backed panels."""
         log_diagnostic("callback.enter command={}".format(command))
         try:
+            bridge_commands = {
+                "Home", "Open", "ManageKeys", "ManageTrust",
+                "SignDocument", "VerifyDocument",
+            }
+            if command in bridge_commands:
+                client = get_bridge_client(self._context)
+                if not client.is_ready:
+                    log_diagnostic("startup_splash.required command={}".format(command))
+                    run_startup_splash(
+                        self._context,
+                        self._frame,
+                        lambda: client.request("account_list"),
+                    )
+                    log_diagnostic("startup_splash.complete command={}".format(command))
             self._dispatch_command(command)
             log_diagnostic("callback.complete command={}".format(command))
+        except BridgeError as error:
+            log_diagnostic("callback.bridge_failed command={}".format(command))
+            self._show_bridge_error("Local key service unavailable", error, command)
         except Exception as error:
             log_diagnostic("callback.failed command={}".format(command))
             self._show_unexpected_error(command, error)
@@ -445,12 +463,17 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             while True:
                 contact_result = client.request("contact_list")
                 contacts = contact_result.get("contacts") or []
+                def search_contact_public_keys(query):
+                    response = client.request("contact_search", query=query)
+                    return response.get("contact_ids") or []
+
                 selection = open_sign_wizard(
                     self._context,
                     self._frame,
                     document_summary,
                     account,
                     contacts,
+                    contact_search_callback=search_contact_public_keys,
                 )
                 action = selection.get("action")
                 if action in ("cancel", None):
