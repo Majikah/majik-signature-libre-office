@@ -1,236 +1,223 @@
-# Project Checklist
+# Project Checklist and Gap Register
 
-This checklist tracks delivery. Mark an item complete only when the implementation and its evidence exist.
+**Last reviewed:** 2026-12-17  
+**Project state:** Pre-alpha; core detached signing and verification are implemented.
 
-## Repository and requirements
+This file is the operational checklist. A checked item means the implementation exists and has test or user-confirmed evidence. A feature being present in code is not the same as a platform/module being validated in an installed LibreOffice build.
 
-- [x] Review and merge the initial scaffold.
-- [ ] Confirm project license and third-party license inventory.
-- [ ] Confirm the current LibreOffice Extensions catalog submission rules.
-- [ ] Define the minimum supported LibreOffice version.
-- [ ] Define initial operating systems and CPU architectures.
-- [x] Inventory Majik Key create/import/unlock/backup APIs and Majik Signature signing APIs.
-- [x] Review the Majik Signature Desktop and Majikah Solutions create/import onboarding flows.
-- [x] Record bridge, account storage, key-unlock, PNG codec, Python-runtime, and packaging decisions.
+## Current verified state
 
-## Majik Key account lifecycle
+- [x] PR #32 merged into `main` (merge commit `a799c9fcf69d18dbcd5f797f31001cfa5bc60dbe`).
+- [x] The extension has been installed and launched successfully in a real LibreOffice installation (project-owner confirmation).
+- [x] Project owner confirms detached signing and verification work in Writer.
+- [x] Project owner confirms detached signing and verification work in Calc.
+- [x] Python/UNO shell checks pass on Windows and Ubuntu CI.
+- [x] Rust bridge formatting, tests, Clippy, and release build pass on Windows and Ubuntu CI.
+- [ ] Record the exact LibreOffice version, OS build, extension version, and OXT checksum used for the interactive Writer/Calc validation.
+- [ ] Run the same interactive signing and verification flow in Impress and Draw before including either in release compatibility claims.
+- [ ] Wire the existing headless LibreOffice integration scripts into CI; current workflows compile the integration scripts but do not execute them.
 
-### Create from a phrase
+### What current CI actually runs
 
-- [x] Generate new 12-word BIP-39 mnemonic.
-- [x] Generate new 24-word BIP-39 mnemonic.
-- [x] Accept direct user-supplied 12-word mnemonic.
-- [x] Accept direct user-supplied 24-word mnemonic.
-- [x] Validate word count, wordlist language, and BIP-39 checksum before deriving keys.
-- [x] Require a new vault passphrase when creating/recovering from a mnemonic.
-- [x] Follow setup → reveal → confirm UX; require random-word confirmation for newly generated phrases.
-- [ ] Verify deterministic identity/fingerprint after recovery.
-- [x] Create the account using the Rust Majik Key API and verify core/signing key availability.
-- [ ] Offer a deliberate recovery-backup export with clear plaintext mnemonic warnings.
+| Workflow | Platforms | Checks |
+| --- | --- | --- |
+| `.github/workflows/python-shell-ci.yml` | Windows, Ubuntu | Python compile, `tests/python` unittest discovery, extension XML parsing |
+| `.github/workflows/bridge-ci.yml` | Windows, Ubuntu | Rust formatting, unit tests, Clippy with warnings denied, release build; Windows also parses the PowerShell build script |
 
-### Import existing accounts and backups
+The current `.github/workflows` directory does **not** contain an OXT build matrix or installed-LibreOffice job. `tests/integration/test_extension_dispatch.py` and `tests/integration/test_writer_signing.py` exist, but are not invoked by the current workflows. Do not describe them as passing CI integration tests until they are wired into a runner and executed.
 
-- [ ] Import MajikByte PNG recovery backup.
-- [ ] Implement or adopt a compatible Rust `PngCodec`; the Rust crate currently provides the trait but not the codec.
-- [ ] Add TypeScript/Rust PNG interoperability fixtures and test vectors.
-- [x] Import mnemonic backup JSON and validate its backup schema.
-- [x] Import encrypted Majik Key account JSON and unlock with its existing passphrase.
-- [x] Import portable `.mjkkey` account container and unlock with its existing passphrase.
-- [ ] Import desktop-compatible ZIP backup containing `backup.json`, `backup.png`, and README.
-- [ ] Bound ZIP input size, entry count, per-entry size, aggregate decompressed size, and compression ratio.
-- [ ] Reject duplicate/conflicting ZIP entries and mismatched JSON/PNG backup identities.
-- [x] Detect mnemonic backup JSON vs encrypted account JSON by validated content/schema, not extension alone.
-- [x] Never interpret a plaintext mnemonic backup as an encrypted account file or vice versa.
-- [x] Preserve encrypted account identity/material when importing `.mjkkey` or encrypted account JSON.
-- [ ] Test corrupt, truncated, oversized, wrong-version, malformed, and wrong-passphrase files.
+## 1. Repository, policy, and compatibility
 
-### Account manager and readiness
+- [x] Repository scaffold, architecture, security policy, contribution guide, and PR template exist.
+- [x] Apache-2.0 project license is present.
+- [x] Stable extension identifier and UNO menu/protocol-handler registration are implemented.
+- [x] `bridge/Cargo.lock` is committed; local bridge builds use locked dependencies.
+- [ ] Complete a dependency license inventory, including native Rust dependencies and redistribution notices.
+- [ ] Confirm current LibreOffice Extensions catalog rules, license eligibility, metadata, and submission workflow immediately before publishing.
+- [ ] Record the minimum supported LibreOffice version from the actual extension descriptor/API requirements and successful installations.
+- [ ] Establish a release-tested matrix of LibreOffice versions, operating systems, and architectures.
+- [ ] Record exact environment/version/checksum details for the confirmed interactive Writer and Calc test.
 
-- [x] Support multiple local Majik Key accounts.
-- [x] Select an active account explicitly.
-- [x] Display non-secret label, fingerprint, lock state, and available key IDs.
-- [x] Add unlock, lock, remove, and account-switch flows.
-- [x] Persist only encrypted account data and non-secret preferences/metadata.
-- [x] Do not persist recovery phrases or passphrases.
-- [x] Enforce the default hybrid profile's Ed25519 + ML-DSA-87 private-key requirements.
-- [x] Check required key IDs for every selected profile before enabling signing.
-- [ ] Detect legacy/incomplete accounts and explain when the original mnemonic is required to add missing key material.
-- [x] Test auto-lock/session cleanup and lock on shutdown.
+## 2. Majik Key onboarding and account lifecycle
 
-## Phase 1 bridge implementation note
+### Implemented
 
-The current feature branch implements the Rust-side key lifecycle and versioned JSONL bridge. This does not complete LibreOffice UI onboarding or signing. PNG import and ZIPs containing PNG remain explicitly unsupported until a Rust MajikByte codec is available and cross-language consistency fixtures pass. CI and integration/security test evidence are still pending.
+- [x] Generate 12- and 24-word BIP-39 recovery phrases.
+- [x] Create an encrypted local account from a generated or user-supplied phrase.
+- [x] Validate supported phrase word count, language, and checksum through the Rust Majik Key APIs.
+- [x] Provide setup → reveal → random-word confirmation for newly generated phrases.
+- [x] Restore from a directly entered 12- or 24-word phrase.
+- [x] Import mnemonic recovery-backup JSON and create a fresh encrypted vault with a new passphrase.
+- [x] Import encrypted Majik Key account JSON, preserve its encrypted identity/material, and unlock with its existing passphrase.
+- [x] Import portable `.mjkkey` containers and unlock with the existing passphrase.
+- [x] Import supported JSON-only backup ZIP archives.
+- [x] Distinguish mnemonic recovery JSON from encrypted account JSON by validated content/schema, not filename extension.
+- [x] Support multiple local accounts, account selection/rename/removal, unlock, and lock.
+- [x] Persist account vaults in encrypted `.mjkkey` containers; migrate validated legacy encrypted account JSON after a replacement is committed.
+- [x] Expose non-secret labels, fingerprints, key IDs, lock state, and default-hybrid readiness.
+- [x] Keep phrases and passphrases out of persistent configuration and logs.
 
-## Rust bridge
+### Remaining / unsupported
 
-- [x] Specify and version the request/response contract.
-- [x] Use Majik Key and Majik Signature Rust library APIs directly for key and signing operations.
-- [x] Evaluate the existing `majik-key` CLI for standalone management, supported automation, diagnostics, and parity tests.
-- [x] Do not invoke CLI operations that require plaintext mnemonic temp files or secret-bearing argv/environment variables.
-- [x] Implement strict request validation and structured error codes.
-- [x] Keep stdout machine-readable and send safe diagnostics to stderr.
-- [x] Avoid shell execution and user-controlled command construction.
-- [x] Keep passphrases and recovery phrases out of command-line arguments, environment variables, logs, and persistent files.
-- [x] Implement protected input channel for secret material.
-- [ ] Minimize secret copies and zeroize/lock secret material after use, error, cancellation, and session exit.
-- [x] Use Rust file/stream APIs and bounded memory for detached Writer signing (100 GiB ceiling, 1 MiB chunks).
-- [ ] Support cancellation and deterministic process cleanup.
-- [ ] Add bridge protocol and security tests.
+- [ ] Implement or adopt the MajikByte-compatible Rust `PngCodec`; direct Majik Key PNG backup import/export remains unsupported.
+- [ ] Support desktop backup ZIPs containing PNG only after codec support and matching/mismatching JSON/PNG interoperability tests exist.
+- [ ] Add an explicit recovery-backup export flow with clear warnings that the exported mnemonic material is plaintext and sensitive.
+- [ ] Add full malformed/truncated/oversized/wrong-version/wrong-passphrase import regression coverage for every supported source.
+- [ ] Improve guidance for legacy/incomplete accounts that lack one of the default hybrid private keys and may require the original mnemonic.
+- [ ] Add an end-to-end restore test that records and compares the expected deterministic fingerprint for representative recovery fixtures.
+- [ ] Decide whether opt-in OS credential-store integration is in scope; it is not implemented.
 
-## LibreOffice extension shell and onboarding UI
+**Important distinction:** Majik Contact PNG card import is supported separately from Majik Key account-recovery PNG import. Do not conflate the two.
 
-- [ ] Create the Python/UNO extension structure.
-- [ ] Register the Majik Signature menu and commands.
-- [ ] Implement first-run gate when no usable Majik Key exists.
-- [ ] Implement create wizard: setup → reveal → confirm.
-- [ ] Implement import wizard: backup picker or manual phrase/account input.
-- [ ] Add key account manager and active-account selector.
-- [ ] Display supported key profile and account lock/readiness state.
-- [x] Implement active Writer document and local file URL validation.
-- [x] Reject unsaved documents and store pending edits before reading the saved file.
-- [ ] Add accessible dialogs and actionable error states.
-- [ ] Keep Python free of cryptographic implementation and private-key parsing.
-- [ ] Avoid runtime package installation and undeclared system-Python assumptions.
+## 3. Rust bridge and process security
 
-## Signing
+### Implemented
 
-- [x] Gate signing on a selected, unlocked account.
-- [x] Check selected profile's required private key IDs before starting.
-- [ ] Implement protected key unlocking.
-- [x] Use the default Ed25519 + ML-DSA-87 hybrid profile when key material supports it.
-- [x] Sign exact saved document bytes with the V2 streaming detached-signing API.
-- [x] Create an adjacent `.mjksig` sidecar without modifying the source document.
-- [x] Protect existing sidecars from accidental overwrite using no-clobber commit semantics.
-- [x] Recheck source identity/metadata around file processing to detect replacement races.
-- [ ] Display signer and operation details without implying identity trust.
+- [x] Versioned JSONL protocol over stdin/stdout with request IDs, capability handshake, bounded lines, timeouts, and structured errors.
+- [x] Persistent local bridge process for the LibreOffice Python runtime; no network listener.
+- [x] Fixed in-package executable path, fixed argument list, and `shell=False`; no PATH fallback.
+- [x] Strict request validation; stdout is protocol-only and diagnostics omit request payloads.
+- [x] Protected secret input over JSONL stdin; no secrets in argv or environment variables.
+- [x] Rust-side encrypted account storage, key lifecycle, signing, verification, and contact-store operations.
+- [x] Rust zeroizing wrappers/buffers for sensitive bridge data where supported.
+- [x] Structured protocol and Rust unit tests.
+- [x] Source/sidecar path validation, symlink/reparse-point rejection, regular-file checks, file identity/metadata rechecks, and atomic sidecar writes.
 
-## Phase 3 — Writer detached signing MVP
+### Remaining
 
-- [x] Add the Rust JSONL operation for detached signing of one local file.
-- [x] Enforce selected account, unlocked state, and Ed25519 + ML-DSA-87 key readiness in Rust.
-- [x] Stream exact saved document bytes through the Majik Signature V2 detached batch API.
-- [x] Add an adjacent .mjksig sidecar using atomic no-clobber commit semantics.
-- [x] Preserve the source document and reject symlink/reparse-point sources.
-- [x] Detect source file identity, size, or modification changes during signing.
-- [x] Save pending Writer edits and reject unsaved, read-only, remote, and non-Writer documents.
-- [x] Enable the dashboard signing action only when the selected account is hybrid-ready.
-- [ ] Add live progress and in-flight cancellation to the bridge transport.
-- [ ] Add a headless LibreOffice end-to-end test that drives the signing action with an unlocked test account.
-- [ ] Complete interactive Writer testing on supported desktop platforms.
+- [ ] Add in-flight operation cancellation and deterministic cancellation cleanup.
+- [ ] Add live progress events for large-file signing, appending, and verification.
+- [ ] Continue auditing secret copies; Python/UNO immutable strings and interpreter copies cannot be guaranteed to be zeroized.
+- [ ] Complete an independent threat-model/security review of the bridge, file race handling, and account lifecycle.
+- [ ] Add automated stress tests for concurrent requests, shutdown during operation, permission failures, and interrupted writes.
 
-## Verification
+## 4. LibreOffice shell and account UI
 
-- [x] Discover the adjacent <filename>.mjksig sidecar for a saved local Writer document.
-- [x] Parse and structurally validate MJKSIG V2 evidence with bounded sidecar input.
-- [x] Stream the exact saved document bytes through each V2 signature-record verifier (100 GiB ceiling, 1 MiB chunks).
-- [x] Verify envelope policy, signature-to-revision, version-chain, and optional seal integrity.
-- [x] Verify older signer records as signed revision commitments without claiming historical content verification.
-- [x] Offer multi-select retained-file verification; stream and match historical digests before marking revision content verified.
-- [x] Keep unmatched/missing historical revisions explicitly incomplete and report archive verification coverage.
-- [x] Use the selected local Majik Key as an independent trust source only when its fingerprint and public-key set match a signer record; public keys remain usable while the account is locked.
-- [x] Distinguish integrity-only, partially trusted, identity-pinned, and invalid results.
-- [x] Reject unsaved/modified, remote, non-Writer, symlink/reparse-point, malformed, missing, and oversized inputs.
-- [x] Keep verification read-only; never save or modify the active Writer document or sidecar.
-- [x] Add Rust and Python tests for identity pinning, mismatched local account, integrity-only verification, tampering, missing/malformed sidecars, selected-sidecar recovery, symlink rejection, and no-save behavior.
-- [x] Persist a separate public-only trusted-signer store with bounded/schema-validated entries and atomic no-clobber writes.
-- [x] Add explicit UNO trust/untrust confirmations and allow multiple signer identities independently of the selected account.
-- [x] Derive signer public keys from locked local/imported Majik Key accounts; never copy private keys, recovery phrases, or passphrases.
-- [x] Keep trust entries independent from account removal and never auto-trust envelope-embedded keys.
-- [x] Test trust persistence, safe metadata listing, algorithm coverage, duplicate rejection, invalid public keys, removal, and trusted-store verification.
-- [ ] Add a user-supplied public-key/contact import format and integrations with external trust directories.
-- [x] Verify historical multi-revision sidecars using retained prior files and bounded-memory streaming; older revisions remain commitment-only until matching original bytes are supplied.
-- [x] Offer an explicit, per-verification sidecar recovery picker for moved, renamed, or incorrectly paired sidecars; verify selected paths without replacing or persisting them.
-- [ ] Add a headless LibreOffice end-to-end test and interactive Writer verification tests.
-- [ ] Add live progress and in-flight cancellation to the bridge transport.
-- [ ] Add explicit format-handler fixtures for ODT and DOCX; expand only after compatibility tests.
+### Implemented
 
-## Document module coverage
+- [x] Register the Majik Signature menu and dispatch commands.
+- [x] Marshal menu actions onto LibreOffice's UI event loop.
+- [x] Implement Home/dashboard, About, key manager, trusted-contact manager, signing wizard, verification panel, and result panels.
+- [x] Add account selection, create, restore, supported-file import, unlock, lock, rename, and removal flows.
+- [x] Add signing-profile readiness checks for Ed25519 + ML-DSA-87.
+- [x] Add issuer-only sealing from Home and the signing wizard.
+- [x] Add external `.mjksig` loading for a later expected signer.
+- [x] Add adaptive dialog sizing: native panels use at most 80% of LibreOffice's taskbar-aware work area; control geometry and fonts scale together.
+- [x] Add bounded 12-hour custom time input; hour clamps to 1–12, minute clamps to 00–59, and the dropdown offers five-minute increments while manual entry remains available.
+- [x] Add relative timestamp labels with absolute local date/time hover help.
+- [x] Keep timestamps labeled as local system-clock values; no TSA attestation is implemented.
 
-- [ ] Writer: ODT and DOCX representative fixtures.
-- [ ] Calc: ODS and XLSX representative fixtures.
-- [ ] Impress: ODP and PPTX representative fixtures.
-- [ ] Decide whether Draw is in scope.
-- [ ] Publish only formats and workflows supported by actual tests.
+### Remaining
 
-## Packaging and quality
+- [ ] Validate adaptive sizing on smaller displays, high-DPI scaling, mixed-DPI/multi-monitor setups, and different taskbar placements.
+- [ ] Review keyboard navigation, focus order, tab order, screen-reader labels, and non-mouse operation across every panel.
+- [ ] Review text overflow, long paths, large signer/contact lists, and localized text expansion.
+- [ ] Record a consistent UI screenshot set from the installed build.
+- [ ] Confirm every tooltip is discoverable and readable in the installed LibreOffice runtime.
+- [ ] Add user-facing localization for dialog strings; locale-aware timestamp presentation does not mean the full UI is localized.
 
-- [ ] Build valid `.oxt` with `description.xml` and `META-INF/manifest.xml`.
-- [ ] Validate menu/configuration registration files.
-- [ ] Decide multi-platform bundle vs per-platform package strategy.
-- [ ] Build native Rust helpers reproducibly for declared targets.
-- [ ] Test install, update, disable, enable, and uninstall with Extension Manager/`unopkg`.
-- [x] Add Python document-adapter unit tests and Rust detached-signing/verification tests.
-- [ ] Add key import, backup codec, MJKKEY, and TypeScript/Rust interoperability tests.
-- [ ] Add LibreOffice headless/UNO integration tests.
-- [ ] Add cross-platform CI and supported-version matrix.
-- [ ] Test large documents, cancellation, read-only paths, missing files, permission errors, and concurrent operations.
-- [ ] Review accessibility and localization.
-- [ ] Run dependency and license audits.
-- [ ] Verify no secrets, private keys, real customer documents, or generated local artifacts are committed.
+## 5. Detached signing and sealing
 
-## Release and official catalog
+### Implemented
 
-- [ ] Finalize user documentation and troubleshooting.
-- [ ] Finalize key recovery, privacy, and security documentation.
-- [ ] Prepare changelog, version, checksums, and release provenance.
-- [ ] Prepare catalog title, categories, summary, and full description.
-- [ ] Prepare contact, homepage, documentation, source, and issue-tracker URLs.
-- [ ] Prepare logo and screenshots.
-- [ ] Confirm license selection and compatibility claims with current catalog rules.
-- [ ] Upload `.oxt` file(s) and verify download links.
-- [ ] Submit for catalog review.
-- [ ] Address review feedback and confirm public listing.
+- [x] Require a selected, unlocked Majik Key with the default Ed25519 + ML-DSA-87 private keys.
+- [x] Sign exact saved local document bytes through Majik Signature V2 streaming APIs.
+- [x] Use bounded-memory 1 MiB chunks and a 100 GiB per-document ceiling.
+- [x] Create a byte-identical `Signed_` copy and detached `.mjksig` sidecar for a new signature; preserve the source document.
+- [x] Protect existing sidecars from accidental overwrite with no-clobber writes.
+- [x] Support optional expiry and Majik Contact expected-signer allowlists.
+- [x] Append only an authorized outstanding expected signer to an existing unsealed envelope; the sidecar may be in a different folder.
+- [x] Require the exact originally signed file bytes when appending; saved read-only documents can be used without saving or modifying them.
+- [x] Preserve the original expected-signer allowlist after the first signature.
+- [x] Inspect issuer, signed/pending signers, and seal status.
+- [x] Seal only when the selected key belongs to the original issuer and all expected signers are complete; write a separate `Sealed_` sidecar without overwriting the original.
+- [x] Add Python and Rust regression tests for new signing, external sidecar append, read-only append, allowlist enforcement, and issuer-only sealing.
 
-## Initial scaffold PR acceptance
+### Remaining
 
-- [ ] README describes the project accurately as pre-alpha.
-- [ ] Masterplan covers architecture, key onboarding, security boundaries, phases, and release gates.
-- [ ] Checklist is actionable and does not imply unimplemented work is complete.
-- [ ] Key onboarding documentation distinguishes recovery backups from encrypted account files.
-- [ ] Architecture and catalog-publishing documentation are present.
-- [ ] Contribution, security, and PR guidance are present.
-- [ ] No cryptographic implementation or unsupported compatibility claims are introduced.
+- [ ] Add live progress and in-flight cancellation.
+- [ ] Add additional edge-case tests for permission errors, interrupted sidecar replacement, and concurrent document/sidecar modifications.
+- [ ] Add a repeatable installed-LibreOffice end-to-end signing test to CI.
 
+## 6. Detached verification and trust
 
-## Native UNO shell
+### Implemented
 
-- [x] Add LibreOffice Python protocol-handler component.
-- [x] Register Majik Signature menu commands for Writer, Calc, and Impress.
-- [x] Add a native UNO dashboard with the Majik Signature palette.
-- [x] Request Fira Sans through UNO FontDescriptor with host font fallback.
-- [x] Enable Sign Document only for an unlocked hybrid-ready account; enable Verify Document only for a saved, unchanged local Writer document.
-- [ ] Validate Addons.xcu registration and dialogs in real LibreOffice installations.
-- [x] Connect the persistent Rust bridge process and expose live account state in the UNO source (platform binary staging is tracked under packaging).
-- [x] Implement native create, direct phrase restore, supported file import, select, unlock, and lock dialogs.
-- [ ] Add automated headless LibreOffice installation/smoke tests.
+- [x] Discover an adjacent `.mjksig` or allow an explicitly selected alternate sidecar for one verification attempt.
+- [x] Validate bounded sidecar input (16 MiB ceiling; 32 signer records).
+- [x] Stream the exact current saved document bytes through V2 signature verifiers.
+- [x] Check envelope structure, signing policy, revision/signature integrity, version chain, and optional seal integrity.
+- [x] Distinguish latest content verification from historical signature commitments.
+- [x] Offer archive-assisted historical verification using user-selected retained prior files, streamed and matched against the signed revision chain.
+- [x] Support TOFU, one local Majik Key account, or one trusted Majik Contact as explicit verification identity modes.
+- [x] Keep embedded envelope keys integrity-only; do not treat them as a real-world identity trust source.
+- [x] Keep local trusted signer records in a separate public-only store.
+- [x] Require saved, unchanged local document state; verification does not save or modify the document. Saved read-only files may be verified.
+- [x] Show signer status and time source, and distinguish local clock timestamps from TSA-attested timestamps.
+- [x] Add Rust and Python regression coverage for integrity, identity matching, tampering, missing/moved sidecars, historical revisions, and read-only/no-save behavior.
 
+### Remaining
 
-## Phase 2 — Rust bridge and UNO account UI integration
+- [ ] Add live progress and in-flight cancellation.
+- [ ] Add installed-LibreOffice end-to-end verification to CI.
+- [ ] Consider portable public-key/contact import and external trust-directory integrations; neither is implemented.
+- [ ] Consider embedded-envelope verification only as a separately designed feature; it is not supported.
+- [ ] Do not describe local system-clock values as trusted timestamps. Majikah TSA/RFC 3161 integration is not implemented.
 
-- [x] Resolve and launch only the platform-specific bridge bundled inside the extension package; do not fall back to PATH.
-- [x] Keep one JSONL process alive per LibreOffice Python runtime so unlocked account state persists across dialogs.
-- [x] Send protocol requests through stdin/stdout with no shell or secret-bearing argv/environment values.
-- [x] Add a bounded response reader, request correlation, capability handshake, timeout, and structured error handling.
-- [x] Send shutdown on Python runtime exit so the Rust store locks accounts.
-- [x] Show live selected-account, lock, and default-hybrid readiness status in the dashboard.
-- [x] Add create-new-key flow with 12/24-word selection and three-word recovery confirmation.
-- [x] Add direct phrase restoration, file import, account selection, unlock, and lock flows.
-- [ ] Stage release bridge binaries at bridge/bin/<os>-<arch>/ for declared targets.
-- [ ] Build and install a real .oxt in headless/interactive LibreOffice smoke tests.
-- [ ] Validate UI accessibility, font fallback, and platform-specific file picker behavior.
+## 7. Document-module and format coverage
 
+| Module | Adapter implementation | Automated adapter tests | Interactive installed-build evidence |
+| --- | --- | --- | --- |
+| Writer | Implemented | Implemented | Project owner confirms signing + verification |
+| Calc | Implemented | Implemented | Project owner confirms signing + verification |
+| Impress | Implemented | Implemented with test doubles | Not yet confirmed |
+| Draw | Implemented | Implemented with test doubles | Not yet confirmed |
+| Math / other modules | Not supported | Unsupported-module rejection tested | Not supported |
 
+- [x] Keep signing/verification format-agnostic: the bridge hashes the exact saved file bytes and does not parse Writer/Calc/Impress/Draw content.
+- [x] Support module services for Writer, Calc, Impress, and Draw in the Python adapter.
+- [ ] Exercise representative ODF and OOXML files through installed Writer and Calc (record actual extensions/formats).
+- [ ] Exercise representative ODP/PPTX files through Impress.
+- [ ] Exercise representative Draw documents through Draw.
+- [ ] Publish only the module, format, OS, and LibreOffice-version combinations supported by recorded test evidence.
 
-## Phase 3 — OXT packaging and installation
+## 8. Packaging, automation, and CI
 
-- [x] Add a standard-library package builder for the extension plus one platform-matched Rust executable.
-- [x] Validate the OXT archive, XML manifest references, extension identifier, duplicate/path traversal entries, native binary presence, and Unix executable permissions.
-- [x] Generate one Cargo.lock per workflow run and reuse it for every platform build.
-- [x] Add Linux x86-64, Windows x86-64, and macOS arm64 OXT build targets.
-- [x] Add OXT SHA-256 sidecar generation.
-- [x] Add a local Windows PowerShell build script and step-by-step build/install guide.
-- [x] Add a headless LibreOffice installation and UNO protocol-handler lookup smoke test on Linux.
-- [x] Obtain a green multi-platform package workflow run (PR #5 baseline).
-- [ ] Verify Writer/Calc/Impress menus and dialogs in interactive LibreOffice on supported desktop OSes.
-- [ ] Commit the generated Cargo.lock before producing any tagged/reproducible release build.
-- [ ] Confirm binary redistribution notices and target OS compatibility requirements.
+### Implemented
+
+- [x] Standard-library OXT packager with manifest, archive, path, duplicate-entry, native-binary, executable-permission, and optional-icon checks.
+- [x] Windows x86-64 PowerShell build script that runs locked Rust checks, Python checks, XML validation, packaging, and SHA-256 generation.
+- [x] Committed `bridge/Cargo.lock`.
+- [x] Rust bridge CI on Ubuntu and Windows.
+- [x] Python/UNO shell CI on Ubuntu and Windows.
+- [x] Unit tests for OXT package validation.
+
+### Remaining
+
+- [ ] Add CI jobs that build actual OXT packages for every declared OS/architecture.
+- [ ] Add clean-profile Extension Manager/unopkg installation, update, disable/enable, and uninstall checks.
+- [ ] Wire `tests/integration/test_extension_dispatch.py` into a Linux LibreOffice headless job.
+- [ ] Wire `tests/integration/test_writer_signing.py` into an isolated headless LibreOffice + bundled Rust bridge job.
+- [ ] Add Windows and macOS installation/use smoke tests where runners and GUI capability permit.
+- [ ] Validate Linux x86-64, Windows x86-64, and macOS arm64 artifacts from clean checkouts; record package checksums.
+- [ ] Record the minimum supported LibreOffice version and validate the executable manifest media-type requirement.
+- [ ] Verify all packages use the committed lockfile with `--locked`.
+
+## 9. Release and catalog readiness
+
+- [ ] Produce a versioned release with changelog/release notes.
+- [ ] Publish the OXT artifact(s), SHA-256 checksums, and build provenance.
+- [ ] Review all third-party redistribution notices and Apache-2.0 compatibility.
+- [ ] Confirm current Extension Center license, content, image, platform, and submission requirements.
+- [ ] Prepare real screenshots, user-facing documentation, troubleshooting, and security/privacy notes.
+- [ ] Record a tested compatibility matrix; avoid unsupported OS/module/format claims.
+- [ ] Submit to the official LibreOffice Extensions catalog.
+- [ ] Address catalog feedback and verify the public listing.
+
+## 10. Next development batch
+
+The next iteration is intentionally not fully specified yet. The expected direction is UI polish, readability, accessibility, and responsiveness, plus minor feature additions that the project owner will provide separately.
+
+- [ ] Consolidate the next UI/readability/responsiveness requirements before implementation.
+- [ ] Add the owner-supplied minor feature requests to this checklist before opening the next implementation PR.
+- [ ] Keep the next PR scoped to the confirmed requirements and update the documentation/checklist with each merged outcome.

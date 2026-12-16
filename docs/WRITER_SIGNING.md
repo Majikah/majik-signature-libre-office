@@ -1,8 +1,8 @@
-# Writer Detached Signing and Sealing
+# LibreOffice Detached Signing and Sealing
 
 ## Scope
 
-The signing workflow supports saved local LibreOffice Writer, Calc, Impress, and Draw documents. Remote/cloud URLs, unsaved documents, and other unsupported LibreOffice modules are not included. The signature covers the exact saved file bytes; it is not tied to the document's internal office format. Detached verification is documented separately in [Writer Detached Verification](./WRITER_VERIFICATION.md).
+The adapter recognizes saved local LibreOffice Writer, Calc, Impress, and Draw documents. Remote/cloud URLs, unsaved documents, and other unsupported LibreOffice modules are not included. The bridge signs exact saved file bytes and does not parse the document's internal office format. The project owner has confirmed installed signing/verification for Writer and Calc; Impress and Draw still need interactive validation. Detached verification is documented separately in [LibreOffice Detached Verification](./WRITER_VERIFICATION.md).
 
 ## Four-stage signing wizard
 
@@ -17,11 +17,17 @@ The expected-signer picker only offers contacts that contain both public keys re
 
 ## First signature and subsequent signers
 
-For a new signature, the extension stores pending Writer edits, validates the local file, creates a non-overwriting byte-for-byte Signed_ copy, and streams that exact copy into the Majik Signature V2 detached signing API. A sidecar named <signed-output-filename>.mjksig is created next to the copy. The original document is not modified.
+For a new signature, the extension stores pending document edits, validates the local file, creates a non-overwriting byte-for-byte Signed_ copy, and streams that exact copy into the Majik Signature V2 detached signing API. A sidecar named <signed-output-filename>.mjksig is created next to the copy. The original document is not modified.
 
 For a subsequent signer, open the exact document file originally signed in LibreOffice and choose **Load Existing .mjksig…** to select the issuer's sidecar, then enable **Continue existing .mjksig envelope** in the wizard. The sidecar may be stored in a separate folder. The current local Majik Key must match one outstanding expected signer in the envelope. The bridge uses bounded-memory reader hashing to append that signature to the existing V2 envelope, verifies that the document bytes still match the issuer's signed content, checks file identity/state, and atomically replaces only the selected .mjksig sidecar, wherever it is stored. The document is not copied to a nested Signed_Signed_ output, and the issuer's allowlist cannot be changed.
 
 A signer who is not on the allowlist, has already signed, or has a public-key set that differs from the expected contact is rejected. Appending to a sealed envelope is rejected.
+
+## Custom time input and timestamp display
+
+The custom local date uses the native date field and a 12-hour time input. Hours are bounded to 1–12 and clamp to those limits; minutes are bounded to 00–59 and clamp to those limits. The minute dropdown lists five-minute steps (00, 05, 10, …, 55), while manual typing allows other valid minute values such as 17. The local date/time is normalized and converted to UTC before it is sent to the bridge.
+
+The review page and signing/sealing result panels show relative timestamps with the full local date/time in hover help. The source remains `local_system_clock`; there is no Majikah TSA or RFC 3161 attestation in this integration.
 
 ## Expiration presets
 
@@ -55,7 +61,7 @@ Signing and verification use compact result cards. The default view emphasizes t
 
 ## Rust and file-safety behavior
 
-- Signing, signature append, envelope inspection, and sealing happen in Rust. Python/UNO handles Writer state, local URL validation, and UI.
+- Signing, signature append, envelope inspection, and sealing happen in Rust. Python/UNO handles LibreOffice document state, local URL validation, and UI.
 - Signing requires an explicitly selected, unlocked account with both Ed25519 and ML-DSA-87 private keys.
 - New signing and subsequent signer append use bounded-memory V2 reader operations with 1 MiB hashing chunks and a 100 GiB per-document ceiling.
 - Sidecars are bounded to 16 MiB. The bridge rejects non-absolute paths, missing/non-regular files, final-component symlinks/reparse points, and files that change identity, size, or modification state during processing.
@@ -64,7 +70,7 @@ Signing and verification use compact result cards. The default view emphasizes t
 
 ## Tests
 
-The bridge tests cover initial detached signing, expected-signer allowlist creation, bounded-memory append of an expected signer, refusal to seal while signers are pending, and issuer-only sealing into a separate sealed sidecar. Python tests cover saved local document state, local file validation, expected-signer/expiry request parameters, append-sidecar validation, expiration presets, and contact eligibility. Interactive LibreOffice testing is still required in addition to CI.
+The bridge tests cover initial detached signing, expected-signer allowlist creation, bounded-memory append of an expected signer, refusal to seal while signers are pending, and issuer-only sealing into a separate sealed sidecar. Python tests cover saved local document state, local file validation, expected-signer/expiry request parameters, append-sidecar validation, expiration presets, and contact eligibility. Automated Python/Rust tests are not a substitute for installed GUI validation. Writer and Calc have owner-confirmed installed sign/verify evidence; Impress and Draw remain interactive release gates.
 
 
 ## Signing wizard controls

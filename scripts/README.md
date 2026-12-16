@@ -20,3 +20,11 @@ package_oxt.py assembles the extension source tree with exactly one target-nativ
 ## Script requirements
 
 Scripts must fail closed on missing build inputs and must never package local secrets, user documents, caches, or arbitrary local binaries.
+
+## Current automation boundary
+
+The Windows build script builds a Windows x86-64 bridge and packages a Windows OXT using the committed `bridge/Cargo.lock`. The package builder can also assemble Linux x86-64 and macOS arm64 OXTs when supplied with the matching prebuilt bridge binary.
+
+The current GitHub Actions workflows do not build an OXT platform matrix. They run Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. The installed-LibreOffice scripts under `tests/integration/` are present but are not run by the current workflows.
+
+See [Project checklist](../CHECKLIST.md) for the remaining OXT automation, installed integration, and release gates.

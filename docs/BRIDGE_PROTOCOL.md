@@ -91,7 +91,13 @@ Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_mod
 
 Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
 
-The LibreOffice adapter supports saved local Writer, Calc, Impress, and Draw documents. Signing is format-agnostic: it streams the exact saved file bytes without parsing the office document format. Math and other modules, live progress, and in-flight cancellation are not implemented by this integration.
+The LibreOffice adapter supports saved local Writer, Calc, Impress, and Draw documents. Signing is format-agnostic: it streams the exact saved file bytes without parsing the office document format. The project owner has confirmed installed signing and verification for Writer and Calc; Impress and Draw still require interactive installed-build validation. Math and other modules, live progress, and in-flight cancellation are not implemented by this integration.
+
+## Module support and timestamp provenance
+
+The Python adapter recognizes Writer, Calc, Impress, and Draw through their LibreOffice document services. The Rust bridge is module-neutral and signs/verifies exact saved file bytes; it does not parse or validate the internal ODF/OOXML structures. The owner-confirmed installed test currently covers Writer and Calc. Impress and Draw have adapter-level test coverage but still need real interactive validation.
+
+Signing and verification responses identify generated timestamps as `local_system_clock`. These values are not TSA/RFC 3161 attestations. UI relative-time labels and absolute hover help are presentation-only.
 
 ## Detached LibreOffice file verification
 

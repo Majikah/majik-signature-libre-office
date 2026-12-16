@@ -1,12 +1,12 @@
-# Writer Detached Verification
+# LibreOffice Detached Verification
 
 ## Scope
 
-The Writer verifier supports detached .mjksig sidecars with one or more V2 document revisions. It separates verification of the latest saved file, verification of historical signature commitments, and verification of the actual historical file bytes.
+The verifier supports detached .mjksig sidecars for saved local Writer, Calc, Impress, and Draw documents with one or more V2 revisions. It separates verification of the latest saved file, verification of historical signature commitments, and verification of the actual historical file bytes.
 
 There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous LibreOffice documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
 
-Calc, Impress, and embedded-envelope verification are not included.
+Math and other unsupported modules and embedded-envelope verification are not included.
 
 ## User workflow
 
@@ -20,11 +20,17 @@ Calc, Impress, and embedded-envelope verification are not included.
 8. The extension offers a multi-select file picker for retained historical document versions. Selecting files starts a separate archive-assisted streaming verification. Cancelling or selecting no files preserves the commitment-only result.
 9. The default verification result card shows the verdict, signer validity, identity trust, expiration, byte count, and seal state. Use **Show technical details** to inspect the full envelope and verification structures; the details are collapsed by default.
 
-An alternate sidecar is used only for the current verification request; it is not copied, moved, renamed, or set as a persistent default. The bridge validates the selected absolute path as a regular local file separate from the Writer document, rejects symbolic links/reparse points and special files, and rechecks file identity and modification state after reading. A selected file is not accepted simply because the user chose it: its signatures still have to verify against the exact saved document bytes.
+An alternate sidecar is used only for the current verification request; it is not copied, moved, renamed, or set as a persistent default. The bridge validates the selected absolute path as a regular local file separate from the document, rejects symbolic links/reparse points and special files, and rechecks file identity and modification state after reading. A selected file is not accepted simply because the user chose it: its signatures still have to verify against the exact saved document bytes.
 
 Filenames and selection order are not trusted as proof that a file is a revision. Rust hashes each supplied regular file and matches its algorithm-tagged digest to the signed revision chain. Only a matching digest can upgrade a historical revision to content-verified.
 
 The verification workflow never calls store() or saves the active document. Unsaved changes are rejected so the bytes LibreOffice displays cannot be confused with the bytes being verified. Read-only documents may be verified.
+
+## Supported modules and timestamp provenance
+
+The Python adapter recognizes Writer, Calc, Impress, and Draw services. The bridge hashes exact saved file bytes; it does not parse the office format. Writer and Calc have project-owner-confirmed interactive sign/verify evidence. Impress and Draw have adapter-level tests but still need interactive validation in LibreOffice.
+
+The bridge reports signature timestamps with `timestamp_source=local_system_clock`. These are not TSA/RFC 3161 attestations. The UI can display a relative label and an absolute local date/time tooltip, but that presentation does not establish timestamp trust.
 
 ## Verification levels
 
@@ -81,7 +87,7 @@ A failed current-document, signature, policy, revision-chain, or seal check prod
 - An alternate sidecar can be selected for an individual recovery attempt. The extension does not repair, copy, move, or persist a replacement sidecar path.
 - The user must retain historical file copies outside the sidecar and select them for archive-assisted verification. No previous file data is reconstructed from the envelope.
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
-- Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
+- The project owner confirms installed Writer and Calc signing/verification. Headless LibreOffice end-to-end verification is not currently part of CI; Impress and Draw still need interactive installed-build verification.
 - Math and other unsupported modules and embedded-envelope verification are not included.
 - Local Majik Contact JSON is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider.
 

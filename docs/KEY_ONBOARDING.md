@@ -2,9 +2,7 @@
 
 ## Purpose
 
-A supported Majik Key is required before the extension can sign. This document defines the planned onboarding experience, accepted key sources, format distinctions, Rust integration requirements, and security constraints.
-
-This is a plan, not an implementation status report. The LibreOffice extension does not currently implement any of these flows.
+A supported Majik Key is required before the extension can sign. The native UNO account manager and Rust bridge implement phrase creation/restoration, supported account imports, local encrypted storage, account selection, unlock/lock, and hybrid-key readiness. This document records the implementation status, accepted key sources, remaining format gaps, and security constraints.
 
 ## Existing onboarding references
 
@@ -13,20 +11,26 @@ The existing apps provide useful patterns to reuse:
 - [Majik Signature Desktop](https://github.com/Majikah/majik-signature-desktop) implements shared create/import flow hooks and presentation steps.
 - [Majikah Solutions](https://github.com/jedlsf/majikah-solutions) uses a first-run onboarding gate that reuses the same create/import wizard components later used by account-management dialogs.
 
-The create flow is **setup → reveal → confirm**. The import flow separates **backup-file selection** from **manual phrase entry**, then asks for an optional label. The extension should preserve this sequence using LibreOffice dialogs, not copy the desktop app's Tauri/React implementation.
+The create flow is **setup → reveal → confirm**. The import flow separates **backup-file selection** from **manual phrase entry**, then asks for an optional label. The extension uses native LibreOffice dialogs to preserve this sequence; it does not copy the desktop app's Tauri/React implementation.
 
 ## Supported sources
 
 | User choice | File/input | Interpretation | Passphrase behavior |
 | --- | --- | --- | --- |
-| Enter recovery phrase | 12 or 24 BIP-39 words | Root recovery material | Ask for a new passphrase to create a fresh encrypted local account. |
-| Import PNG backup | MajikByte PNG | Recovery backup encoding a mnemonic payload | Ask for a new passphrase to create a fresh encrypted local account. |
-| Import backup JSON | Majik Key mnemonic backup JSON | Plaintext recovery words plus backup metadata | Ask for a new passphrase to create a fresh encrypted local account. |
-| Import encrypted account JSON | Serialized Majik Key account JSON | Existing encrypted account | Ask for the existing account passphrase to unlock. |
-| Import `.mjkkey` | Portable MJKKEY account container | Existing encrypted account in binary format | Ask for the existing account passphrase to unlock. |
-| Import backup ZIP | Desktop-compatible Majik Key backup archive | May contain `backup.json`, `backup.png`, and recovery instructions | Ask for a new passphrase to create a fresh encrypted local account. |
+| Enter recovery phrase | 12 or 24 BIP-39 words | Root recovery material | **Implemented:** validate and ask for a new passphrase to create a fresh encrypted local account. |
+| Import PNG backup | MajikByte PNG | Recovery backup encoding a mnemonic payload | **Unsupported:** requires the compatible Rust MajikByte PngCodec and interoperability fixtures. |
+| Import backup JSON | Majik Key mnemonic backup JSON | Plaintext recovery words plus backup metadata | **Implemented:** ask for a new passphrase to create a fresh encrypted local account. |
+| Import encrypted account JSON | Serialized Majik Key account JSON | Existing encrypted account | **Implemented:** preserve the vault, import locked, then use the existing passphrase to unlock. |
+| Import `.mjkkey` | Portable MJKKEY account container | Existing encrypted account in binary format | **Implemented:** preserve the vault, import locked, then use the existing passphrase to unlock. |
+| Import backup ZIP | Supported JSON-only backup ZIP | JSON-only recovery archive | **Implemented for JSON-only ZIPs.** ZIPs containing PNG are rejected until the codec and consistency checks exist. |
 
 The phrase "backup JSON" can refer to two different files. The UI must distinguish a **mnemonic recovery backup** from an **encrypted account JSON** using validated content/schema, not merely the filename suffix.
+
+## Implementation status
+
+The account create/restore and account-manager flows are present in the native UNO shell. The bridge imports mnemonic recovery JSON, JSON-only ZIP backup archives, encrypted account JSON, and MJKKEY. It validates import content/schema instead of trusting the filename suffix. The account manager supports create, select, rename, unlock, lock, export of encrypted account formats, and removal.
+
+The account manager does **not** currently export a plaintext mnemonic recovery phrase or create the desktop three-file ZIP bundle. Majik Key PNG recovery import/export remains unsupported because the compatible Rust codec is not bundled. These gaps are release checklist items, not completed functionality.
 
 ## Direct mnemonic input
 
@@ -40,7 +44,7 @@ For a phrase the user already owns, derive the same Majik Key identity with the 
 2. **Reveal:** generate a 12- or 24-word phrase, select the wordlist language, display it privately, and explain that it is the root recovery secret.
 3. **Confirm:** require the user to confirm randomly selected words.
 4. **Create:** derive the account through the Rust Majik Key crate.
-5. **Backup:** offer a separate recovery-backup export and clearly label it as sensitive plaintext recovery material. Do not silently store a plaintext mnemonic on disk.
+5. **Backup (future work):** a separate plaintext recovery-backup export is not implemented. If added, it must be an explicit user action with clear sensitive-plaintext warnings; do not silently store a mnemonic on disk.
 
 The desktop implementation currently creates a backup ZIP with `backup.json`, `backup.png`, and a README. Replicating that full bundle requires compatible PNG encoding in Rust. Until the Rust PNG codec exists, do not imply the Rust bridge can create or decode the PNG portion.
 

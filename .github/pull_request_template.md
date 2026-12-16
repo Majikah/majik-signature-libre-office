@@ -19,11 +19,12 @@
 
 - [ ] Unit tests
 - [ ] Rust bridge tests
-- [ ] Majik Key import/backup interoperability tests
+- [ ] Majik Key import/backup interoperability tests (distinguish supported JSON/MJKKEY/JSON-only ZIP from unsupported Majik Key recovery PNG)
 - [ ] LibreOffice / UNO integration tests
 - [ ] `.oxt` package validation
-- [ ] Install / update / uninstall test
-- [ ] Manual test (describe below)
+- [ ] Install / update / disable-enable / uninstall test
+- [ ] Installed LibreOffice module sign/verify test (list modules below)
+- [ ] Manual UI/accessibility/responsiveness test (describe below)
 - [ ] Tests not run (explain why)
 
 **Commands and results:**
@@ -41,13 +42,17 @@
 - [ ] Any security-sensitive behavior and threat-model impact are documented.
 - [ ] Not applicable (explain why).
 
-## Compatibility
+## Compatibility and installed validation
 
 - LibreOffice version(s):
 - OS / architecture:
+- Extension version / OXT checksum:
 - Module(s): Writer / Calc / Impress / Draw
-- Key source(s): mnemonic / PNG / mnemonic JSON / encrypted JSON / MJKKEY / ZIP
 - Document format(s):
+- Key source(s): mnemonic / mnemonic JSON / encrypted JSON / MJKKEY / JSON-only ZIP / other
+- Installed interactive validation performed (list exact modules and actions):
+- Modules covered only by unit tests (not installed interactively):
+- Not tested / unsupported modules or formats:
 
 ## Documentation
 

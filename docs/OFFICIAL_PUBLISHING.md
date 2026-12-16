@@ -35,7 +35,7 @@ Prepare the following information before creating the catalog project. The exact
 | Information | Planned value / action |
 | --- | --- |
 | Title | Majik Signature for LibreOffice |
-| Categories | Writer, Calc, and Impress, but only modules supported by the submitted release |
+| Categories | Writer, Calc, Impress, and Draw only when each module is validated in the submitted release |
 | Project summary | Short plain-language description of signing and verifying office documents with Majik Signature |
 | Full description | Features, supported modules/formats, detached-signature behavior, security model, limitations, and installation instructions |
 | Contact | Maintained Majikah contact address or project website |
@@ -45,6 +45,12 @@ Prepare the following information before creating the catalog project. The exact
 | Issue tracker | https://github.com/Majikah/majik-signature-libre-office/issues |
 | Logo | Prepare a project/organization logo within the catalog's current image requirements |
 | Screenshot | Prepare real screenshots of the released extension, not mockups |
+
+## Current implementation and validation note
+
+The extension code recognizes Writer, Calc, Impress, and Draw and signs/verifies exact saved file bytes using detached `.mjksig` evidence. The project owner has confirmed installed signing and verification for Writer and Calc. Adapter-level tests cover the other module services, but Impress and Draw are not yet confirmed in an installed interactive environment. Do not list a module, file format, OS, or LibreOffice version in catalog metadata until it has release-specific test evidence.
+
+The current GitHub Actions workflows run Python/UNO shell checks and Rust bridge checks on Windows and Ubuntu. They do not currently build a full OXT platform matrix or run the existing installed-LibreOffice integration scripts.
 
 ## Release-level information
 
@@ -64,9 +70,9 @@ The historical guide lists version, release summary, license, and compatibility 
 
 ## Pre-submission checklist
 
-- [ ] Extension package installs on clean LibreOffice profiles.
+- [ ] Extension package installs on clean LibreOffice profiles. A successful project-owner installation and Writer/Calc sign/verify smoke test has been reported; exact environment and artifact evidence still need to be recorded.
 - [ ] Package metadata and manifest validate.
-- [ ] All declared modules, formats, OS targets, and LibreOffice versions have test evidence.
+- [ ] All declared modules, representative formats, OS targets, and LibreOffice versions have test evidence. Writer and Calc currently have owner-confirmed installed sign/verify validation; Impress and Draw do not yet have interactive confirmation.
 - [ ] Apache-2.0 and dependency licenses have been reviewed for catalog suitability.
 - [ ] The extension is available free of charge in accordance with current catalog requirements.
 - [ ] Website, source, documentation, support, and issue-tracker links are public and correct.

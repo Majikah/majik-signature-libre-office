@@ -1,51 +1,74 @@
-# UNO Shell Implementation
+# Native LibreOffice UNO Shell
 
-## Package structure
+## Source and registration
 
-- extension/Addons.xcu contributes the Majik Signature menu to the LibreOffice menu bar.
-- extension/ProtocolHandler.xcu maps the custom command URL scheme to the Python dispatch component.
-- extension/META-INF/manifest.xml registers the Addons configuration and Python component.
-- extension/python/majik_signature/component.py implements the UNO protocol handler.
-- extension/python/majik_signature/ui_thread.py marshals protocol commands onto LibreOffice's VCL/UI event loop through `com.sun.star.awt.AsyncCallback`.
-- extension/python/majik_signature/ui.py renders native dialogs and handles basic menu actions.
+- `extension/Addons.xcu` contributes the Majik Signature menu.
+- `extension/ProtocolHandler.xcu` maps the custom URL scheme to the Python dispatch component.
+- `extension/META-INF/manifest.xml` registers the configuration and Python component, plus the native bridge executable.
+- `extension/python/majik_signature/component.py` implements the UNO protocol handler.
+- `ui_thread.py` marshals actions onto LibreOffice's VCL/UI event loop through `com.sun.star.awt.AsyncCallback`.
+- `ui.py`, `account_ui.py`, `trusted_signer_ui.py`, `sign_ui.py`, `verify_ui.py`, and `result_ui.py` implement the native panels.
 
-## Development status
+## Implemented shell behavior
 
-The UNO shell connects to one persistent Rust bridge process. Its native account manager supports listing/selecting local accounts, unlocking/locking accounts, creating new 12/24-word accounts with a three-word recovery confirmation, restoring a user-supplied phrase, and importing the Rust bridge's supported files. The dashboard includes a quick local-key selector and highlights the active account, or the first local account when none has been selected yet. Selecting the first account does not unlock it. A single click selects an account for the current LibreOffice session and updates the status panel immediately; there is no separate double-click action. Sign Document is available whenever at least one local account exists, uses the highlighted account fingerprint, prompts for the existing passphrase when that account is locked, validates hybrid signing-key readiness, and continues when ready. A wrong passphrase is displayed as a concise “Wrong passphrase” message with the current attempt count. Failed unlocks are counted per account in bridge-process memory; after 25 failures, only that account remains locked until the LibreOffice/bridge session ends. The extension does not forcibly close LibreOffice, which could discard unrelated unsaved documents. The first signing flow supports saved, local Writer documents: it stores pending edits, rejects remote/read-only/unsaved documents, and asks Rust to sign the exact source bytes into a detached `.mjksig` sidecar. Existing sidecars are not overwritten and the original file is not rewritten. Verify Document is enabled for saved, unchanged local Writer documents; it does not save or modify the document and checks the adjacent sidecar through bounded-memory Rust verification. The result separates cryptographic integrity from independently pinned signer identity; embedded-only public keys are labeled untrusted. Account creation, key derivation, import validation, encryption, storage, file streaming, signature generation, and verification remain Rust operations; Python is the UI and document-state adapter only. The matching native binary is packaged at `bridge/bin/<os>-<arch>/` by the OXT build and is explicitly registered in `META-INF/manifest.xml` as `application/vnd.sun.star.executable`. This manifest media type tells LibreOffice to preserve/set the Unix executable bit when extracting the installed extension; placing the binary in the ZIP alone is insufficient. The extension descriptor declares the documented minimum version dependency of 2.4 for this executable media type. The binary resolver obtains the installed extension root from the `/singletons/com.sun.star.deployment.PackageInformationProvider` component-context singleton; it does not attempt to instantiate that singleton as a regular service. PNG support is still explicitly rejected by the Rust bridge.
+The shell connects to one persistent Rust bridge process. The native account manager supports local account list/select, create, direct phrase restore, supported imports, rename, unlock, lock, and removal. The Home panel provides a local-key selector and Sign, Verify, Seal, Manage Keys, Manage Contacts, and About actions.
 
-## UI-thread dispatch
+The signing wizard follows Choose → Configure → Review → Sign. It supports:
 
-Protocol-handler `dispatch()` calls must not construct or execute native controls directly on the dispatch callback thread. The handler posts every menu command through `com.sun.star.awt.AsyncCallback`, and the callback runs the complete command (including bridge access and dialog creation) on the LibreOffice UI event loop. `XInitialization` supplies the `XFrame` directly as its first argument; the handler retains that frame and checks whether its container exposes the `XWindowPeer.getToolkit()` capability. The reported Windows runtime raised `AttributeError` in the old `uno.queryInterface()` path, so peer detection no longer calls that helper. When the frame container is not an `XWindowPeer`, the dialog passes a null parent to `XControl.createPeer()`; LibreOffice's API contract specifies that this uses the toolkit's desktop window. Before calling `createPeer()`, the dialog control receives its own `setPosSize()` using the verified model width and height. This ordering is required because LibreOffice's `UnoControl.createPeer()` constructs the native window descriptor from the control's current bounds; setting only the dialog-model properties can leave the control's default `32767` dimensions in that descriptor. The pre-peer control bounds and post-peer native bounds must match the requested dimensions before modal execution. Parent mode, peer creation, bounds, and modal execution are recorded as non-sensitive lifecycle checkpoints in `majik-signature-libreoffice.log`. Unexpected Python exceptions are also logged, while document contents, key material, and passphrases are intentionally omitted. The installed-OXT integration smoke test attempts frame-peer capability detection through a live UNO context and dispatches a non-visual probe through the asynchronous callback path. Because CI runs LibreOffice with `--headless`, native dialog creation is not part of that smoke test; interactive dialog rendering is validated separately on desktop hosts.
+- Saved local Writer, Calc, Impress, and Draw documents at the adapter layer.
+- New detached signing and explicit loading of a separate existing `.mjksig` envelope.
+- Expected-signer contact selection/search and sequential signer append.
+- Issuer-only sealing after all expected signers have completed.
+- Expiry presets and editable custom local date/time.
+- 12-hour input with hour clamped to 1–12 and minute clamped to 00–59; the minute dropdown uses five-minute intervals, while manual minute input remains possible.
+- A review page that displays expiry relatively, with the absolute local date/time in hover help.
 
-The Windows crash dump supplied during development showed a fail-fast inside LibreOffice's Skia raster window-surface creation while a custom UNO dialog was being painted. This does not by itself prove a LibreOffice defect or establish the precise invalid native-window condition. The explicit-parent and positive-peer-bounds checks are intended to prevent a dialog from entering the paint loop with an unresolved parent/native peer and to provide actionable diagnostics if the host cannot create one. Interactive Windows validation on LibreOffice 26.8 remains required.
+The verification panel offers TOFU, local Majik Key account, or trusted-contact modes and can recover a moved/renamed sidecar for one verification attempt. Result cards display signer state, technical details in structured tables, and relative date/time labels with absolute local timestamps on hover.
 
-## Structured error reporting
+The project owner has confirmed that the extension installs and that signing and verification work in Writer and Calc in a real LibreOffice installation. Impress and Draw are implemented at the adapter layer but still need interactive testing.
 
-Expected Writer-adapter and Rust-bridge failures use a branded error dialog with a stable support code, a user-facing explanation, subsystem/operation details, and the diagnostic-log path. The dialog provides an **Open Log Folder** action. Unexpected Python/UNO exceptions are logged with a traceback and lifecycle context, then shown as MSLO-UI-0001; after that dialog closes, the extension opens the directory containing majik-signature-libreoffice.log. If the error dialog itself cannot be created, the handler does not recurse: it records the secondary failure and attempts to open the diagnostics directory directly. If the UI-thread callback service itself cannot be queued, a modal dialog is unsafe on that dispatch thread, so the extension logs the failure and opens the diagnostics directory without trying to create UNO controls.
+## Dialog sizing and display
 
-Dashboard, account-manager, recovery-confirmation, and trusted-signer control callbacks are guarded as well, including callbacks that run after a modal dialog is already open. Form actions use standard UNO buttons so the extension's listener is the sole owner of `endExecute()` and accepted-state capture; built-in OK/CANCEL auto-close behavior is not combined with a second close path. Additional checkpoints record whether forms were accepted or cancelled and whether bridge requests completed, without logging field values, recovery words, passphrases, imported file paths, or file contents. The log is written to the operating system's temporary directory. On Windows the extension asks the OS to open that directory; on macOS and Linux it launches the platform folder opener with an argument array and without a shell. Failure to open the folder is logged and never allowed to escape into LibreOffice. Error dialogs do not include document contents, key material, recovery phrases, or passphrases. Local diagnostics record exception types and stack locations, but deliberately omit exception messages and source-code lines to reduce the risk of copying sensitive values into logs.
+Dialogs use LibreOffice's taskbar-aware work area. A panel is limited to 80% of the usable work-area width and height. When the requested size exceeds that cap, its control positions, sizes, and fonts are scaled together before peer creation, then the dialog is centered in the usable work area. This is designed to keep wizard navigation above the taskbar and to avoid native controls extending past the desktop bounds.
 
-## Manual smoke test target
+Timestamp presentation uses a small Python-standard-library formatter rather than Luxon/Moment or a third-party Python dependency. It parses ISO timestamps, converts them to the local display timezone, renders relative labels (for example, “9 mins ago”), and attaches the absolute date/time as UNO HelpText for hover display. Month names and 12/24-hour clock style follow available locale data. The signed timestamp source remains the local system clock; hover details are display formatting, not a trusted timestamp.
 
-1. Build/install the extension package in a disposable LibreOffice profile.
-2. Open Writer and locate Majik Signature in the menu bar.
-3. Open the Home panel and verify the warm background, optional icon, wordmark, technical tagline, brand tagline, account selector, and footer.
-4. With multiple local keys, confirm the currently active account is highlighted. With no active selection in the current bridge session, confirm the first account is highlighted and selected without unlocking it.
-5. Single-click a different key. Confirm the row highlight and status panel update immediately and the account becomes active for the current LibreOffice session. No double-click is required. On LibreOffice 7.5+, the selected row should use softened orange with warm cream text; older versions may use their native selection colors.
-6. Highlight a locked, hybrid-ready key and select Sign Document. Confirm the passphrase prompt identifies the selected key. Enter its correct passphrase and verify signing continues without an additional Sign click. Confirm an already-unlocked, ready key proceeds without prompting. Confirm an incomplete key shows a clear readiness explanation.
-7. Enter an incorrect passphrase. Confirm the message says “Wrong passphrase” and shows the attempt number and remaining attempts. After 25 incorrect attempts, confirm only that account is locked for the remainder of the bridge session; other accounts and LibreOffice remain usable. Confirm the counter resets in a new LibreOffice session.
-8. Open Manage Keys from Home and confirm it opens on the highlighted account. Verify create, restore, import, rename, select, unlock, lock, delete, and Open Key Directory actions.
-9. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original document bytes remain unchanged, and a second signing attempt opens the conflict-choice window.
-10. Choose **Overwrite .mjksig**. Confirm the existing Signed_ document bytes are left untouched and only the sidecar is atomically replaced with a signature for the current bytes of that existing output file.
-11. Repeat the collision and choose **Choose Different Folder**. Confirm a fresh Signed_ copy of the current saved Writer document is created in that folder with its own adjacent sidecar. Cancel the picker and confirm no new output is created.
-12. Verify a matching local signer is labeled identity-pinned; verify the same sidecar without a matching selected account is labeled integrity-only, not identity-trusted. Tamper with a copy and confirm verification fails.
-13. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable signing messages. For verification, confirm unsaved changes, remote, and non-Writer documents are rejected while read-only saved Writer files remain verifiable.
-14. Open About and check the logo, two taglines, scrollable product/company copy, extension version 0.1.10, Apache 2.0 license, copyright, website, and **Get Majik Signature for Desktop** action. Confirm the action opens the desktop download page.
-15. Repeat on Windows LibreOffice 26.8 with Skia and on the other supported desktop platforms. The headless CI smoke test does not replace these interactive checks.
+## UI-thread and native peer behavior
 
-The packaging workflow installs the OXT and resolves the Home protocol handler through headless LibreOffice on Linux. Signing and detached verification are covered by Rust streaming tests and Python document-adapter tests; interactive GUI validation remains a release gate.
+Protocol-handler `dispatch()` calls must not create or execute native controls on the dispatch callback thread. The handler posts menu actions through `com.sun.star.awt.AsyncCallback`, and the callback performs bridge access and dialog creation on LibreOffice's UI event loop.
 
+The handler retains the `XFrame` supplied by `XInitialization`. It checks whether the frame container exposes the `XWindowPeer.getToolkit()` capability. When it does not, a null parent is passed to `XControl.createPeer()`; the LibreOffice API contract makes the toolkit desktop window the fallback parent.
 
-## Bridge process and session behavior
+Before `createPeer()`, the dialog receives verified pixel bounds converted from AppFont units through LibreOffice's own conversion API. Native peer bounds are checked after creation; unexpected dimensions are repaired once and then rejected if they still do not match. This guards against entering the modal paint loop with invalid native bounds.
 
-The Python client resolves the extension installation directory through LibreOffice's PackageInformationProvider and launches only the fixed in-package executable. It uses `shell=False`, a fixed argument list, `stdin/stdout` JSONL, and discards stderr rather than exposing bridge diagnostics in the UI. One child process is reused for the LibreOffice Python runtime so unlock state survives multiple UI actions. On Python runtime shutdown the client sends `shutdown`; the Rust bridge locks all loaded accounts before exit. The source assumes a staged helper in `bridge/bin/<os>-<arch>/` and reports the missing-binary condition rather than falling back to PATH.
+## Bridge and secret boundary
+
+The UNO client launches the fixed executable inside the installed extension package and never searches PATH or invokes a shell. It uses versioned JSONL over stdin/stdout. Stderr is not surfaced as protocol output; logs must not contain file contents, recovery words, passphrases, or key material.
+
+Python owns UI and document lifecycle only. Rust owns account derivation, vault encryption, key material, streaming file operations, envelope handling, signing, sealing, and cryptographic verification. Python cannot guarantee full memory zeroization of immutable strings or parser copies.
+
+## Current validation
+
+The active CI workflows run the Python/UNO shell unit tests and Rust bridge checks on Windows and Ubuntu. They do not currently launch a GUI LibreOffice session or execute the scripts under `tests/integration/`.
+
+The project owner has confirmed a successful installed-build workflow for Writer and Calc. The following still require recorded interactive evidence:
+
+- Impress and Draw signing/verification.
+- Representative actual office files/formats for every declared module.
+- Multiple screen resolutions, scaling factors, and taskbar placements.
+- Keyboard navigation, focus order, file picker behavior, screen-reader labels, and tooltip rendering across supported LibreOffice versions.
+
+## Suggested manual smoke test
+
+1. Install the OXT into a clean LibreOffice profile and restart LibreOffice.
+2. Open Home, verify the account selector, and confirm selecting an account does not unlock it.
+3. Open Manage Keys and exercise account create, phrase restore, supported imports, rename, unlock, lock, and removal with synthetic test accounts.
+4. Sign and verify a saved Writer document; confirm the original source remains unchanged.
+5. Repeat sign and verify with a saved Calc document.
+6. Create an envelope with expected signers, append as an authorized signer from a separately stored sidecar, and confirm unauthorized signers are rejected.
+7. Seal a completed envelope as its original issuer; confirm the unsealed sidecar remains available.
+8. Verify the document with TOFU, account, and trusted-contact modes. Confirm integrity-only is not labeled identity-trusted.
+9. Verify an altered document fails and a moved sidecar can be selected explicitly.
+10. Check custom expiry clamping, minute-step choices, relative timestamp labels, and absolute hover text.
+11. Repeat in Impress and Draw before adding those modules to the release-tested matrix.
+12. Test smaller screens, high-DPI scaling, keyboard-only use, and long paths/contact labels.
