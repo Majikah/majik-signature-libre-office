@@ -116,6 +116,47 @@ class PackageOxtTests(unittest.TestCase):
                 "image/png",
             )
 
+    def test_extension_manager_icon_is_declared_and_packaged(self):
+        logo = self.root / "assets" / "icon.png"
+        logo.parent.mkdir(parents=True, exist_ok=True)
+        logo.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"extension-icon")
+
+        descriptor_path = self.extension / "description.xml"
+        descriptor = descriptor_path.read_text(encoding="utf-8")
+        descriptor = descriptor.replace(
+            "</display-name>",
+            '</display-name><icon><default xlink:href="assets/icon.png"/></icon>',
+        )
+        descriptor_path.write_text(descriptor, encoding="utf-8")
+
+        package, _, _ = build_package(
+            self.extension, self.bridge, "linux-x86_64", self.package
+        )
+        with zipfile.ZipFile(package) as archive:
+            self.assertIn("assets/icon.png", archive.namelist())
+            parsed = ET.fromstring(archive.read("description.xml"))
+            icon = parsed.find("{%s}icon" % DESCRIPTION_NS)
+            self.assertIsNotNone(icon)
+            self.assertEqual(
+                icon.find("{%s}default" % DESCRIPTION_NS).get(
+                    "{http://www.w3.org/1999/xlink}href"
+                ),
+                "assets/icon.png",
+            )
+
+    def test_rejects_extension_icon_metadata_that_references_missing_asset(self):
+        descriptor_path = self.extension / "description.xml"
+        descriptor = descriptor_path.read_text(encoding="utf-8")
+        descriptor = descriptor.replace(
+            "</display-name>",
+            '</display-name><icon><default xlink:href="assets/missing.png"/></icon>',
+        )
+        descriptor_path.write_text(descriptor, encoding="utf-8")
+        with self.assertRaisesRegex(PackageError, "missing extension icon"):
+            build_package(
+                self.extension, self.bridge, "linux-x86_64", self.package
+            )
+
     def test_rejects_invalid_repository_level_logo(self):
         logo = self.root / "assets" / "icon.png"
         logo.parent.mkdir(parents=True, exist_ok=True)
