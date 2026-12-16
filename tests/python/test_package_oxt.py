@@ -30,7 +30,7 @@ class PackageOxtTests(unittest.TestCase):
         self.extension.mkdir()
         _write(
             self.extension / "description.xml",
-            '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/></description>'.format(DESCRIPTION_NS),
+            '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/><extension-description><src lang="en" xlink:href="description/desc_en.txt"/></extension-description></description>'.format(DESCRIPTION_NS),
         )
         manifest = ET.Element("manifest:manifest", {
             "xmlns:manifest": MANIFEST_NS,
@@ -38,6 +38,7 @@ class PackageOxtTests(unittest.TestCase):
         entries = [
             ("Addons.xcu", "application/vnd.sun.star.configuration-data"),
             ("ProtocolHandler.xcu", "application/vnd.sun.star.configuration-data"),
+            ("description/desc_en.txt", "text/plain"),
             ("python/majik_signature/component.py", "application/vnd.sun.star.uno-component;type=Python"),
         ]
         for path, media_type in entries:
