@@ -660,6 +660,7 @@ def open_sign_wizard(
         "expiry_preset": "7d",
         "valid_until": None,
         "existing_sidecar_path": document_summary.get("sidecar_path"),
+        "sidecar_status_message": "",
     }
 
     def expiry_enabled():
@@ -900,9 +901,11 @@ def open_sign_wizard(
             dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
             dialog.getControl("seal_existing").setEnable(bool(document_summary.get("can_seal_existing")))
             dialog.getControl("load_existing").setVisible(callable(load_sidecar_callback))
-            if document_summary.get("sidecar_path") and document_summary.get("has_sidecar"):
+            if state.get("sidecar_status_message"):
+                dialog.getControl("load_info").setText(state["sidecar_status_message"][:420])
+            elif document_summary.get("sidecar_path") and document_summary.get("has_sidecar"):
                 dialog.getControl("load_info").setText(
-                    "Detected sidecar: {}".format(document_summary.get("sidecar_path"))
+                    "Detected adjacent sidecar: {}".format(document_summary.get("sidecar_path"))
                 )
         update_expiry_controls()
         if page == 1:
@@ -980,10 +983,12 @@ def open_sign_wizard(
                     message = "All expected signers have completed. Only the original issuer can seal this envelope."
                 else:
                     message = "This envelope is not ready for the selected signing account."
+            state["sidecar_status_message"] = message
             dialog.getControl("load_info").setText(message[:420])
             update_page()
         except Exception as error:
             log_exception("ui.sign_wizard.sidecar_load_failed", error)
+            state["sidecar_status_message"] = str(error)
             dialog.getControl("load_info").setText(str(error)[:420])
             dialog.getControl("config_error").setText(str(error)[:420])
             dialog.getControl("config_error").setVisible(True)
