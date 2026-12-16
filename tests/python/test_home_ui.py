@@ -66,7 +66,6 @@ class HomeAccountSelectorTests(unittest.TestCase):
             "ML-DSA-87 (NIST FIPS 204)",
             "local",
             "Majikah Solutions OPC",
-            "Qualified Startup Business",
             "Apache 2.0",
             "0.1.10",
         ):
