@@ -8,7 +8,7 @@ The signing workflow supports saved local LibreOffice Writer, Calc, Impress, and
 
 The native UNO wizard follows the desktop sequence:
 
-1. **Choose** — review the active saved local document and choose either a new detached envelope or to continue an adjacent existing .mjksig envelope, either adjacent to the document or explicitly loaded from another folder. Continuing is offered only while an unsealed envelope has pending expected signers.
+1. **Choose** — review the active saved local document and choose either a new detached envelope or to continue an existing .mjksig envelope, either adjacent to the document or explicitly loaded from another folder. Continuing is offered only while an unsealed envelope has pending expected signers.
 2. **Configure** — optionally set expiration using desktop-style quick presets (24 hours, 3, 7, 14, 30, or 90 days; 6 months; 1, 3, or 5 years), or enter a custom local date/time. The selected local date/time is converted to UTC ISO 8601 before signing. Select zero or more saved Majik Contacts as additional expected signers when creating a new envelope.
 3. **Review** — confirm the selected Majik Key issuer, Ed25519 + ML-DSA-87 profile, expiration, output path, and expected signer policy.
 4. **Sign** — create the detached signature, then review a compact signing result. Technical envelope metadata is hidden by default and can be expanded.
@@ -19,7 +19,7 @@ The expected-signer picker only offers contacts that contain both public keys re
 
 For a new signature, the extension stores pending Writer edits, validates the local file, creates a non-overwriting byte-for-byte Signed_ copy, and streams that exact copy into the Majik Signature V2 detached signing API. A sidecar named <signed-output-filename>.mjksig is created next to the copy. The original document is not modified.
 
-For a subsequent signer, open the exact document file originally signed in LibreOffice and choose **Load Existing .mjksig…** to select the issuer's sidecar, then enable **Continue existing .mjksig envelope** in the wizard. The sidecar may be stored in a separate folder. The current local Majik Key must match one outstanding expected signer in the envelope. The bridge uses bounded-memory reader hashing to append that signature to the existing V2 envelope, verifies that the document bytes still match the issuer's signed content, checks file identity/state, and atomically replaces only the adjacent .mjksig sidecar. The document is not copied to a nested Signed_Signed_ output, and the issuer's allowlist cannot be changed.
+For a subsequent signer, open the exact document file originally signed in LibreOffice and choose **Load Existing .mjksig…** to select the issuer's sidecar, then enable **Continue existing .mjksig envelope** in the wizard. The sidecar may be stored in a separate folder. The current local Majik Key must match one outstanding expected signer in the envelope. The bridge uses bounded-memory reader hashing to append that signature to the existing V2 envelope, verifies that the document bytes still match the issuer's signed content, checks file identity/state, and atomically replaces only the selected .mjksig sidecar, wherever it is stored. The document is not copied to a nested Signed_Signed_ output, and the issuer's allowlist cannot be changed.
 
 A signer who is not on the allowlist, has already signed, or has a public-key set that differs from the expected contact is rejected. Appending to a sealed envelope is rejected.
 
@@ -64,7 +64,7 @@ Signing and verification use compact result cards. The default view emphasizes t
 
 ## Tests
 
-The bridge tests cover initial detached signing, expected-signer allowlist creation, bounded-memory append of an expected signer, refusal to seal while signers are pending, and issuer-only sealing into a separate sealed sidecar. Python tests cover saved Writer state, local file validation, expected-signer/expiry request parameters, append-sidecar validation, expiration presets, and contact eligibility. Interactive LibreOffice testing is still required in addition to CI.
+The bridge tests cover initial detached signing, expected-signer allowlist creation, bounded-memory append of an expected signer, refusal to seal while signers are pending, and issuer-only sealing into a separate sealed sidecar. Python tests cover saved local document state, local file validation, expected-signer/expiry request parameters, append-sidecar validation, expiration presets, and contact eligibility. Interactive LibreOffice testing is still required in addition to CI.
 
 
 ## Signing wizard controls
