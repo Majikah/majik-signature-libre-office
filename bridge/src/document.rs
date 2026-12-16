@@ -2175,6 +2175,17 @@ mod tests {
 
                 let completed_info = completed.get_envelope_info();
                 assert_eq!(completed_info.signature_count, 2);
+                let appended_record = completed
+                    .signatures()
+                    .iter()
+                    .find(|record| record.signer_id() == expected_key.fingerprint())
+                    .expect("appended expected signer record");
+                assert!(
+                    find_signature_revision_index(appended_record, &completed)
+                        .expect("resolve appended signer's revision")
+                        .is_some(),
+                    "each expected signer must commit to its own fileVersions entry"
+                );
                 assert!(completed_info
                     .signatories
                     .as_ref()
