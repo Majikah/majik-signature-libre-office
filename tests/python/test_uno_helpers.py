@@ -362,7 +362,7 @@ class UnoFrameHelpersTests(unittest.TestCase):
     def test_open_url_uses_trusted_majikah_https_host(self):
         url = "https://majikah.solutions/products/majik-signature/download"
         with patch("majik_signature.uno_helpers.os.name", "nt"):
-            with patch("majik_signature.uno_helpers.os.startfile") as startfile:
+            with patch("majik_signature.uno_helpers.os.startfile", create=True) as startfile:
                 self.assertEqual(open_url(url), url)
         startfile.assert_called_once_with(url)
 
