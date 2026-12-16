@@ -1029,9 +1029,9 @@ dependencies = [
 name = "majik-signature-office-bridge"
 version = "0.1.0"
 dependencies = [
- "majik-contact",
  "base64",
  "directories",
+ "majik-contact",
  "majik-key",
  "majik-signature",
  "rustix",
