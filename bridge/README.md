@@ -18,7 +18,7 @@ The bridge implements the Rust-side Majik Key lifecycle, a four-stage Writer sig
 - Seal a completed envelope only when every expected signer has signed and the selected account is the original issuer; create a separate Sealed_ sidecar without overwriting the unsealed original.
 - Verify latest document bytes and historical signer commitments in adjacent `.mjksig` sidecars.
 - Optionally verify retained historical revisions by matching streaming digests to the sidecar revision chain and verifying the associated signatures.
-- Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact.
+- Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact. When continuing a multi-signer envelope, append to the explicitly selected `.mjksig` path; it may be stored separately from the document.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
 - Store public-only Majik Contact identities independently of local Majik Key accounts; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
@@ -77,6 +77,7 @@ Other operations:
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/Signed_report.odt","existing_sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
+    {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt","existing_sidecar_path":"/absolute/local/path/received/issuer-envelope.mjksig"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt","expected_contact_ids":["contact-alice","contact-bob"],"valid_until":"2027-01-15T08:30:00.000Z"}
     {"protocol_version":1,"op":"inspect_document_detached","sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
     {"protocol_version":1,"op":"seal_document_detached","sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
