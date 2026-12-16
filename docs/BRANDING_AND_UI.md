@@ -12,7 +12,7 @@ The extension reuses the Majik Signature desktop palette:
 | Ink | #272525 | Main text |
 | Muted ink | #514F4F | Supporting text |
 
-The shell uses native LibreOffice UNO dialogs rather than a webview or a second visual system. The Home panel presents the orange wordmark, the technical product line **“Sign. Verify. Trust the Chain.”**, the brand line **“Just like Majik.”**, a quick local-key selector, a status surface, and compact actions. The About panel carries the same two taglines and a scrollable product/company description. The Home and About panels load `assets/icon.png` from the installed extension package when present. The OXT build script also picks up a repository-root `assets/icon.png` and registers it as `image/png`; the file is optional for builds that do not include the artwork.
+The shell uses native LibreOffice UNO dialogs rather than a webview or a second visual system. The Home panel presents the orange wordmark, the technical product line **“Sign. Verify. Trust the Chain.”**, the brand line **“Just like Majik”**, a quick local-key selector, a status surface, and compact actions. The About panel carries the same two taglines and a scrollable product/company description. The Home and About panels load `assets/icon.png` from the installed extension package when present. The OXT build script also picks up a repository-root `assets/icon.png` and registers it as `image/png`; the file is optional for builds that do not include the artwork.
 
 ## Typography and Fira Sans
 
