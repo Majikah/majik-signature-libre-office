@@ -41,6 +41,7 @@ from majik_signature.document_actions import (
     DocumentActionError,
     can_verify_active_writer_document,
     choose_output_directory,
+    choose_signature_sidecar,
     sign_active_writer_document,
     seal_detached_writer_sidecar,
     verify_active_writer_document,
@@ -309,6 +310,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             can_verify_document = False
             can_manage_trust = False
             can_sign_document = False
+            can_seal_document = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
@@ -316,6 +318,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 selected = listing.get("selected_fingerprint")
                 can_verify_document = can_verify_active_writer_document(self._frame)
                 can_manage_trust = True
+                can_seal_document = bool(accounts)
 
                 active = next(
                     (item for item in accounts if item.get("fingerprint") == selected),
@@ -342,7 +345,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 elif active and active.get("locked"):
                     status = (
                         "SELECTED KEY  ·  LOCKED\n"
-                        "Choose Sign Document to unlock this key when you need it."
+                        "Choose Sign to unlock this key when you need it."
                     )
                 elif active and active.get("can_sign_with_default_hybrid_profile"):
                     status = (
@@ -384,6 +387,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 verify_document_callback=(
                     self._dashboard_child(self._verify_active_document)
                     if can_verify_document else None
+                ),
+                seal_document_callback=(
+                    self._dashboard_child(self._seal_signature)
+                    if can_seal_document else None
                 ),
                 manage_trust_callback=(
                     self._dashboard_child(self._manage_trusted_signers)
@@ -500,10 +507,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
 
             try:
                 document = self._frame.getController().getModel()
-                title = document.getTitle() or "Active Writer document"
+                title = document.getTitle() or "Active local document"
                 document_url = document.getURL() or ""
             except Exception:
-                title = "Active Writer document"
+                title = "Active local document"
                 document_url = ""
 
             document_path = ""
@@ -558,6 +565,30 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     response = client.request("contact_search", query=query)
                     return response.get("contact_ids") or []
 
+                def load_existing_signature():
+                    selected_sidecar = choose_signature_sidecar(
+                        self._context, document_path or None
+                    )
+                    if not selected_sidecar:
+                        return None
+                    inspection = client.request(
+                        "inspect_document_detached",
+                        sidecar_path=selected_sidecar,
+                    )
+                    pending_count = int(inspection.get("pending_signer_count") or 0)
+                    is_sealed = inspection.get("is_sealed") is True
+                    can_continue = not is_sealed and pending_count > 0
+                    can_seal = bool(
+                        inspection.get("can_be_sealed") is True
+                        and inspection.get("issuer_signer_id") == fingerprint
+                    )
+                    return {
+                        "sidecar_path": selected_sidecar,
+                        "envelope_inspection": inspection,
+                        "can_continue_existing": can_continue,
+                        "can_seal_existing": can_seal,
+                    }
+
                 selection = open_sign_wizard(
                     self._context,
                     self._frame,
@@ -565,6 +596,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     account,
                     contacts,
                     contact_search_callback=search_contact_public_keys,
+                    load_sidecar_callback=load_existing_signature,
                 )
                 action = selection.get("action")
                 if action in ("cancel", None):
@@ -576,6 +608,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     sealed = seal_detached_writer_sidecar(
                         client,
                         sidecar_path,
+                        fingerprint,
                     )
                     open_sealing_result(self._context, self._frame, sealed)
                     return
@@ -651,12 +684,83 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 sealed = seal_detached_writer_sidecar(
                     client,
                     result.get("sidecar_path") or "",
+                    fingerprint,
                 )
                 open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
         except BridgeError as error:
-            self._show_bridge_error("Could not sign document", error, "SignDocument")
+            if locals().get("existing_sidecar_path") and error.code in (
+                "expected_signer_not_authorized",
+                "document_content_mismatch",
+                "signature_already_sealed",
+                "expected_signers_already_set",
+                "expected_signer_mismatch",
+            ):
+                messages = {
+                    "expected_signer_not_authorized": (
+                        "This Majik Key is not an outstanding expected signer for the selected envelope, "
+                        "or it has already signed. Use the issuer's signer list or choose the correct key."
+                    ),
+                    "document_content_mismatch": (
+                        "This document's saved bytes do not match the content committed by the issuer. "
+                        "Open the exact document file that was originally signed."
+                    ),
+                    "signature_already_sealed": "This envelope has already been sealed and cannot accept more signatures.",
+                    "expected_signers_already_set": "The issuer's expected-signer allowlist is fixed. It cannot be changed while appending a signature.",
+                    "expected_signer_mismatch": "The selected Majik Key does not contain the signing keys required by this envelope.",
+                }
+                open_information(
+                    self._context,
+                    self._frame,
+                    "Cannot add signature",
+                    messages.get(error.code, error.message),
+                )
+            else:
+                self._show_bridge_error("Could not sign document", error, "SignDocument")
+
+    def _seal_signature(self, selected_fingerprint=None):
+        """Seal the adjacent or explicitly selected .mjksig using the original issuer account."""
+        try:
+            client = get_bridge_client(self._context)
+            listing = client.request("account_list")
+            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
+            if not fingerprint:
+                open_information(
+                    self._context,
+                    self._frame,
+                    "Select the issuer account",
+                    "Choose the Majik Key account that originally created this signature before sealing.",
+                )
+                return
+            client.request("account_select", fingerprint=fingerprint)
+
+            current_path = None
+            try:
+                document = self._frame.getController().getModel() if self._frame else None
+                if document is not None and document.hasLocation():
+                    document_url = document.getURL() or ""
+                    if document_url.startswith("file:"):
+                        import uno
+                        current_path = uno.fileUrlToSystemPath(document_url)
+            except Exception:
+                log_diagnostic("seal.active_document_path_unavailable")
+            sidecar_path = (
+                current_path + ".mjksig"
+                if current_path and os.path.isfile(current_path + ".mjksig")
+                else None
+            )
+            if sidecar_path is None:
+                sidecar_path = choose_signature_sidecar(self._context, current_path)
+            if not sidecar_path:
+                return
+
+            sealed = seal_detached_writer_sidecar(client, sidecar_path, fingerprint)
+            open_sealing_result(self._context, self._frame, sealed)
+        except DocumentActionError as error:
+            self._show_document_error("Cannot seal signature", error, "SealDocument")
+        except BridgeError as error:
+            self._show_bridge_error("Cannot seal signature", error, "SealDocument")
 
     def _verify_active_document(self):
         """Choose one explicit verification identity, then verify the saved Writer document."""
