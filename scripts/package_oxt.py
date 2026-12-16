@@ -27,6 +27,7 @@ COMPONENT_PATH = "python/majik_signature/component.py"
 MAX_PACKAGE_FILE_BYTES = 128 * 1024 * 1024
 LOGO_RELATIVE_PATH = "assets/icon.png"
 LOGO_MEDIA_TYPE = "image/png"
+DESCRIPTION_TEXT_MEDIA_TYPE = "text/plain"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_LOGO_BYTES = 16 * 1024 * 1024
 
@@ -59,6 +60,30 @@ def _read_descriptor(root):
     return version.get("value")
 
 
+def _localized_description_sources(document):
+    """Return validated relative paths for localized Extension Manager descriptions."""
+    extension_description = document.find(DESCRIPTION_NS + "extension-description")
+    if extension_description is None:
+        raise PackageError("description.xml must declare an extension-description")
+    sources = extension_description.findall(DESCRIPTION_NS + "src")
+    if not sources:
+        raise PackageError("extension-description must contain at least one localized source")
+
+    result = []
+    seen_paths = set()
+    for source in sources:
+        language = source.get("lang")
+        href = source.get("{http://www.w3.org/1999/xlink}href")
+        if not language or not href:
+            raise PackageError("Every extension description source needs lang and xlink:href")
+        relative = _safe_relative(href)
+        if relative in seen_paths:
+            raise PackageError("Localized extension description paths must be unique")
+        seen_paths.add(relative)
+        result.append((relative, language))
+    return result
+
+
 def _manifest_entries(root):
     manifest = root / "META-INF" / "manifest.xml"
     if not manifest.is_file():
@@ -87,6 +112,29 @@ def _manifest_entries(root):
     for path, media_type in required.items():
         if (path, media_type) not in entries:
             raise PackageError("Manifest is missing required registration: {}".format(path))
+
+    try:
+        descriptor = ET.parse(str(root / "description.xml")).getroot()
+    except (ET.ParseError, OSError) as error:
+        raise PackageError("Could not read extension description metadata: {}".format(error))
+    for description_path, _language in _localized_description_sources(descriptor):
+        description_file = root / description_path
+        if not description_file.is_file():
+            raise PackageError("Localized extension description is missing: {}".format(description_path))
+        if (description_path, DESCRIPTION_TEXT_MEDIA_TYPE) not in entries:
+            raise PackageError(
+                "Manifest must register the localized description as text/plain: {}".format(
+                    description_path
+                )
+            )
+        try:
+            description_text = description_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise PackageError(
+                "Localized extension description must be readable UTF-8 text: {}".format(error)
+            )
+        if not description_text.strip():
+            raise PackageError("Localized extension description must not be empty: {}".format(description_path))
     return entries
 
 
@@ -359,6 +407,27 @@ def validate_package(package_path, target):
             with archive.open(expected_binary, "r") as executable:
                 _validate_bridge_binary_header(executable.read(4096), target)
             descriptor = ET.fromstring(archive.read("description.xml"))
+            for description_path, _language in _localized_description_sources(descriptor):
+                if description_path not in names:
+                    raise PackageError(
+                        "OXT description references a missing localized description: {}".format(
+                            description_path
+                        )
+                    )
+                if manifest_entries.get(description_path) != DESCRIPTION_TEXT_MEDIA_TYPE:
+                    raise PackageError(
+                        "OXT localized description must be registered as text/plain: {}".format(
+                            description_path
+                        )
+                    )
+                try:
+                    description_text = archive.read(description_path).decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise PackageError(
+                        "OXT localized description is not UTF-8 text: {}".format(error)
+                    )
+                if not description_text.strip():
+                    raise PackageError("OXT localized description must not be empty")
             identifier = descriptor.find(DESCRIPTION_NS + "identifier")
             if identifier is None or identifier.get("value") != EXTENSION_ID:
                 raise PackageError("OXT extension identifier is invalid")
