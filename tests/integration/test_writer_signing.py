@@ -277,7 +277,9 @@ def main():
                 "LibreOffice could not open the dedicated Signed_ document copy.")
         signed_document_bytes = signed_document_path.read_bytes()
         signed_frame = signed_document.getCurrentController().getFrame()
-        valid_result = verify_active_writer_document(signed_frame, bridge)
+        valid_result = verify_active_writer_document(
+            signed_frame, bridge, verification_mode="account", account_fingerprint=fingerprint
+        )
         require(valid_result.get("verification_completed") is True,
                 "The production Writer verification adapter did not complete.")
         require(valid_result.get("integrity_valid") is True,
@@ -335,7 +337,9 @@ def main():
             require(tampered_signed_document is not None,
                     "LibreOffice could not open the alternate Signed_ document.")
             tampered_frame = tampered_signed_document.getCurrentController().getFrame()
-            tampered_result = verify_active_writer_document(tampered_frame, bridge)
+            tampered_result = verify_active_writer_document(
+                tampered_frame, bridge, verification_mode="account", account_fingerprint=fingerprint
+            )
             require(tampered_result.get("verification_completed") is True,
                     "Tampered-document verification did not complete.")
             require(tampered_result.get("integrity_valid") is False,
@@ -355,6 +359,8 @@ def main():
             "verify_document_detached",
             source_path=str(signed_document_path),
             sidecar_path=str(relocated_sidecar),
+            verification_mode="account",
+            account_fingerprint=fingerprint,
         )
         require(recovered_result.get("verification_completed") is True,
                 "Verification using an explicitly selected sidecar did not complete.")
@@ -365,7 +371,7 @@ def main():
 
         print(
             "Headless Writer E2E passed: account create/lock/unlock, detached signing, "
-            "identity-pinned verification, tamper rejection, and relocated-sidecar verification."
+            "explicit account-mode verification, tamper rejection, and relocated-sidecar verification."
         )
     finally:
         for opened_document in (

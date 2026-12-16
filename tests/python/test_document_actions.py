@@ -317,9 +317,14 @@ class DocumentActionsTests(unittest.TestCase):
             self.call(document)
         self.assertEqual(caught.exception.code, "signing_failed")
 
-    def verify(self, document, context=None):
+    def verify(self, document, context=None, **verification_options):
         with patch.dict(sys.modules, {"uno": self.uno}):
-            return verify_active_writer_document(FakeFrame(document), self.client, context)
+            return verify_active_writer_document(
+                FakeFrame(document),
+                self.client,
+                context,
+                **verification_options
+            )
 
     def test_verifies_unchanged_local_writer_without_saving(self):
         self.client.result = {
@@ -338,7 +343,65 @@ class DocumentActionsTests(unittest.TestCase):
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "verify_document_detached")
         self.assertEqual(parameters["source_path"], str(self.document_path))
+        self.assertEqual(parameters["verification_mode"], "tofu")
+        self.assertNotIn("account_fingerprint", parameters)
+        self.assertNotIn("contact_id", parameters)
 
+    def test_self_mode_requires_and_uses_only_the_selected_account(self):
+        self.client.result = {
+            "verification_completed": True,
+            "integrity_valid": True,
+            "identity_trusted": True,
+            "trust_status": "identity_pinned",
+            "signatures": [],
+        }
+        with self.assertRaises(DocumentActionError) as caught:
+            self.verify(FakeDocument(self.document_path), verification_mode="account")
+        self.assertEqual(caught.exception.code, "verify_account_required")
+        self.assertEqual(self.client.calls, [])
+
+        fingerprint = "selected-account-fingerprint"
+        self.verify(
+            FakeDocument(self.document_path),
+            verification_mode="account",
+            account_fingerprint=fingerprint,
+        )
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "verify_document_detached")
+        self.assertEqual(parameters["verification_mode"], "account")
+        self.assertEqual(parameters["account_fingerprint"], fingerprint)
+        self.assertNotIn("contact_id", parameters)
+
+    def test_contact_mode_requires_and_uses_only_the_selected_contact(self):
+        self.client.result = {
+            "verification_completed": True,
+            "integrity_valid": True,
+            "identity_trusted": True,
+            "trust_status": "identity_pinned",
+            "signatures": [],
+        }
+        with self.assertRaises(DocumentActionError) as caught:
+            self.verify(FakeDocument(self.document_path), verification_mode="contact")
+        self.assertEqual(caught.exception.code, "verify_contact_required")
+        self.assertEqual(self.client.calls, [])
+
+        contact_id = "external-contact-id"
+        self.verify(
+            FakeDocument(self.document_path),
+            verification_mode="contact",
+            contact_id=contact_id,
+        )
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "verify_document_detached")
+        self.assertEqual(parameters["verification_mode"], "contact")
+        self.assertEqual(parameters["contact_id"], contact_id)
+        self.assertNotIn("account_fingerprint", parameters)
+
+    def test_rejects_unknown_verification_mode_before_bridge_call(self):
+        with self.assertRaises(DocumentActionError) as caught:
+            self.verify(FakeDocument(self.document_path), verification_mode="automatic")
+        self.assertEqual(caught.exception.code, "verify_mode_invalid")
+        self.assertEqual(self.client.calls, [])
 
     def test_requests_streaming_archive_verification_for_selected_prior_files(self):
         historical = self.root / "report-v1.odt"
@@ -472,11 +535,12 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertTrue(result["integrity_valid"])
         self.assertTrue(result["sidecar_recovery_used"])
         self.assertEqual(len(self.client.calls), 2)
-        self.assertEqual(self.client.calls[0][1], {"source_path": str(self.document_path)})
+        self.assertEqual(self.client.calls[0][1], {"source_path": str(self.document_path), "verification_mode": "tofu"})
         self.assertEqual(
             self.client.calls[1][1],
             {
                 "source_path": str(self.document_path),
+                "verification_mode": "tofu",
                 "sidecar_path": str(recovered_sidecar),
             },
         )

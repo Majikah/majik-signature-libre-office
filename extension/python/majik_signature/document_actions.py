@@ -682,13 +682,56 @@ _RECOVERABLE_SIDECAR_ERRORS = {
 }
 
 
-def verify_active_writer_document(frame, client, context=None):
-    """Verify the adjacent .mjksig sidecar for the exact saved active Writer document.
+def _verification_identity_parameters(verification_mode, account_fingerprint, contact_id):
+    """Validate the selected identity and prepare the explicit bridge request fields."""
+    if verification_mode == "tofu":
+        return {"verification_mode": "tofu"}
+    if verification_mode == "account":
+        if not isinstance(account_fingerprint, str) or not account_fingerprint.strip():
+            raise DocumentActionError(
+                "verify_account_required",
+                "Select a local Majik Key account before verifying in self-account mode.",
+            )
+        return {
+            "verification_mode": "account",
+            "account_fingerprint": account_fingerprint,
+        }
+    if verification_mode == "contact":
+        if not isinstance(contact_id, str) or not contact_id.strip():
+            raise DocumentActionError(
+                "verify_contact_required",
+                "Select a trusted signer contact before verifying in contact mode.",
+            )
+        return {
+            "verification_mode": "contact",
+            "contact_id": contact_id,
+        }
+    raise DocumentActionError(
+        "verify_mode_invalid",
+        "Choose TOFU, a local Majik Key account, or a trusted signer contact as the verification mode.",
+    )
+
+
+def verify_active_writer_document(
+    frame,
+    client,
+    context=None,
+    verification_mode="tofu",
+    account_fingerprint=None,
+    contact_id=None,
+):
+    """Verify the saved Writer document against exactly one explicitly selected identity.
 
     Verification does not store/save or otherwise mutate the Writer document. The user
     must save any pending edits first so the bytes LibreOffice displays match the bytes
-    the Rust bridge verifies.
+    the Rust bridge verifies. TOFU uses envelope keys only; self and contact modes send
+    only the selected account fingerprint or contact ID to the bridge.
     """
+    identity_parameters = _verification_identity_parameters(
+        verification_mode,
+        account_fingerprint,
+        contact_id,
+    )
     if frame is None:
         raise DocumentActionError("no_active_document", "Open a Writer document before verifying.")
 
@@ -768,8 +811,10 @@ def verify_active_writer_document(frame, client, context=None):
         )
 
     selected_sidecar_path = None
+    verification_parameters = {"source_path": source_path}
+    verification_parameters.update(identity_parameters)
     try:
-        result = client.request("verify_document_detached", source_path=source_path)
+        result = client.request("verify_document_detached", **verification_parameters)
     except BridgeError as error:
         if error.code not in _RECOVERABLE_SIDECAR_ERRORS:
             raise
@@ -786,11 +831,9 @@ def verify_active_writer_document(frame, client, context=None):
                 "signature_sidecar_not_selected",
                 "No .mjksig file was selected, so verification was cancelled.",
             )
-        result = client.request(
-            "verify_document_detached",
-            source_path=source_path,
-            sidecar_path=selected_sidecar_path,
-        )
+        sidecar_parameters = dict(verification_parameters)
+        sidecar_parameters["sidecar_path"] = selected_sidecar_path
+        result = client.request("verify_document_detached", **sidecar_parameters)
 
     if (
         not isinstance(result, dict)
@@ -818,11 +861,9 @@ def verify_active_writer_document(frame, client, context=None):
     ):
         alternate_path = _choose_signature_sidecar(context, source_path)
         if alternate_path is not None:
-            result = client.request(
-                "verify_document_detached",
-                source_path=source_path,
-                sidecar_path=alternate_path,
-            )
+            alternate_parameters = dict(verification_parameters)
+            alternate_parameters["sidecar_path"] = alternate_path
+            result = client.request("verify_document_detached", **alternate_parameters)
             selected_sidecar_path = alternate_path
 
     # First verify the latest document and historical signed commitments. If the caller
@@ -844,6 +885,7 @@ def verify_active_writer_document(frame, client, context=None):
                 "source_path": source_path,
                 "revision_paths": historical_paths,
             }
+            archive_parameters.update(identity_parameters)
             if selected_sidecar_path is not None:
                 archive_parameters["sidecar_path"] = selected_sidecar_path
             archive_result = client.request(

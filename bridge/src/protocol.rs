@@ -14,6 +14,7 @@ use crate::{store::AccountStore, BridgeError};
 
 pub(crate) const PROTOCOL_VERSION: u16 = 1;
 const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_CONTACT_IMPORT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: usize = 32;
 const MAX_ZIP_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_ZIP_ENTRY_BYTES: u64 = 8 * 1024 * 1024;
@@ -81,12 +82,15 @@ pub(crate) enum Operation {
     AccountRemove {
         fingerprint: String,
     },
-    TrustSignerList,
-    TrustSignerAdd {
-        fingerprint: String,
+    ContactList,
+    ContactImport {
+        data_base64: SecretString,
     },
-    TrustSignerRemove {
-        signer_id: String,
+    ContactExport {
+        id: String,
+    },
+    ContactRemove {
+        id: String,
     },
     SignDocumentDetached {
         source_path: String,
@@ -97,18 +101,34 @@ pub(crate) enum Operation {
         source_path: String,
         #[serde(default)]
         sidecar_path: Option<String>,
+        #[serde(default = "default_verify_mode")]
+        verification_mode: String,
+        #[serde(default)]
+        account_fingerprint: Option<String>,
+        #[serde(default)]
+        contact_id: Option<String>,
     },
     VerifyDocumentRevisionHistory {
         source_path: String,
         revision_paths: Vec<String>,
         #[serde(default)]
         sidecar_path: Option<String>,
+        #[serde(default = "default_verify_mode")]
+        verification_mode: String,
+        #[serde(default)]
+        account_fingerprint: Option<String>,
+        #[serde(default)]
+        contact_id: Option<String>,
     },
     Shutdown,
 }
 
 fn default_language() -> String {
     "en".to_string()
+}
+
+fn default_verify_mode() -> String {
+    "tofu".to_string()
 }
 
 /// A secret string has no Debug or Serialize implementation and zeroizes on drop.
@@ -282,14 +302,36 @@ pub(crate) fn dispatch(
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
             }
-            Operation::TrustSignerList => Ok(json!({ "signers": store.trusted_signers_list() })),
-            Operation::TrustSignerAdd { fingerprint } => {
-                let signer = store.trust_signer_from_account(&fingerprint)?;
-                Ok(json!({ "signer": signer, "trusted": true }))
+            Operation::ContactList => Ok(json!({ "contacts": store.contacts_list() })),
+            Operation::ContactImport { data_base64 } => {
+                if data_base64.as_str().len() > (MAX_CONTACT_IMPORT_BYTES * 4 / 3) + 16 {
+                    return Err(BridgeError::new(
+                        "contact_input_size_invalid",
+                        "The encoded contact import exceeds the 16 MiB bridge limit.",
+                    ));
+                }
+                let bytes = STANDARD.decode(data_base64.as_str()).map_err(|_| {
+                    BridgeError::new(
+                        "contact_input_invalid",
+                        "The contact import is not valid Base64.",
+                    )
+                })?;
+                if bytes.is_empty() || bytes.len() > MAX_CONTACT_IMPORT_BYTES {
+                    return Err(BridgeError::new(
+                        "contact_input_size_invalid",
+                        "The contact JSON is empty or exceeds the 16 MiB import limit.",
+                    ));
+                }
+                let contact = store.import_contact(&bytes)?;
+                Ok(json!({ "contact": contact, "imported": true }))
             }
-            Operation::TrustSignerRemove { signer_id } => {
-                store.untrust_signer(&signer_id)?;
-                Ok(json!({ "removed": true, "signer_id": signer_id }))
+            Operation::ContactExport { id } => {
+                let data = store.export_contact(&id)?;
+                Ok(json!({ "id": id, "format": "application/json", "data": data }))
+            }
+            Operation::ContactRemove { id } => {
+                store.remove_contact(&id)?;
+                Ok(json!({ "removed": true, "id": id }))
             }
             Operation::SignDocumentDetached {
                 source_path,
@@ -298,15 +340,30 @@ pub(crate) fn dispatch(
             Operation::VerifyDocumentDetached {
                 source_path,
                 sidecar_path,
-            } => store.verify_document_detached(&source_path, sidecar_path.as_deref()),
+                verification_mode,
+                account_fingerprint,
+                contact_id,
+            } => store.verify_document_detached(
+                &source_path,
+                sidecar_path.as_deref(),
+                &verification_mode,
+                account_fingerprint.as_deref(),
+                contact_id.as_deref(),
+            ),
             Operation::VerifyDocumentRevisionHistory {
                 source_path,
                 revision_paths,
                 sidecar_path,
+                verification_mode,
+                account_fingerprint,
+                contact_id,
             } => store.verify_document_revision_history(
                 &source_path,
                 &revision_paths,
                 sidecar_path.as_deref(),
+                &verification_mode,
+                account_fingerprint.as_deref(),
+                contact_id.as_deref(),
             ),
             Operation::Shutdown => {
                 store.lock_all();
@@ -639,9 +696,10 @@ fn capabilities() -> Value {
         "writer_detached_signing": true,
         "verification_commands": true,
         "writer_detached_verification": true,
-        "trusted_signer_store": true,
-        "trusted_signer_management": true,
-        "max_trusted_signers": 256,
+        "trusted_contact_store": true,
+        "trusted_contact_management": true,
+        "max_trusted_contacts": 256,
+        "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
         "supported_document_modules": ["writer"],
         "account_storage": "encrypted_account_json_in_user_data_directory",
@@ -762,9 +820,12 @@ mod tests {
             Operation::VerifyDocumentDetached {
                 source_path,
                 sidecar_path,
+                verification_mode,
+                ..
             } => {
                 assert_eq!(source_path, "/tmp/report.odt");
                 assert!(sidecar_path.is_none());
+                assert_eq!(verification_mode, "tofu");
             }
             _ => panic!("expected detached verification operation"),
         }

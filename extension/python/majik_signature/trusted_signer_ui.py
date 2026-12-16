@@ -1,4 +1,8 @@
-"""Explicit management of persistent, public-only trusted signer identities."""
+"""Management of locally stored Majik Contact identities used as trusted signers."""
+
+import base64
+import os
+import stat
 
 from .bridge_client import BridgeError
 from .ui import (
@@ -15,12 +19,15 @@ from .ui import (
     _insert_list_items,
     _show,
     open_error,
+    open_information,
 )
 from .uno_helpers import log_exception, stable_error_code
 
+MAX_CONTACT_JSON_BYTES = 16 * 1024 * 1024
+
 
 def _account_label(account):
-    """Format local account metadata without exposing key material."""
+    """Compatibility formatter retained for older helper tests; never display key material."""
     label = str(account.get("label") or "Majik Key")
     fingerprint = str(account.get("fingerprint") or "")
     state = "LOCKED" if account.get("locked") else "UNLOCKED"
@@ -29,17 +36,21 @@ def _account_label(account):
 
 
 def _trusted_signer_label(signer):
-    """Format a trust entry using metadata only; public-key bytes stay in Rust."""
+    """Format trusted contact metadata only, without displaying public-key bytes."""
     label = str(signer.get("label") or "Trusted signer")
-    fingerprint = str(signer.get("signer_id") or "")
+    fingerprint = str(signer.get("fingerprint") or signer.get("signer_id") or "")
     algorithms = ", ".join(str(item) for item in signer.get("algorithms") or [])
     if len(algorithms) > 48:
         algorithms = algorithms[:45] + "…"
     return "{}  ·  {}  ·  {}".format(label, fingerprint[:14], algorithms)
 
 
+def _contact_label(contact):
+    return _trusted_signer_label(contact)
+
+
 def _confirm(context, frame, title, heading, details, confirm_label):
-    """Require an explicit user action before changing a trusted identity."""
+    """Require an explicit confirmation before removing a contact."""
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, title, width=270, height=142
     )
@@ -65,173 +76,285 @@ def _confirm(context, frame, title, heading, details, confirm_label):
     _activate_dialog(dialog, model, toolkit, parent)
     state = {"confirmed": False}
     dialog.getControl("confirm").addActionListener(
-        _listener(dialog, lambda: state.update(confirmed=True), context, frame, "trust confirmation")
+        _listener(dialog, lambda: state.update(confirmed=True), context, frame, "contact removal confirmation")
     )
     dialog.getControl("cancel").addActionListener(
-        _listener(dialog, lambda: state.update(confirmed=False), context, frame, "trust cancellation")
+        _listener(dialog, lambda: state.update(confirmed=False), context, frame, "contact removal cancellation")
     )
-    dialog.execute()
-    dialog.dispose()
-    return state["confirmed"]
+    try:
+        dialog.execute()
+        return state["confirmed"]
+    finally:
+        dialog.dispose()
 
 
-def _manager_dialog(context, frame, accounts, trusted_signers):
-    """Display local account candidates and the independently pinned signer list."""
+def _manager_dialog(context, frame, contacts):
+    """Show the saved trusted contacts and contact JSON actions."""
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Trusted signers", width=322, height=224
+        context, frame, "Trusted signer contacts", width=342, height=224
     )
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 296, 15, "TRUSTED SIGNER MANAGER",
+        12, 8, 318, 15, "TRUSTED SIGNER CONTACTS",
         TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
     )
     _add_control(
         model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 26, 296, 25,
-        "Pin public signing keys from a local/imported Majik Key account. No unlock is required.",
-        TextColor=MUTED_INK, MultiLine=True,
+        12, 26, 318, 25,
+        "Import a Majik Contact JSON record or contact card. Each contact is stored locally as validated JSON.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
-    _add_control(
-        model, "account_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 54, 296, 11, "LOCAL MAJIK KEY ACCOUNTS", TextColor=INK,
-    )
-    account_list = _add_control(
-        model, "accounts", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 67, 296, 49,
+    contact_list = _add_control(
+        model, "contacts", "com.sun.star.awt.UnoControlListBoxModel",
+        12, 57, 318, 103,
         MultiSelection=False, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(account_list, (_account_label(item) for item in accounts))
+    _insert_list_items(contact_list, (_contact_label(item) for item in contacts))
     _add_control(
-        model, "trusted_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 122, 296, 11, "PINNED TRUSTED SIGNERS", TextColor=INK,
+        model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
+        16, 82, 310, 42,
+        "No trusted contacts yet. Import a Majik Contact JSON record to verify against a trusted signer.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
-    trusted_list = _add_control(
-        model, "trusted", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 135, 296, 48,
-        MultiSelection=False, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _insert_list_items(trusted_list, (_trusted_signer_label(item) for item in trusted_signers))
-    actions = (
-        ("trust", "Trust account", 12, 190, 80, bool(accounts)),
-        ("remove", "Remove trust", 98, 190, 80, bool(trusted_signers)),
-        ("refresh", "Refresh", 184, 190, 52, True),
-        ("done", "Done", 244, 190, 64, True),
+
+    buttons = (
+        ("import", "Import Contact JSON", 12, 174, 112, True),
+        ("export", "Export JSON", 130, 174, 72, bool(contacts)),
+        ("remove", "Remove", 208, 174, 56, bool(contacts)),
+        ("refresh", "Refresh", 270, 174, 60, True),
+        ("done", "Done", 270, 198, 60, True),
     )
     state = {"action": "done"}
-    for name, label, x, y, width, enabled in actions:
+    for name, label, x, y, width, enabled in buttons:
         _add_control(
             model, name, "com.sun.star.awt.UnoControlButtonModel",
             x, y, width, 19, label, Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if name == "trust" else WARM_SURFACE,
-            TextColor=WHITE if name == "trust" else INK,
+            BackgroundColor=BRAND_ORANGE if name == "import" else WARM_SURFACE,
+            TextColor=WHITE if name == "import" else INK,
         )
+
     _activate_dialog(dialog, model, toolkit, parent)
-    if accounts:
+    if contacts:
         try:
-            dialog.getControl("accounts").selectItemPos(0, True)
+            dialog.getControl("contacts").selectItemPos(0, True)
         except Exception:
             pass
+        dialog.getControl("empty").setVisible(False)
     else:
-        dialog.getControl("accounts").setVisible(False)
-    if trusted_signers:
-        try:
-            dialog.getControl("trusted").selectItemPos(0, True)
-        except Exception:
-            pass
-    else:
-        dialog.getControl("trusted").setVisible(False)
-    for name, _, _, _, _, _ in actions:
+        dialog.getControl("contacts").setVisible(False)
+        dialog.getControl("empty").setVisible(True)
+
+    for name, _, _, _, _, _ in buttons:
         callback = lambda selected=name: state.update(action=selected)
         dialog.getControl(name).addActionListener(
-            _listener(dialog, callback, context, frame, "trusted signer manager {}".format(name))
+            _listener(dialog, callback, context, frame, "trusted contact manager {}".format(name))
         )
-    dialog.execute()
+
     try:
-        account_index = dialog.getControl("accounts").getSelectedItemPos()
-    except Exception:
-        account_index = -1
+        dialog.execute()
+        try:
+            selected_index = int(dialog.getControl("contacts").getSelectedItemPos())
+        except Exception:
+            selected_index = -1
+        return state["action"], selected_index
+    finally:
+        dialog.dispose()
+
+
+def _choose_json_file(context, save=False, default_name=None):
+    """Return a local JSON path selected by LibreOffice's native file picker."""
+    if context is None:
+        return None
+    import uno
+
+    picker = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.ui.dialogs.FilePicker", context
+    )
     try:
-        trusted_index = dialog.getControl("trusted").getSelectedItemPos()
+        template = (
+            "com.sun.star.ui.dialogs.TemplateDescription.FILESAVE_SIMPLE"
+            if save
+            else "com.sun.star.ui.dialogs.TemplateDescription.FILEOPEN_SIMPLE"
+        )
+        picker.initialize((uno.getConstantByName(template),))
+        picker.setTitle("Export Majik Contact JSON" if save else "Import Majik Contact JSON")
+        picker.appendFilter("Majik Contact JSON", "*.json")
+        picker.appendFilter("All files", "*")
+        if default_name:
+            picker.setDefaultName(default_name)
+        if picker.execute() != 1:
+            return None
+        try:
+            urls = list(picker.getSelectedFiles())
+        except Exception:
+            urls = list(picker.getFiles())
+        if not urls:
+            return None
+        selected = uno.fileUrlToSystemPath(urls[0])
+        if not os.path.isabs(selected):
+            raise ValueError("The selected contact path must be a local absolute path.")
+        return selected
+    finally:
+        try:
+            picker.dispose()
+        except Exception:
+            pass
+
+
+def _read_contact_json(path):
+    """Read bounded contact JSON without following symlinks or accepting path swaps."""
+    metadata = os.lstat(path)
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise ValueError("Choose a regular local JSON file, not a symbolic link or special file.")
+    if metadata.st_size <= 0 or metadata.st_size > MAX_CONTACT_JSON_BYTES:
+        raise ValueError("The contact JSON must be between 1 byte and 16 MiB.")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    with os.fdopen(descriptor, "rb") as source:
+        before = os.fstat(source.fileno())
+        if before.st_dev != metadata.st_dev or before.st_ino != metadata.st_ino:
+            raise ValueError("The selected contact file changed before it could be read.")
+        data = source.read(MAX_CONTACT_JSON_BYTES + 1)
+        after = os.fstat(source.fileno())
+        current = os.lstat(path)
+        if (
+            len(data) > MAX_CONTACT_JSON_BYTES
+            or before.st_dev != after.st_dev
+            or before.st_ino != after.st_ino
+            or before.st_size != after.st_size
+            or current.st_dev != before.st_dev
+            or current.st_ino != before.st_ino
+            or stat.S_ISLNK(current.st_mode)
+            or not stat.S_ISREG(current.st_mode)
+        ):
+            raise ValueError("The contact file changed while it was being read.")
+        return data
+
+
+def _write_new_json(path, data):
+    """Create an export file exclusively; never overwrite an existing destination."""
+    if not path.lower().endswith(".json"):
+        path += ".json"
+    parent = os.path.dirname(path)
+    parent_stat = os.lstat(parent)
+    if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
+        raise ValueError("Choose a real local folder for the contact JSON export.")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as destination:
+            destination.write(data.encode("utf-8"))
+            destination.flush()
+            os.fsync(destination.fileno())
     except Exception:
-        trusted_index = -1
-    dialog.dispose()
-    return state["action"], account_index, trusted_index
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _report_bridge_error(context, frame, title, error, operation):
+    code = stable_error_code("bridge", getattr(error, "code", None))
+    log_exception("error code={} operation={}".format(code, operation), error)
+    open_error(
+        context,
+        frame,
+        title,
+        code,
+        error.message,
+        "Operation: {}\nBridge response code: {}".format(operation, error.code),
+    )
 
 
 def open_trusted_signer_manager(context, frame, client):
-    """Run the explicitly confirmed trust-manager loop through the local Rust bridge."""
+    """Manage trusted signers as Majik Contact records, not copied Majik Key accounts."""
     while True:
         try:
-            account_result = client.request("account_list")
-            trust_result = client.request("trust_signer_list")
-            accounts = account_result.get("accounts") or []
-            trusted_signers = trust_result.get("signers") or []
-            action, account_index, trusted_index = _manager_dialog(
-                context, frame, accounts, trusted_signers
-            )
+            result = client.request("contact_list")
+            contacts = result.get("contacts") or []
+            action, selected_index = _manager_dialog(context, frame, contacts)
+
             if action in ("done", None):
                 return
             if action == "refresh":
                 continue
-            if action == "trust":
-                if not 0 <= account_index < len(accounts):
-                    _show(context, frame, "Select an account", "Choose a local Majik Key account to pin as a trusted signer.")
+            if action == "import":
+                path = _choose_json_file(context)
+                if not path:
                     continue
-                account = accounts[account_index]
-                fingerprint = str(account.get("fingerprint") or "")
-                label = str(account.get("label") or "Majik Key")
-                available = ", ".join(str(item) for item in account.get("available_keys") or [])
+                try:
+                    payload = base64.b64encode(_read_contact_json(path)).decode("ascii")
+                    added = client.request("contact_import", data_base64=payload)
+                    contact = added.get("contact") or {}
+                    open_information(
+                        context,
+                        frame,
+                        "Trusted signer added",
+                        "The Majik Contact was validated and saved locally.\n\n"
+                        "Contact: {}\nFingerprint: {}\nSigning keys: {}".format(
+                            contact.get("label") or "Trusted signer",
+                            contact.get("fingerprint") or "unknown",
+                            ", ".join(contact.get("algorithms") or []),
+                        ),
+                    )
+                except BridgeError as error:
+                    _report_bridge_error(context, frame, "Could not import trusted signer", error, "contact_import")
+                except Exception as error:
+                    log_exception("contact.import_failed", error)
+                    _show(context, frame, "Could not import trusted signer", str(error))
+                continue
+
+            if action == "remove":
+                if not 0 <= selected_index < len(contacts):
+                    _show(context, frame, "Select a trusted signer", "Choose a trusted contact to remove.")
+                    continue
+                contact = contacts[selected_index]
+                contact_id = str(contact.get("id") or "")
+                fingerprint = str(contact.get("fingerprint") or "")
                 details = (
-                    "Account: {}\nFingerprint: {}\nAvailable key IDs: {}\n\n"
-                    "Only public keys for algorithms supported by Majik Signature will be saved. "
-                    "Private keys, recovery phrases, and passphrases are never copied. "
-                    "This action remains valid if the account is locked or later removed."
-                ).format(label, fingerprint, available or "none")
+                    "Remove {} from this device's trusted signer contacts?\n"
+                    "Fingerprint: {}\n\nThe corresponding Majik Key account, if any, will not be changed."
+                ).format(contact.get("label") or "Trusted signer", fingerprint)
                 if not _confirm(
-                    context, frame, "Trust this signer?", "PIN SIGNER IDENTITY",
-                    details, "Trust signer",
-                ):
-                    continue
-                result = client.request("trust_signer_add", fingerprint=fingerprint)
-                signer = result.get("signer") or {}
-                _show(
-                    context, frame, "Trusted signer added",
-                    "The public signing keys for {} were pinned locally.\nFingerprint: {}\nAlgorithms: {}".format(
-                        signer.get("label") or label,
-                        signer.get("signer_id") or fingerprint,
-                        ", ".join(signer.get("algorithms") or []),
-                    ),
-                )
-            elif action == "remove":
-                if not 0 <= trusted_index < len(trusted_signers):
-                    _show(context, frame, "Select a trusted signer", "Choose a pinned signer to remove.")
-                    continue
-                signer = trusted_signers[trusted_index]
-                signer_id = str(signer.get("signer_id") or "")
-                details = (
-                    "Remove the local trust decision for {}?\nFingerprint: {}\n\n"
-                    "The corresponding Majik Key account, if present, will not be changed."
-                ).format(signer.get("label") or "Trusted signer", signer_id)
-                if not _confirm(
-                    context, frame, "Remove trusted signer?", "REMOVE TRUST DECISION",
+                    context, frame, "Remove trusted signer?", "REMOVE CONTACT TRUST",
                     details, "Remove",
                 ):
                     continue
-                client.request("trust_signer_remove", signer_id=signer_id)
-                _show(
-                    context, frame, "Trusted signer removed",
-                    "The signer is no longer pinned in this local trust store. "
-                    "Its signatures may still pass integrity-only verification.",
-                )
+                try:
+                    client.request("contact_remove", id=contact_id)
+                    open_information(context, frame, "Trusted signer removed", "The contact was removed from local trusted signer storage.")
+                except BridgeError as error:
+                    _report_bridge_error(context, frame, "Could not remove trusted signer", error, "contact_remove")
+                continue
+
+            if action == "export":
+                if not 0 <= selected_index < len(contacts):
+                    _show(context, frame, "Select a trusted signer", "Choose a trusted contact to export.")
+                    continue
+                contact = contacts[selected_index]
+                contact_id = str(contact.get("id") or "")
+                try:
+                    exported = client.request("contact_export", id=contact_id)
+                    name = "majik-contact-{}.json".format(
+                        str(contact.get("fingerprint") or "contact")[:12]
+                    )
+                    path = _choose_json_file(context, save=True, default_name=name)
+                    if not path:
+                        continue
+                    saved_path = _write_new_json(path, str(exported.get("data") or ""))
+                    open_information(
+                        context,
+                        frame,
+                        "Contact JSON exported",
+                        "The normalized Majik Contact JSON was saved to:\n{}".format(saved_path),
+                    )
+                except BridgeError as error:
+                    _report_bridge_error(context, frame, "Could not export contact", error, "contact_export")
+                except Exception as error:
+                    log_exception("contact.export_failed", error)
+                    _show(context, frame, "Could not export contact", str(error))
         except BridgeError as error:
-            code = stable_error_code("bridge", error.code)
-            log_exception("error code={} operation=ManageTrust".format(code), error)
-            open_error(
-                context, frame, "Trusted signer operation failed", code,
-                error.message,
-                "Subsystem: local Rust bridge\n"
-                "Operation: ManageTrust\n"
-                "Bridge response code: {}\n"
-                "Trusted-signer changes are delegated to the bundled Rust helper; "
-                "Python only presents the local UI.".format(error.code),
-            )
+            _report_bridge_error(context, frame, "Trusted contacts unavailable", error, "contact_list")
+            return

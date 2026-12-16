@@ -46,6 +46,22 @@ LibreOffice Writer / Calc / Impress
 
 The bridge should use Rust SDK APIs directly for secure, in-memory key operations. The existing `majik-key` CLI will be evaluated and reused where appropriate for standalone management, diagnostics, and parity testing; it should not be invoked blindly for every UI operation. The bridge must not put passphrases or recovery phrases in command-line arguments, environment variables, logs, or temporary plaintext files.
 
+## Trusted signer contacts and verification modes
+
+Trusted signers are stored as **Majik Contact** identities, not as copies of local Majik Key accounts. The Rust bridge validates imported contact records and contact-card JSON with the `majik-contact` crate, normalizes them to versioned JSON, and stores those records locally under the extension's private data directory. There is no separate contact file format.
+
+The contact manager accepts a Majik Contact JSON record or exported contact-card JSON. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
+
+Each document verification begins with an explicit identity choice:
+
+| Mode | Verification source |
+| --- | --- |
+| **TOFU** | Public keys embedded in the signature envelope. No local account or trusted contact is applied. |
+| **My Majik Key account** | One selected local account. The active account is preselected when available; an account must be created or imported before this mode can run. |
+| **Trusted signer contact** | One deliberately selected saved contact. The user must import a contact before this mode can run. |
+
+Only the identity chosen for the current verification is supplied to the verification engine. Saved contacts and other local accounts are not automatically combined. A passing integrity check under TOFU does not by itself establish the signer's real-world identity.
+
 ## Majik Key onboarding
 
 Signing requires a supported Majik Key account with the private key material required by the selected signature profile. Planned onboarding paths:
@@ -68,7 +84,8 @@ New local LibreOffice vault files use the passphrase-encrypted `.mjkkey` binary 
 - [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary signing and verification implementation.
 - [Majik Signature for TypeScript](https://github.com/Majikah/majik-signature) — companion SDK and protocol reference.
 - [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — primary key creation, account import, unlock, and serialization library.
-- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing onboarding behavior.
+- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing
+- [Majik Contact for Rust](https://github.com/Majikah/majik-contact-rs) — versioned contact identities, contact cards, and strict JSON validation. onboarding behavior.
 
 This project is an integration adapter, not a new cryptographic implementation or a new language port.
 
@@ -106,10 +123,10 @@ The supported document extensions and LibreOffice versions will be declared only
 | --- | --- |
 | Repository scaffold and project plan | Complete |
 | Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
-| Rust process bridge | Persistent JSONL bridge with account lifecycle, Writer detached signing, and detached verification |
+| Rust process bridge | Persistent JSONL bridge with account lifecycle, Majik Contact JSON management, Writer detached signing, and identity-mode-aware verification |
 | UNO extension | Native shell with Writer detached signing and verification MVP |
 | Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented |
-| Detached verification | Revision-aware Writer sidecar verification with commitment-only and archive-assisted historical checks, plus explicit persistent multi-signer trust management |
+| Detached verification | Revision-aware Writer sidecar verification with commitment-only and archive-assisted historical checks, explicit TOFU/account/contact modes, and Majik Contact JSON management |
 | `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
 | Official catalog submission | Not started |
 

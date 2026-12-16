@@ -10,7 +10,7 @@ The bridge is a child process controlled by the LibreOffice extension.
 - Secrets are sent only through JSONL stdin. They must never appear in argv, environment variables, UNO preferences, logs, or temporary files.
 - Stdout is protocol-only. Stderr diagnostics must not include request payloads.
 - EOF and shutdown lock all in-memory account objects before process exit.
-- Request lines are limited to 44 MiB; decoded import payloads are limited to 32 MiB.
+- Request lines are limited to 44 MiB; decoded account import payloads are limited to 32 MiB and contact JSON imports to 16 MiB.
 
 ## Request envelope
 
@@ -39,11 +39,12 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
-| verify_document_detached | source_path, optional sidecar_path | Verifies latest document bytes and historical signed commitments. Uses the adjacent .mjksig by default or validates an explicitly selected sidecar path. |
-| verify_document_revision_history | source_path, revision_paths, optional sidecar_path | Streams retained historical files against the revision chain, using the adjacent sidecar by default or the explicitly selected sidecar path. |
-| trust_signer_list | — | Lists locally pinned signer metadata without exposing public-key bytes. |
-| trust_signer_add | fingerprint | Explicitly pins supported signature public keys from an existing local Majik Key account; the account may be locked. |
-| trust_signer_remove | signer_id | Removes a local trust decision without removing or changing the source account. |
+| contact_list | — | Lists locally stored Majik Contact identities without exposing their public-key bytes. |
+| contact_import | data_base64 | Validates and imports a Majik Contact record or contact-card JSON. Rejects local-account fingerprints and signing public keys. |
+| contact_export | id | Exports the normalized Majik Contact record as JSON. |
+| contact_remove | id | Removes the trusted contact without changing any local Majik Key account. |
+| verify_document_detached | source_path, optional sidecar_path, verification_mode | Verifies the document using exactly one selected identity source: embedded envelope keys (tofu), one local account (account), or one contact (contact). |
+| verify_document_revision_history | source_path, revision_paths, optional sidecar_path, verification_mode | Performs archive-assisted revision verification using the same explicit identity source. |
 | shutdown | — | Locks all in-memory accounts and terminates the process. |
 
 ## Recovery vs existing-account import
@@ -96,8 +97,9 @@ The first UNO integration supports saved local Writer documents only. Calc/Impre
 
 Request:
 
-    {"protocol_version":1,"request_id":"r3","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
-    {"protocol_version":1,"request_id":"r3b","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
+    {"protocol_version":1,"request_id":"r3","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"tofu"}
+    {"protocol_version":1,"request_id":"r3a","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"account","account_fingerprint":"<selected local account fingerprint>"}
+    {"protocol_version":1,"request_id":"r3b","op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"contact","contact_id":"<selected trusted contact id>","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
 
 The bridge resolves the adjacent sidecar as report.odt.mjksig unless the request includes an explicit sidecar_path. An explicit sidecar path is intended for moved or incorrectly paired artifacts; the bridge independently validates it as a separate regular local file. The operation:
 
@@ -106,9 +108,11 @@ The bridge resolves the adjacent sidecar as report.odt.mjksig unless the request
 - Streams the exact current document bytes through the V2 signature records associated with the latest revision using 1 MiB chunks; documents are capped at 100 GiB.
 - Verifies older records as signed commitments against the envelope revision chain. This checks the signature over the digest but does not claim to verify unavailable historical file bytes.
 - Checks envelope structure, policy integrity, revision integrity, version-chain integrity, and seal integrity when a seal is present.
-- Uses the selected local Majik Key as an independent caller trust source only when the signer fingerprint matches and its public-key set matches the signature algorithms.
-- Checks the persistent trusted-signer store for an explicit signer-ID pin and requires complete public-key coverage for the algorithms in that record.
-- Checks other signature records against the public keys carried by the envelope but labels those keys as embedded/untrusted.
+- Uses only the identity source named by verification_mode. The default is "tofu" for older clients that omit the field.
+- In "tofu" mode, verifies against the public keys embedded in the envelope only. It does not load local accounts or contacts as trust sources.
+- In "account" mode, requires account_fingerprint (or the currently selected account when omitted) and uses that one account only when the fingerprint and signing key set match a signer record.
+- In "contact" mode, requires contact_id and uses that one saved Majik Contact only when its fingerprint and signing key set match a signer record. The contact is rechecked against all local accounts before verification.
+- Signers not matching the single selected account/contact still use their envelope keys for integrity verification and remain untrusted.
 - Rechecks source file identity, size, and modification state. It does not modify the source or sidecar.
 
 The operation accepts at most 32 signer records and 16 MiB sidecars. The optional sidecar_path must be absolute and resolve to a separate regular local file; it is opened without following the final symlink/reparse point and rechecked after verification. For multi-revision envelopes it verifies the latest document and reports older signature records as commitment-only until prior file bytes are supplied. The response includes revision_count, history_verification_status, history_verification_complete, historical_revisions, and archive_files.
@@ -116,11 +120,11 @@ The operation accepts at most 32 signer records and 16 MiB sidecars. The optiona
 Success includes:
 
 - integrity_valid: all applicable cryptographic and envelope-integrity checks passed.
-- identity_trusted: every signer matched the selected local account trust source.
+- identity_trusted: every signer matched the selected account/contact identity. It is false in TOFU mode.
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
 - signatures: per-signer validity, key_source (caller, trusted_store, or embedded), algorithm list, timestamp, revision version, and verification level.
 
-An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected local account that does not match a signature does not make that signer trusted. A match from the persistent trusted-signer store is reported with key_source=trusted_store; the selected account retains key_source=caller. A multi-signer result can contain both sources and is reported as mixed.
+An integrity_only result is not an identity assertion. Embedded public keys can verify cryptographic integrity but do not independently establish who controls those keys. A selected account or contact that does not match a signer does not make that signer trusted. TOFU intentionally performs no independent identity check. A contact match is reported with key_source=trusted_store; a selected local account match retains key_source=caller.
 
 Stable errors include signature_sidecar_missing, signature_sidecar_not_regular, signature_sidecar_invalid, signature_envelope_invalid, invalid_signature_sidecar_path, signature_sidecar_is_document, document_too_large, and document_changed_during_verification.
 
@@ -134,7 +138,7 @@ The selected path must resolve to a regular local file separate from the documen
 
 Request:
 
-    {"protocol_version":1,"request_id":"r4","op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}
+    {"protocol_version":1,"request_id":"r4","op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"],"verification_mode":"account","account_fingerprint":"<selected account fingerprint>"}
 
 The extension sends only absolute file paths selected by the user. The bridge independently validates each file, streams it through every hash algorithm needed by the revision chain, and matches its digest to the signed revision content hashes. A matching historical file is then checked against the signature records associated with that revision. Filenames and selection order are not trusted as evidence.
 
@@ -158,7 +162,7 @@ Clients branch on stable error codes, not English error messages.
 
 The bridge stores each local account as a passphrase-encrypted `.mjkkey` binary container in the operating system's user-local application-data directory under `MajikSignatureLibreOffice/accounts`. Account filenames are opaque URL-safe encodings of the account fingerprint with a `.mjkkey` suffix. The MJKKEY container preserves the vault's existing encrypted secret blobs; it is not a second encryption layer. Existing encrypted account `.json` files remain supported: the bridge reads them, writes and syncs a validated MJKKEY replacement, then removes the JSON file. When both formats are present for one identity after an interrupted migration, the valid MJKKEY file takes precedence and the redundant JSON file is cleaned up.
 
-The `account_list` response includes `storage_directory` so the extension can expose an Open Key Directory action. Removing an account locks it in memory and removes its local encrypted account snapshot; it works for both locked and unlocked accounts. This is not forensic erasure and does not remove exported `.mjkkey` files, recovery phrases, external backups, or independently stored trusted-signer records.
+The `account_list` response includes `storage_directory` so the extension can expose an Open Key Directory action. Removing an account locks it in memory and removes its local encrypted account snapshot; it works for both locked and unlocked accounts. This is not forensic erasure and does not remove exported `.mjkkey` files, recovery phrases, external backups, or independently stored trusted-contact JSON records.
 
 Uninstalling the LibreOffice extension does not remove this separate user-data directory. LibreOffice's `ExtensionManager` exposes `XModifyBroadcaster` notifications for changes to the deployed extension set, but the broadcaster documents that notifications are posted immediately after the modification; it is not a pre-removal veto hook. The `XExtensionManager.removeExtension()` API likewise exposes no extension-provided cancellation callback. A reliable deletion prompt during the Remove action therefore cannot be implemented by this extension. Users should delete keys in Manage Keys before uninstalling, or retain the directory for a later reinstall. See the [LibreOffice ExtensionManager API](https://api.libreoffice.org/docs/idl/ref/singletoncom_1_1sun_1_1star_1_1deployment_1_1ExtensionManager.html) and [XModifyBroadcaster API](https://api.libreoffice.org/docs/idl/ref/interfacecom_1_1sun_1_1star_1_1util_1_1XModifyBroadcaster.html).
 
@@ -169,7 +173,7 @@ Uninstalling the LibreOffice extension does not remove this separate user-data d
 - Decoded import bytes and response buffers use zeroizing storage where available.
 - Mnemonic generation returns recovery words by design; the UI must keep them transient and clear them when the recovery flow ends.
 - New account vaults are stored as passphrase-encrypted MJKKEY binary containers; legacy encrypted account JSON remains readable and is migrated on load.
-- The separate trusted-signer directory stores public verification-key descriptors only. Entries are written atomically, bounded, schema-validated, and are never populated automatically from embedded signature data.
-- Imported encrypted Majik Key accounts can be explicitly pinned while locked; removing the imported account does not erase the independent trust decision.
+- The separate trusted-contact directory stores validated Majik Contact JSON identities with public verification keys only. Contact records are written atomically, bounded, schema-validated, and are never populated automatically from embedded signature data.
+- The bridge rejects a contact when its fingerprint or any supported signing public key matches one of the user's locally stored accounts. Verification rechecks this rule if a new account is imported after a contact was saved.
 - The upstream MJKKEY serializer locks the account before export.
 - Removing an encrypted file is not forensic erasure.

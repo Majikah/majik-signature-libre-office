@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
-use crate::{trust::TrustedSignerStore, BridgeError};
-use majik_signature::{MajikSignature, SignatureHandlerRegistry};
+use crate::{contacts::ContactStore, BridgeError};
+use majik_signature::protocol::v2::ExpectedSignerV2;
 
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -27,7 +27,7 @@ pub(crate) struct AccountStore {
     selected: Option<String>,
     /// Failed passphrase attempts are kept only for this bridge/LibreOffice session.
     failed_unlock_attempts: BTreeMap<String, u8>,
-    trusted_signers: TrustedSignerStore,
+    contacts: ContactStore,
 }
 
 impl AccountStore {
@@ -175,13 +175,13 @@ impl AccountStore {
             accounts.insert(fingerprint, account);
         }
 
-        let trusted_signers = TrustedSignerStore::open(root.join("trusted-signers"))?;
+        let contacts = ContactStore::open(root.join("contacts"))?;
         let store = Self {
             root,
             accounts,
             selected: None,
             failed_unlock_attempts: BTreeMap::new(),
-            trusted_signers,
+            contacts,
         };
 
         // Migrate supported legacy encrypted JSON records to the binary vault
@@ -485,60 +485,90 @@ impl AccountStore {
         }
     }
 
-    /// Explicitly pins all supported signature public keys from a local account, including when locked.
-    pub(crate) fn trust_signer_from_account(
-        &mut self,
-        fingerprint: &str,
-    ) -> Result<Value, BridgeError> {
-        let account = self.accounts.get(fingerprint).ok_or_else(|| {
-            BridgeError::new(
-                "account_not_found",
-                "The requested local Majik Key account was not found.",
-            )
-        })?;
-        let available = account.available_keys(None);
-        let algorithms = SignatureHandlerRegistry::list()
-            .iter()
-            .filter(|algorithm| available.iter().any(|key| key.as_str() == algorithm.id))
-            .map(|algorithm| algorithm.id.to_owned())
-            .collect::<Vec<_>>();
-        if algorithms.is_empty() {
-            return Err(BridgeError::new(
-                "trusted_signer_keys_missing",
-                "This account does not contain any signing public keys supported by the current Signature SDK.",
-            ));
+    /// Import a Majik Contact or contact-card JSON record as an independent trusted signer.
+    pub(crate) fn import_contact(&mut self, bytes: &[u8]) -> Result<Value, BridgeError> {
+        self.contacts.import(bytes, &self.accounts)
+    }
+
+    /// List saved trusted contacts without exposing their public-key bytes.
+    pub(crate) fn contacts_list(&self) -> Vec<Value> {
+        self.contacts
+            .list()
+            .into_iter()
+            .filter_map(|summary| {
+                let id = summary.get("id")?.as_str()?;
+                self.contacts
+                    .validate_not_self(id, &self.accounts)
+                    .ok()
+                    .map(|_| summary)
+            })
+            .collect()
+    }
+
+    /// Export one normalized Majik Contact record as JSON.
+    pub(crate) fn export_contact(&self, id: &str) -> Result<String, BridgeError> {
+        self.contacts.export(id)
+    }
+
+    /// Remove one trusted contact without modifying its corresponding local account.
+    pub(crate) fn remove_contact(&mut self, id: &str) -> Result<(), BridgeError> {
+        self.contacts.remove(id)
+    }
+
+    /// Resolve exactly one verification identity. No other local or saved identity
+    /// participates in the selected verification mode.
+    fn verification_sources(
+        &self,
+        verification_mode: &str,
+        account_fingerprint: Option<&str>,
+        contact_id: Option<&str>,
+    ) -> Result<(Option<&MajikKey>, Vec<ExpectedSignerV2>), BridgeError> {
+        match verification_mode {
+            "tofu" => Ok((None, Vec::new())),
+            "account" => {
+                let fingerprint = account_fingerprint.or(self.selected.as_deref()).ok_or_else(|| {
+                    BridgeError::new(
+                        "verify_account_required",
+                        "Select a local Majik Key account before verifying in self-account mode.",
+                    )
+                })?;
+                let account = self.accounts.get(fingerprint).ok_or_else(|| {
+                    BridgeError::new(
+                        "account_not_found",
+                        "The selected Majik Key account is not available locally. Open Manage Keys to import or create an account.",
+                    )
+                })?;
+                Ok((Some(account), Vec::new()))
+            }
+            "contact" => {
+                let id = contact_id.ok_or_else(|| {
+                    BridgeError::new(
+                        "verify_contact_required",
+                        "Select a trusted signer contact before verifying in contact mode.",
+                    )
+                })?;
+                self.contacts.validate_not_self(id, &self.accounts)?;
+                let signer = self.contacts.expected_signer(id)?;
+                Ok((None, vec![signer]))
+            }
+            _ => Err(BridgeError::new(
+                "verify_mode_invalid",
+                "Choose TOFU, a local Majik Key account, or a trusted signer contact as the verification mode.",
+            )),
         }
-        let signer = MajikSignature::expected_signer_from_key_with_algorithms(account, &algorithms)
-            .map_err(|_| {
-                BridgeError::new(
-                    "trusted_signer_keys_unavailable",
-                    "The account's supported signing public keys could not be read safely.",
-                )
-            })?;
-        self.trusted_signers.add(signer, account.label().to_owned())
     }
 
-    /// List independently approved trusted signers without exposing their public-key bytes.
-    pub(crate) fn trusted_signers_list(&self) -> Vec<Value> {
-        self.trusted_signers.list()
-    }
-
-    /// Remove a pinned signer. This operation does not modify the corresponding local account.
-    pub(crate) fn untrust_signer(&mut self, signer_id: &str) -> Result<(), BridgeError> {
-        self.trusted_signers.remove(signer_id)
-    }
-
-    /// Verify using the selected account and every explicitly pinned public signer descriptor.
+    /// Verify using only the identity selected in the verification panel.
     pub(crate) fn verify_document_detached(
         &self,
         source_path: &str,
         sidecar_path: Option<&str>,
+        verification_mode: &str,
+        account_fingerprint: Option<&str>,
+        contact_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
-        let trusted_key = self
-            .selected
-            .as_deref()
-            .and_then(|fingerprint| self.accounts.get(fingerprint));
-        let trusted_signers = self.trusted_signers.descriptors();
+        let (trusted_key, trusted_signers) =
+            self.verification_sources(verification_mode, account_fingerprint, contact_id)?;
         match sidecar_path {
             Some(selected_path) => crate::document::verify_document_detached_with_sidecar(
                 source_path,
@@ -554,18 +584,18 @@ impl AccountStore {
         }
     }
 
-    /// Verify historical document files against the adjacent or explicitly selected sidecar.
+    /// Verify historical document files using the same explicitly selected identity.
     pub(crate) fn verify_document_revision_history(
         &self,
         source_path: &str,
         revision_paths: &[String],
         sidecar_path: Option<&str>,
+        verification_mode: &str,
+        account_fingerprint: Option<&str>,
+        contact_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
-        let trusted_key = self
-            .selected
-            .as_deref()
-            .and_then(|fingerprint| self.accounts.get(fingerprint));
-        let trusted_signers = self.trusted_signers.descriptors();
+        let (trusted_key, trusted_signers) =
+            self.verification_sources(verification_mode, account_fingerprint, contact_id)?;
         match sidecar_path {
             Some(selected_path) => crate::document::verify_document_revision_history_with_sidecar(
                 source_path,

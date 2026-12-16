@@ -12,10 +12,12 @@ Calc, Impress, and embedded-envelope verification are not included.
 
 1. Open the Writer document and save it. It must have no unsaved changes.
 2. Open the Majik Signature dashboard and choose Verify Document.
-3. The extension first checks the adjacent sidecar. For report.odt, this is report.odt.mjksig. If it is missing or malformed, LibreOffice asks whether to locate another sidecar. If the adjacent sidecar has a structurally sound envelope but its signature does not match this document, the user may also explicitly request an alternate-sidecar check.
-4. Rust validates the file paths and envelope, verifies the latest saved document bytes using bounded streaming reads, and checks the policy, revision, version-chain, and optional seal integrity.
-5. For an envelope with historical revisions, the bridge also verifies each older signature as a signed commitment. The UI reports that these earlier files are not yet content-verified.
-6. The extension offers a multi-select file picker for retained historical document versions. Selecting files starts a separate archive-assisted streaming verification. Cancelling or selecting no files preserves the commitment-only result.
+3. The extension opens a dedicated verification panel. Choose one source: **TOFU** (embedded envelope keys only), **My Majik Key account** (one selected local account), or **Trusted signer contact** (one selected Majik Contact).
+4. TOFU is immediately ready. Account mode defaults to the currently selected account; when no account is available, use **Manage Keys** to create or import one. Contact mode requires an explicit contact selection; an empty list provides **Add / Import Contact** to import a Majik Contact JSON record or card.
+5. The extension checks the adjacent sidecar. For report.odt, this is report.odt.mjksig. If it is missing or malformed, LibreOffice asks whether to locate another sidecar. If the adjacent sidecar has a structurally sound envelope but its signature does not match this document, the user may also explicitly request an alternate-sidecar check.
+6. Rust validates the file paths and envelope, verifies the latest saved document bytes using bounded streaming reads, and checks the policy, revision, version-chain, and optional seal integrity.
+7. For an envelope with historical revisions, the bridge also verifies each older signature as a signed commitment. The UI reports that these earlier files are not yet content-verified.
+8. The extension offers a multi-select file picker for retained historical document versions. Selecting files starts a separate archive-assisted streaming verification. Cancelling or selecting no files preserves the commitment-only result.
 
 An alternate sidecar is used only for the current verification request; it is not copied, moved, renamed, or set as a persistent default. The bridge validates the selected absolute path as a regular local file separate from the Writer document, rejects symbolic links/reparse points and special files, and rechecks file identity and modification state after reading. A selected file is not accepted simply because the user chose it: its signatures still have to verify against the exact saved document bytes.
 
@@ -38,7 +40,7 @@ The archive-assisted path does not load entire historical documents into memory 
 The result includes:
 
 - integrity_valid: latest-document signature checks and applicable envelope policy, revision, version-chain, and seal integrity checks passed. Historical coverage is reported separately.
-- identity_trusted: every signer record verified against a public-key descriptor pinned by the selected local account or persistent trusted-signer store.
+- identity_trusted: every signer record matched the single selected account/contact identity. It is false in TOFU mode.
 - trust_status: identity_pinned, partially_trusted, integrity_only, or invalid.
 - signatures: per-signer validity, algorithms, key source, revision version, and whether verification was commitment-only, current-content, or archive-assisted.
 - history_verification_status: not_applicable, commitment_only, partially_archive_verified, or archive_verified.
@@ -46,11 +48,9 @@ The result includes:
 - historical_revisions: per-revision metadata, verification status, signature coverage, and content-verification state.
 - archive_files: whether each selected file matched one or more revision content hashes.
 
-A selected local account is a caller trust source only when the signer fingerprint and algorithm-indexed public-key set match. The persistent trusted-signer store can independently pin multiple signer identities. Users add an account through Manage Trusted Signers and confirm the pin explicitly. The bridge extracts supported signature public keys while the account is locked and persists only the signer ID, non-secret label, algorithm IDs, and public-key descriptors. Private keys, phrases, and passphrases are never copied.
+The three modes are intentionally distinct. TOFU checks signatures using only public keys embedded in the envelope and does not authenticate who controls those keys. Account mode checks signer records against exactly one selected local Majik Key account. Contact mode checks signer records against exactly one selected Majik Contact. No other stored identity is applied implicitly. A contact must be imported from a Majik Contact JSON record or contact card; the bridge does not clone a local account into a contact. It rejects an imported contact if its fingerprint or any supported signing public key matches a local account. Contact cards are validated and normalized by the majik-contact Rust crate and persisted as local JSON. Private keys, phrases, and passphrases are never copied into contact storage.
 
-Trust entries are independent of the local account list. Removing an account does not remove its explicit trust entry. Embedded keys do not establish signer identity unless they match an independently pinned descriptor.
-
-An integrity_only result does not establish a person's identity, authority, affiliation, or legal status. The selected account and persistent trusted-signer store are user-controlled trust inputs, not a certificate authority or external identity provider.
+An integrity_only result does not establish a person's identity, authority, affiliation, or legal status. Account and contact choices are user-controlled trust inputs, not a certificate authority or external identity provider.
 
 ## Resource and file-safety behavior
 
@@ -82,8 +82,8 @@ A failed current-document, signature, policy, revision-chain, or seal check prod
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
 - Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
 - Calc/Impress and embedded-envelope verification are not included.
-- The local trust store is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider.
+- Local Majik Contact JSON is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider.
 
 ## Tests
 
-Rust tests cover single-revision detached verification, explicit moved/renamed sidecar verification, document/sidecar alias rejection, selected-sidecar symlink rejection, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, selected-account and trusted-store identity pinning, trust-store persistence, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged Writer state, missing/mismatched-sidecar recovery prompts, alternate-sidecar path selection, cancellation, multi-select historical file selection, duplicate/current-file rejection, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
+Rust tests cover single-revision detached verification, explicit moved/renamed sidecar verification, document/sidecar alias rejection, selected-sidecar symlink rejection, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, explicit account/contact identity sources, Majik Contact JSON persistence and card round-tripping, duplicate and self-contact rejection by fingerprint and public-key equality, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged Writer state, missing/mismatched-sidecar recovery prompts, alternate-sidecar path selection, cancellation, multi-select historical file selection, duplicate/current-file rejection, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
