@@ -281,6 +281,7 @@ def sign_active_writer_document(
     overwrite_sidecar=False,
     expected_contact_ids=None,
     valid_until=None,
+    existing_sidecar_path=None,
 ):
     """Save the active Writer document, then ask the Rust bridge for detached signing.
 
@@ -374,11 +375,30 @@ def sign_active_writer_document(
             "Only regular local Writer document files can be signed.",
         )
 
-    # Sign a separate byte-for-byte copy so the active Writer document and its
-    # existing file path are never the artifact being cryptographically committed.
-    # The explicit reuse path signs the existing Signed_ document as-is and is
-    # only enabled after the user chooses to replace that document's .mjksig file.
-    if existing_output_path is not None:
+    # Continue-signing mode is explicitly selected for a document that already has
+    # a detached envelope. It signs the exact current file and appends to its adjacent
+    # sidecar; it does not create a nested Signed_Signed_ copy.
+    if existing_sidecar_path is not None:
+        expected_sidecar = source_path + ".mjksig"
+        if (
+            not isinstance(existing_sidecar_path, str)
+            or not os.path.isabs(existing_sidecar_path)
+            or os.path.normcase(os.path.abspath(existing_sidecar_path))
+            != os.path.normcase(os.path.abspath(expected_sidecar))
+        ):
+            raise DocumentActionError(
+                "signature_sidecar_mismatch",
+                "Continue signing requires the .mjksig sidecar adjacent to the active Writer document.",
+            )
+        existing_metadata = _validate_existing_signed_output(source_path)
+        if not os.path.isfile(expected_sidecar):
+            raise DocumentActionError(
+                "signature_sidecar_missing",
+                "The adjacent .mjksig sidecar could not be found.",
+            )
+        signed_output_path = source_path
+        copied_bytes = existing_metadata.st_size
+    elif existing_output_path is not None:
         existing_metadata = _validate_existing_signed_output(existing_output_path)
         signed_output_path = existing_output_path
         copied_bytes = existing_metadata.st_size
@@ -394,6 +414,7 @@ def sign_active_writer_document(
             overwrite_sidecar=bool(overwrite_sidecar),
             expected_contact_ids=list(expected_contact_ids or []),
             valid_until=valid_until,
+            existing_sidecar_path=existing_sidecar_path,
         )
     except Exception:
         # Keep the Signed_ copy for inspection/retry; never delete user document data
@@ -407,7 +428,7 @@ def sign_active_writer_document(
     result["source_path"] = source_path
     result["signed_output_path"] = signed_output_path
     result["copy_bytes"] = copied_bytes
-    result["output_reused_existing"] = existing_output_path is not None
+    result["output_reused_existing"] = existing_output_path is not None or existing_sidecar_path is not None
     return result
 
 
