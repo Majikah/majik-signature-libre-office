@@ -73,12 +73,7 @@ pub(crate) fn sign_document_detached_with_options(
                 "Expected signers are fixed by the issuer's existing envelope and cannot be changed when appending a signature.",
             ));
         }
-        return append_signature_to_detached_sidecar(
-            source_path,
-            sidecar,
-            key,
-            valid_until,
-        );
+        return append_signature_to_detached_sidecar(source_path, sidecar, key, valid_until);
     }
     let path = resolve_source_path(source_path)?;
     let mut source = open_source_file(&path)?;
@@ -183,8 +178,12 @@ pub(crate) fn sign_document_detached_with_options(
     let envelope_info = envelope.get_envelope_info();
     let signatories = envelope_info.signatories.as_ref();
     let pending_count = signatories.map(|items| items.pending.len()).unwrap_or(0);
-    let signed_count = signatories.map(|items| items.signed.len()).unwrap_or(envelope_info.signature_count);
-    let expected_count = signatories.map(|items| items.all.len()).unwrap_or(envelope_info.signature_count);
+    let signed_count = signatories
+        .map(|items| items.signed.len())
+        .unwrap_or(envelope_info.signature_count);
+    let expected_count = signatories
+        .map(|items| items.all.len())
+        .unwrap_or(envelope_info.signature_count);
     let issuer_matches = envelope_info
         .issuer
         .as_ref()
@@ -333,12 +332,15 @@ fn append_signature_to_detached_sidecar(
             "The existing envelope has no issuer signature.",
         )
     })?;
-    let hash_algorithm = issuer_record.content_hash().map(|hash| hash.alg()).map_err(|_| {
-        BridgeError::new(
-            "signature_envelope_invalid",
-            "The issuer's content hash is not valid.",
-        )
-    })?;
+    let hash_algorithm = issuer_record
+        .content_hash()
+        .map(|hash| hash.alg())
+        .map_err(|_| {
+            BridgeError::new(
+                "signature_envelope_invalid",
+                "The issuer's content hash is not valid.",
+            )
+        })?;
     let issuer_json = issuer_record.to_json();
     let expected_content_hash = issuer_record.content_hash().map_err(|_| {
         BridgeError::new(
@@ -443,18 +445,28 @@ fn append_signature_to_detached_sidecar(
     let updated_info = envelope.get_envelope_info();
     let signatories = updated_info.signatories.as_ref();
     let pending_count = signatories.map(|items| items.pending.len()).unwrap_or(0);
-    let signed_count = signatories.map(|items| items.signed.len()).unwrap_or(updated_info.signature_count);
-    let expected_count = signatories.map(|items| items.all.len()).unwrap_or(updated_info.signature_count);
+    let signed_count = signatories
+        .map(|items| items.signed.len())
+        .unwrap_or(updated_info.signature_count);
+    let expected_count = signatories
+        .map(|items| items.all.len())
+        .unwrap_or(updated_info.signature_count);
     let signer_timestamp = envelope
         .signatures()
         .iter()
         .find(|record| record.signer_id() == key.fingerprint())
         .map(|record| record.timestamp().to_string());
     let technical_envelope = serde_json::to_value(envelope.to_json()).map_err(|_| {
-        BridgeError::new("document_signing_failed", "The updated envelope could not be summarized.")
+        BridgeError::new(
+            "document_signing_failed",
+            "The updated envelope could not be summarized.",
+        )
     })?;
     let technical_info = serde_json::to_value(&updated_info).map_err(|_| {
-        BridgeError::new("document_signing_failed", "The updated signer state could not be summarized.")
+        BridgeError::new(
+            "document_signing_failed",
+            "The updated signer state could not be summarized.",
+        )
     })?;
 
     Ok(json!({
@@ -556,16 +568,20 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
         .unwrap_or_default();
     let signed_signers = signed
         .iter()
-        .map(|item| json!({
-            "signer_id": item.signer_id.clone(),
-            "signed_at": item.signed_at.clone()
-        }))
+        .map(|item| {
+            json!({
+                "signer_id": item.signer_id.clone(),
+                "signed_at": item.signed_at.clone()
+            })
+        })
         .collect::<Vec<_>>();
     let pending_signers = pending
         .iter()
-        .map(|item| json!({
-            "signer_id": item.signer_id.clone()
-        }))
+        .map(|item| {
+            json!({
+                "signer_id": item.signer_id.clone()
+            })
+        })
         .collect::<Vec<_>>();
     let technical_info = serde_json::to_value(&info).map_err(|_| {
         BridgeError::new(
@@ -691,12 +707,14 @@ pub(crate) fn seal_document_detached(
             "A canonical UTC timestamp could not be created for the seal.",
         )
     })?;
-    let sealed = envelope.with_seal(sealed_by, &timestamp, Some(HashAlgorithmId::Sha3_512)).map_err(|_| {
-        BridgeError::new(
-            "document_sealing_failed",
-            "The Majik Signature SDK could not seal this detached envelope.",
-        )
-    })?;
+    let sealed = envelope
+        .with_seal(sealed_by, &timestamp, Some(HashAlgorithmId::Sha3_512))
+        .map_err(|_| {
+            BridgeError::new(
+                "document_sealing_failed",
+                "The Majik Signature SDK could not seal this detached envelope.",
+            )
+        })?;
     let sealed_bytes = sealed.to_mjksig().map_err(|_| {
         BridgeError::new(
             "document_sealing_failed",
@@ -2056,14 +2074,17 @@ mod tests {
                     original_sidecar_bytes
                 );
 
-                let initial = MajikSignatureEnvelopeV2::from_mjksig(
-                    &original_sidecar_bytes,
-                )
-                .expect("parse issuer envelope");
+                let initial = MajikSignatureEnvelopeV2::from_mjksig(&original_sidecar_bytes)
+                    .expect("parse issuer envelope");
                 let initial_info = initial.get_envelope_info();
                 assert_eq!(initial_info.signature_count, 1);
                 assert_eq!(
-                    initial_info.signatories.as_ref().expect("signatories").pending.len(),
+                    initial_info
+                        .signatories
+                        .as_ref()
+                        .expect("signatories")
+                        .pending
+                        .len(),
                     1
                 );
                 assert_eq!(issuer_result["can_seal"], false);
@@ -2079,7 +2100,10 @@ mod tests {
                 assert_eq!(appended["pending_signer_count"], 0);
                 assert_eq!(appended["signed_signer_count"], 2);
                 assert_eq!(appended["can_seal"], false);
-                assert_eq!(fs::read(&document).expect("read unchanged document"), original);
+                assert_eq!(
+                    fs::read(&document).expect("read unchanged document"),
+                    original
+                );
 
                 let completed = MajikSignatureEnvelopeV2::from_mjksig(
                     &fs::read(&sidecar).expect("read completed sidecar"),
@@ -2092,24 +2116,19 @@ mod tests {
 
                 let completed_info = completed.get_envelope_info();
                 assert_eq!(completed_info.signature_count, 2);
-                assert!(
-                    completed_info
-                        .signatories
-                        .as_ref()
-                        .expect("signatories")
-                        .pending
-                        .is_empty()
-                );
+                assert!(completed_info
+                    .signatories
+                    .as_ref()
+                    .expect("signatories")
+                    .pending
+                    .is_empty());
                 assert_eq!(
                     completed_info.issuer.as_ref().expect("issuer").signer_id,
                     issuer.fingerprint()
                 );
 
-                let seal_result = seal_document_detached(
-                    &sidecar,
-                    issuer.fingerprint(),
-                )
-                .expect("original issuer seals completed envelope");
+                let seal_result = seal_document_detached(&sidecar, issuer.fingerprint())
+                    .expect("original issuer seals completed envelope");
                 let sealed_path = seal_result["sealed_sidecar_path"]
                     .as_str()
                     .expect("sealed sidecar path");
