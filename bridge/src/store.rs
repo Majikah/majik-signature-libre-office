@@ -13,7 +13,7 @@ use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
 
 use crate::{contacts::ContactStore, BridgeError};
-use majik_signature::protocol::v2::ExpectedSignerV2;
+use majik_signature::{protocol::v2::ExpectedSignerV2, MajikSignature};
 
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -495,7 +495,25 @@ impl AccountStore {
         }
 
         let mut seen = BTreeSet::new();
-        let mut expected_signers = Vec::with_capacity(expected_contact_ids.len());
+        let mut expected_signers = Vec::with_capacity(expected_contact_ids.len() + 1);
+        if !expected_contact_ids.is_empty() {
+            // V2 issuer-authenticated allowlists must include the issuer descriptor
+            // as well as the additional expected contacts.
+            let issuer_signer = MajikSignature::expected_signer_from_key_with_algorithms(
+                account,
+                &[
+                    "classic:ed25519".to_owned(),
+                    "pq:ml-dsa-87".to_owned(),
+                ],
+            )
+            .map_err(|_| {
+                BridgeError::new(
+                    "signing_keys_missing",
+                    "The selected account could not produce the default hybrid issuer descriptor.",
+                )
+            })?;
+            expected_signers.push(issuer_signer);
+        }
         for contact_id in expected_contact_ids {
             let contact_id = contact_id.trim();
             if contact_id.is_empty() || !seen.insert(contact_id.to_owned()) {
