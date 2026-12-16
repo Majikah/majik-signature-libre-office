@@ -2,62 +2,65 @@
 
 ## Process ownership
 
-The Python component resolves the installed extension directory through LibreOffice's PackageInformationProvider. It launches only the matching executable shipped inside the extension package:
+The Python UNO component resolves the installed extension directory through LibreOffice's PackageInformationProvider. It launches only the matching executable shipped inside the extension package:
 
-    bridge/bin/linux-x86_64/majik-signature-office-bridge
-    bridge/bin/windows-x86_64/majik-signature-office-bridge.exe
-    bridge/bin/macos-aarch64/majik-signature-office-bridge
+```text
+bridge/bin/linux-x86_64/majik-signature-office-bridge
+bridge/bin/windows-x86_64/majik-signature-office-bridge.exe
+bridge/bin/macos-aarch64/majik-signature-office-bridge
+```
 
-The client does not search PATH, accept a user-supplied executable path, or construct shell commands. The child receives a fixed argument array with shell=False. Standard error is discarded by the UI client; diagnostics must never include request content.
+The client does not search PATH, accept a user-supplied executable path, or construct shell commands. It uses a fixed argument array with `shell=False`. Stderr is not surfaced as protocol data; diagnostics must never contain request content.
 
-The persistent process is shared by dashboard and account-manager actions within the LibreOffice Python runtime. This is intentional: unlock state belongs to the bridge's in-memory Majik Key account objects and would be lost if every request started a new process. The client sends a shutdown request at Python runtime exit. The Rust process locks all accounts before normal termination.
+One persistent process is shared by dashboard, account-manager, signing, and verification actions within the LibreOffice Python runtime. Unlocked state belongs to the bridge's in-memory account objects and would be lost if every request started a new process. The client sends shutdown at Python runtime exit. The Rust process locks loaded accounts before normal termination.
 
 ## JSONL contract
 
-The UNO client uses protocol version 1. It performs a capabilities handshake when the process starts, assigns a unique request ID to every operation, serializes requests, and requires matching response IDs and protocol versions.
+The UNO client uses protocol version 1. It performs a capability handshake when the process starts, assigns a request ID to each operation, serializes calls, and requires matching response IDs and protocol versions.
 
 - Requests are UTF-8 JSON lines written to stdin.
-- Responses are UTF-8 JSON lines read from stdout on a dedicated reader thread.
-- Stderr is not used for protocol data.
-- The Python client uses a bounded response line, a request timeout, and structured remote errors.
-- The child process is never exposed as a listening service.
-
-The client serializes calls under a lock so concurrent menu actions cannot interleave protocol records. Reader queues are tied to the specific child process so a late response from a stopped process cannot contaminate a later session.
+- Responses are UTF-8 JSON lines read from stdout by a dedicated reader thread.
+- Stdout is protocol-only; stderr is not protocol data.
+- The client enforces bounded response lines, request timeouts, and structured remote errors.
+- The process is never exposed as a listening service.
+- Calls are serialized so concurrent UI actions cannot interleave protocol records.
+- Reader queues are tied to the specific child process so late responses cannot contaminate a later session.
 
 ## UI-to-bridge operation mapping
 
 | User interaction | Bridge operations |
 | --- | --- |
-| Open dashboard | capabilities, account_list |
+| Open Home/dashboard | capabilities, account_list |
 | Refresh account manager | account_list |
 | Create new key | mnemonic_generate, account_create, account_select |
 | Restore phrase | account_create, account_select |
-| Import file | account_import; if the bridge reports new_passphrase_required, request a new passphrase and retry |
+| Import file | account_import; prompt for a new passphrase only for recovery sources |
 | Select account | account_select, account_readiness |
-| Unlock | account_unlock |
-| Lock | account_lock |
+| Unlock / lock | account_unlock / account_lock |
+| Sign new document | sign_document_detached |
+| Continue existing envelope | inspect_document_detached, sign_document_detached with existing_sidecar_path |
+| Seal completed envelope | inspect_document_detached, seal_document_detached |
+| Verify document | verify_document_detached |
+| Verify revision history | verify_document_revision_history |
+| Manage trusted contacts | contact_list, contact_import, contact_export, contact_remove, contact_search |
 | LibreOffice Python shutdown | shutdown |
 
-Newly generated phrases are shown once in a read-only field. The UI selects three random word positions and requires the user to confirm them before account creation. It supports 12- and 24-word phrase lengths. Direct phrase restoration accepts a language code supported by the bridge (for example en, fr, es, it, ja, ko, czech, pt, zh-cn, or zh-tw).
+Newly generated phrases are shown transiently in a read-only field. The UI selects three random word positions and requires confirmation before account creation. It supports 12- and 24-word phrase lengths.
 
-Import is content-classified by the Rust bridge, not extension suffix. Recovery backups require a new vault passphrase; encrypted account JSON and MJKKEY are imported locked and use their existing passphrase at unlock. MajikByte PNG and ZIP archives that contain a PNG payload remain unsupported until the Rust codec can validate cross-language consistency.
+Import classification is handled by Rust using magic bytes and validated JSON schema, not filename suffix. Recovery backups require a new vault passphrase; encrypted account JSON and MJKKEY are imported locked and use their existing passphrase at unlock. Majik Key recovery PNG and ZIP archives containing PNG remain unsupported until the Rust codec can validate cross-language consistency. Majik Contact card PNG is a different format and is supported.
 
 ## Secret-handling boundary
 
-Passphrases, recovery phrases, and encoded backup payloads are sent only in JSONL stdin request bodies. They are never placed in argv or environment variables, and request/response transport bytearrays are overwritten after use where possible.
+Passphrases, recovery phrases, and encoded backup payloads are sent only in JSONL stdin request bodies. They are never placed in argv or environment variables. Request/response transport bytearrays are overwritten after use where possible.
 
-Python cannot guarantee complete memory zeroization: the JSON encoder/decoder, UNO edit controls, immutable Python strings, and copies held by the interpreter may retain data until reclaimed. The UI minimizes references, clears mutable buffers and form dictionaries, and does not persist recovery phrases or passphrases. The Rust process remains responsible for key derivation, encrypted persistence, and private-key lifecycle.
+Python cannot guarantee complete memory zeroization: JSON encoding/decoding, UNO edit controls, immutable Python strings, and interpreter copies may retain data until reclaimed. The UI minimizes references, clears mutable buffers and form dictionaries, and does not persist recovery phrases or passphrases. Rust owns key derivation, encrypted persistence, and private-key lifecycle.
 
-No passphrase is stored in UNO configuration or the extension files. The bridge stores only the upstream passphrase-encrypted account JSON in its user-local data directory.
+No passphrase is stored in UNO configuration or extension files. The bridge stores passphrase-encrypted account vaults under the user's local application-data directory. POSIX account directories/files receive restrictive permissions; Windows inherits the user-local directory ACL and the project does not claim custom Windows ACL management.
 
-## Packaging gates
+## Packaging status
 
-The current source client expects the binary path above, but the repository does not yet stage release binaries into the extension package. Before user installation can work, the packaging workflow must:
+The OXT packager and Windows PowerShell build script are present. `bridge/Cargo.lock` is committed and local build commands use locked dependencies. The packager can assemble Linux x86-64, Windows x86-64, and macOS arm64 packages when the corresponding prebuilt bridge binary is supplied. The Windows script compiles and packages the Windows x86-64 bridge locally.
 
-1. Build the Rust helper for each declared OS/architecture target using the locked Rust dependency graph.
-2. Stage only the matching executable under bridge/bin/<os>-<arch>/.
-3. Preserve executable permissions for Unix packages.
-4. Build and validate the OXT manifest and package contents.
-5. Install the OXT into actual LibreOffice versions and test process startup, account creation/import, lock/unlock, and clean shutdown.
+The **current GitHub Actions workflows do not build OXT artifacts**. They run Rust checks on Ubuntu/Windows and Python/UNO shell checks on Ubuntu/Windows. The installed-OXT/UNO scripts under `tests/integration/` exist, but are not executed by the current CI workflows. A platform OXT build matrix and automated install/use tests remain release work.
 
-The extension must fail with a clear bridge-unavailable message when no matching binary is present; it must never fall back to another executable on PATH.
+See [OXT_PACKAGING.md](./OXT_PACKAGING.md), [BUILDING_ON_WINDOWS.md](./BUILDING_ON_WINDOWS.md), and [CHECKLIST.md](../CHECKLIST.md).
