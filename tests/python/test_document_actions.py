@@ -26,6 +26,7 @@ class FakeDocument:
         path,
         url="file:///tmp/report.odt",
         writer=True,
+        module=None,
         located=True,
         readonly=False,
         store_error=False,
@@ -34,6 +35,7 @@ class FakeDocument:
         self.path = path
         self.url = url
         self.writer = writer
+        self.module = module or ("writer" if writer else None)
         self.located = located
         self.readonly = readonly
         self.store_error = store_error
@@ -41,7 +43,13 @@ class FakeDocument:
         self.store_calls = 0
 
     def supportsService(self, name):
-        return self.writer and name == "com.sun.star.text.TextDocument"
+        services = {
+            "writer": "com.sun.star.text.TextDocument",
+            "calc": "com.sun.star.sheet.SpreadsheetDocument",
+            "impress": "com.sun.star.presentation.PresentationDocument",
+            "draw": "com.sun.star.drawing.DrawingDocument",
+        }
+        return self.module is not None and services.get(self.module) == name
 
     def hasLocation(self):
         return self.located
@@ -167,21 +175,62 @@ class DocumentActionsTests(unittest.TestCase):
             seal_detached_writer_sidecar(self.client, "relative.mjksig")
         self.assertEqual(caught.exception.code, "invalid_signature_sidecar_path")
 
-    def test_seal_helper_sends_sidecar_to_bridge_and_requires_success(self):
+    def test_seal_helper_inspects_issuer_and_pending_signers_before_sealing(self):
         from majik_signature.document_actions import seal_detached_writer_sidecar
 
         sidecar = self.root / "Signed_report.odt.mjksig"
         sidecar.write_bytes(b"fixture")
-        self.client.result = {
+        self.client.responses["inspect_document_detached"] = {
+            "inspected": True,
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+            "can_be_sealed": True,
+        }
+        self.client.responses["seal_document_detached"] = {
             "sealed": True,
             "sealed_sidecar_path": str(self.root / "Sealed_Signed_report.odt.mjksig"),
         }
-        result = seal_detached_writer_sidecar(self.client, str(sidecar))
+        result = seal_detached_writer_sidecar(
+            self.client, str(sidecar), "issuer-fingerprint"
+        )
         self.assertTrue(result["sealed"])
         self.assertEqual(
             self.client.calls,
-            [("seal_document_detached", {"sidecar_path": str(sidecar)})],
+            [
+                ("inspect_document_detached", {"sidecar_path": str(sidecar)}),
+                ("seal_document_detached", {"sidecar_path": str(sidecar)}),
+            ],
         )
+
+    def test_seal_helper_explains_non_issuer_and_pending_signers(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        self.client.responses["inspect_document_detached"] = {
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 1,
+            "can_be_sealed": False,
+        }
+        with self.assertRaises(DocumentActionError) as caught:
+            seal_detached_writer_sidecar(self.client, str(sidecar), "other-fingerprint")
+        self.assertEqual(caught.exception.code, "seal_issuer_required")
+
+        with self.assertRaises(DocumentActionError) as caught:
+            seal_detached_writer_sidecar(self.client, str(sidecar), "issuer-fingerprint")
+        self.assertEqual(caught.exception.code, "seal_signers_pending")
+
+    def test_seal_helper_explains_already_sealed_envelope(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        self.client.responses["inspect_document_detached"] = {"is_sealed": True}
+        with self.assertRaises(DocumentActionError) as caught:
+            seal_detached_writer_sidecar(self.client, str(sidecar), "issuer-fingerprint")
+        self.assertEqual(caught.exception.code, "signature_already_sealed")
 
     def test_saves_writer_before_requesting_detached_signing(self):
         document = FakeDocument(self.document_path)
@@ -234,14 +283,19 @@ class DocumentActionsTests(unittest.TestCase):
             }),
         )
 
-    def test_append_requires_the_adjacent_mjksig_sidecar(self):
-        with self.assertRaises(DocumentActionError) as caught:
-            self.call(
-                FakeDocument(self.document_path),
-                existing_sidecar_path=str(self.root / "another.mjksig"),
-            )
-        self.assertEqual(caught.exception.code, "signature_sidecar_mismatch")
-        self.assertEqual(self.client.calls, [])
+    def test_appends_to_an_explicit_non_adjacent_mjksig_sidecar(self):
+        document = FakeDocument(self.document_path)
+        separate_folder = self.root / "received"
+        separate_folder.mkdir()
+        sidecar = separate_folder / "issuer-signature.mjksig"
+        sidecar.write_bytes(b"existing envelope")
+        result = self.call(document, existing_sidecar_path=str(sidecar))
+        self.assertEqual(result["signed_output_path"], str(self.document_path))
+        self.assertEqual(
+            self.client.calls[0][1]["existing_sidecar_path"],
+            str(sidecar),
+        )
+        self.assertFalse((self.root / "Signed_report.odt").exists())
 
     def test_refuses_to_overwrite_existing_signed_output_copy(self):
         signed_path = self.root / "Signed_report.odt"
@@ -348,7 +402,17 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(document.store_calls, 0)
         self.assertEqual(self.client.calls, [])
 
-    def test_rejects_non_writer_document(self):
+    def test_signs_writer_calc_impress_and_draw_documents(self):
+        for module in ("writer", "calc", "impress", "draw"):
+            with self.subTest(module=module):
+                self.client = FakeClient()
+                document = FakeDocument(self.document_path, writer=False, module=module)
+                result = self.call(document)
+                self.assertTrue(result["signed"])
+                self.assertEqual(document.store_calls, 1)
+                self.assertEqual(self.client.calls[0][0], "sign_document_detached")
+
+    def test_rejects_unsupported_document_module(self):
         document = FakeDocument(self.document_path, writer=False)
         with self.assertRaises(DocumentActionError) as caught:
             self.call(document)
@@ -826,7 +890,23 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(document.store_calls, 0)
         self.assertEqual(self.client.calls, [])
 
-    def test_rejects_non_writer_document_for_verification(self):
+    def test_verifies_calc_impress_and_draw_without_saving(self):
+        for module in ("calc", "impress", "draw"):
+            with self.subTest(module=module):
+                self.client = FakeClient({
+                    "verification_completed": True,
+                    "integrity_valid": True,
+                    "identity_trusted": False,
+                    "trust_status": "integrity_only",
+                    "signatures": [],
+                })
+                document = FakeDocument(self.document_path, writer=False, module=module)
+                result = self.verify(document)
+                self.assertTrue(result["integrity_valid"])
+                self.assertEqual(document.store_calls, 0)
+                self.assertEqual(self.client.calls[0][0], "verify_document_detached")
+
+    def test_rejects_unsupported_document_module_for_verification(self):
         document = FakeDocument(self.document_path, writer=False)
         with self.assertRaises(DocumentActionError) as caught:
             self.verify(document)
@@ -859,8 +939,14 @@ class DocumentActionsTests(unittest.TestCase):
             self.verify(FakeDocument(self.document_path))
         self.assertEqual(caught.exception.code, "verification_failed")
 
-    def test_verify_button_only_enables_for_saved_unchanged_local_writer(self):
-        self.assertTrue(can_verify_active_writer_document(FakeFrame(FakeDocument(self.document_path))))
+    def test_verify_button_enables_for_supported_local_modules(self):
+        for module in ("writer", "calc", "impress", "draw"):
+            with self.subTest(module=module):
+                self.assertTrue(
+                    can_verify_active_writer_document(
+                        FakeFrame(FakeDocument(self.document_path, writer=False, module=module))
+                    )
+                )
         self.assertFalse(can_verify_active_writer_document(
             FakeFrame(FakeDocument(self.document_path, modified=True))
         ))
