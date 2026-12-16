@@ -438,7 +438,9 @@ fn write_sidecar_replace(path: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
     if replace_existing {
         // Commit the complete new signature by replacing the existing sidecar
         // atomically. Until the rename succeeds, the previous sidecar is intact.
-        temporary.persist(path).map_err(|_| document_error("sidecar_write_failed"))?;
+        temporary
+            .persist(path)
+            .map_err(|_| document_error("sidecar_write_failed"))?;
     } else {
         // If a sidecar appeared after the initial inspection, never overwrite it
         // without a fresh explicit user decision.
@@ -455,7 +457,6 @@ fn write_sidecar_replace(path: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
     }
     Ok(())
 }
-
 
 fn document_error(code: &'static str) -> BridgeError {
     let message = match code {
