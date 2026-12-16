@@ -415,7 +415,7 @@ fn append_signature_to_detached_sidecar(
     .map_err(|_| {
         BridgeError::new(
             "document_signing_failed",
-            "The selected expected signer could not sign the current Writer document.",
+            "The selected expected signer could not sign the current document.",
         )
     })?;
     if !signature
@@ -425,7 +425,7 @@ fn append_signature_to_detached_sidecar(
     {
         return Err(BridgeError::new(
             "document_content_mismatch",
-            "The Writer document does not match the content originally signed by the issuer. Restore the exact signed document before adding another signer.",
+            "The selected document does not match the content originally signed by the issuer. Open the exact file originally signed before adding another signer.",
         ));
     }
     envelope = envelope.with_signature(&signature).map_err(|error| {
@@ -463,7 +463,7 @@ fn append_signature_to_detached_sidecar(
     {
         return Err(BridgeError::new(
             "document_or_sidecar_changed",
-            "The Writer document or signature sidecar changed while the new signer was being added. No replacement was written.",
+            "The document or signature sidecar changed while the new signer was being added. No replacement was written.",
         ));
     }
 
@@ -1264,7 +1264,7 @@ fn verify_document_detached_with_history_files(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(BridgeError::new(
                 "signature_sidecar_missing",
-                "No selected or adjacent .mjksig sidecar was found for this Writer document.",
+                "No selected or adjacent .mjksig sidecar was found for this document.",
             ));
         }
         Err(_) => {
