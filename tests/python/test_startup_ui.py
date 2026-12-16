@@ -75,6 +75,12 @@ class StartupOverlayTests(unittest.TestCase):
         self.assertEqual(completed, [({"accounts": []}, None)])
         self.assertEqual(dialog.visibility, [True, False])
         self.assertTrue(dialog.disposed)
+        control_names = [item[0][1] for item in controls]
+        self.assertIn("brand", control_names)
+        self.assertIn("headline", control_names)
+        self.assertIn("detail", control_names)
+        self.assertIn("spinner", control_names)
+        self.assertNotIn("background", control_names)
         spinner = [item for item in controls if item[0][1] == "spinner"]
         self.assertEqual(len(spinner), 1)
         self.assertEqual(
