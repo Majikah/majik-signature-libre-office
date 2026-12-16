@@ -12,7 +12,7 @@ MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
 EXTENSION_VERSION = "0.1.9"
-HOME_HIGHLIGHT_COLOR = 0xD9944D
+HOME_HIGHLIGHT_COLOR = 0xA25718
 HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
 
 import os
@@ -603,6 +603,15 @@ def open_error(
             log_exception("diagnostic_folder.open_failed", error)
 
 
+def _home_selected_index(accounts, selected_fingerprint):
+    """Prefer the persisted account; otherwise highlight the first account without unlocking it."""
+    if selected_fingerprint:
+        for index, account in enumerate(accounts):
+            if account.get("fingerprint") == selected_fingerprint:
+                return index
+    return 0 if accounts else -1
+
+
 def _home_account_label(account):
     """Return a compact display label for the home-panel key selector."""
     label = str(account.get("label") or "Majik Key").strip() or "Majik Key"
@@ -650,12 +659,24 @@ def about_message():
         "verification run locally and can work offline. Your private signing keys stay on this "
         "device. Detached .mjksig signatures keep the original file untouched.\n\n"
         "Powered by the Majikah SDK.\n\n"
-        "Developed by Majikah Solutions OPC, a Philippine software and cryptographic technology "
-        "company building privacy-first products, practical security infrastructure, and digital "
-        "solutions for individuals, creators, professionals, businesses, and organizations.\n\n"
+        "Majik Signature is a free desktop platform for signing and verifying digital files. "
+        "It helps people check who signed content and whether it has changed—from contracts "
+        "and PDFs to photographs, videos, source code, and software releases.\n\n"
+        "Hybrid signatures combine Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing and "
+        "verification run locally and can work offline. Private signing keys stay on your "
+        "device, and detached .mjksig signatures preserve the original file bytes.\n\n"
+        "This LibreOffice extension brings local detached signing and verification to Writer.\n\n"
+        "Powered by the Majikah SDK.\n\n"
+        "Majikah Solutions OPC is a Philippine software and cryptographic technology company "
+        "building privacy-first products, practical security infrastructure, and digital "
+        "solutions for individuals, creators, professionals, businesses, and organizations. "
+        "Its ecosystem includes tools for digital signing, private communication, cryptographic "
+        "identity, verifiable ownership, and business workflows.\n\n"
+        "Majikah Solutions OPC is recognized as a Qualified Startup Business under the Philippine "
+        "Innovative Startup Act (Republic Act No. 11337).\n\n"
+        "Founded by Zelijah, a self-taught software engineer and two-time startup founder.\n\n"
         "Version {}  ·  Apache 2.0\n"
         "© 2026 Majikah Solutions OPC. All rights reserved.\n"
-        "Created by Zelijah\n"
         "signature.majikah.solutions"
     ).format(EXTENSION_VERSION)
 
@@ -711,7 +732,7 @@ def open_home(
 
     _add_control(
         model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 56, 214, 11, "SIGNING ACCOUNT  ·  DOUBLE-CLICK TO SELECT",
+        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  DOUBLE-CLICK TO SET DEFAULT",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
 
@@ -723,6 +744,10 @@ def open_home(
     list_model.setPropertyValue("Height", 53)
     list_model.setPropertyValue("MultiSelection", False)
     list_model.setPropertyValue("LineCount", 3)
+    list_model.setPropertyValue(
+        "HelpText",
+        "Single-click to highlight an account. Double-click to set it as the default account. Sign uses the highlighted account.",
+    )
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
     list_model.setPropertyValue("FontDescriptor", _font_descriptor())
@@ -782,7 +807,7 @@ def open_home(
     _add_control(
         model, "footer", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 244, 214, 11,
-        "PRIVATE KEYS STAY LOCAL  ·  SIGN LOCALLY, VERIFY ANYWHERE",
+        "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
         TextColor=MUTED_INK,
     )
 
@@ -791,13 +816,7 @@ def open_home(
         account_control = dialog.getControl("accounts")
         status_control = dialog.getControl("status_panel")
         empty_control = dialog.getControl("key_empty")
-        selected_index = next(
-            (
-                index for index, account in enumerate(accounts)
-                if account.get("fingerprint") == selected_fingerprint
-            ),
-            0 if accounts else -1,
-        )
+        selected_index = _home_selected_index(accounts, selected_fingerprint)
 
         def current_account():
             try:
@@ -816,7 +835,7 @@ def open_home(
             sync_account_status()
             try:
                 import unohelper
-                from com.sun.star.awt import XActionListener, XItemListener
+                from com.sun.star.awt import XItemListener, XMouseListener
 
                 class HomeAccountSelectionListener(unohelper.Base, XItemListener):
                     def itemStateChanged(self, event):
@@ -825,8 +844,10 @@ def open_home(
                     def disposing(self, event):
                         return None
 
-                class HomeAccountActivationListener(unohelper.Base, XActionListener):
-                    def actionPerformed(self, event):
+                class HomeAccountActivationListener(unohelper.Base, XMouseListener):
+                    def mousePressed(self, event):
+                        if int(getattr(event, "ClickCount", 0)) < 2:
+                            return
                         account = current_account()
                         if account is None or account_select_callback is None:
                             return
@@ -845,6 +866,15 @@ def open_home(
                                 context, frame, "home account selection", error
                             )
 
+                    def mouseReleased(self, event):
+                        return None
+
+                    def mouseEntered(self, event):
+                        return None
+
+                    def mouseExited(self, event):
+                        return None
+
                     def disposing(self, event):
                         return None
 
@@ -852,7 +882,7 @@ def open_home(
                 account_selection_listener = HomeAccountSelectionListener()
                 account_activation_listener = HomeAccountActivationListener()
                 account_control.addItemListener(account_selection_listener)
-                account_control.addActionListener(account_activation_listener)
+                account_control.addMouseListener(account_activation_listener)
             except Exception as error:
                 log_exception("ui.home.account_listener_registration_failed", error)
         else:
@@ -866,10 +896,11 @@ def open_home(
 
         def run_manage_keys():
             fingerprint = selected_fingerprint_for_action()
+            manager_callback = callbacks["manage_keys"]
             try:
-                manage_keys_callback(fingerprint)
+                manager_callback(fingerprint)
             except TypeError:
-                manage_keys_callback()
+                manager_callback()
 
         def run_sign():
             account = current_account()
