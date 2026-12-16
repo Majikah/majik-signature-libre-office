@@ -58,6 +58,69 @@ def _log_dispatch_failure(command, error):
     log_exception("dispatch.failure command={!r}".format(command), error)
 
 
+def _verification_signer_status_rows(inspection, verification, accounts, contacts):
+    """Merge envelope pending/signed state with cryptographic verification results."""
+    signatures = {
+        str(item.get("signer_id") or ""): item
+        for item in (verification.get("signatures") or [])
+        if isinstance(item, dict)
+    }
+    names = {}
+    for item in accounts or []:
+        fingerprint = str(item.get("fingerprint") or "")
+        if fingerprint:
+            names[fingerprint] = str(item.get("label") or "Local Majik Key")
+    for item in contacts or []:
+        fingerprint = str(item.get("fingerprint") or "")
+        if fingerprint:
+            names[fingerprint] = str(item.get("label") or "Trusted contact")
+
+    def source_label(value):
+        value = str(value or "").casefold()
+        if value in ("majikah_tsa", "tsa", "rfc3161"):
+            return "Majikah TSA"
+        if value in ("local_system_clock", "local_clock", ""):
+            return "Local clock (UTC; not TSA)"
+        return value.replace("_", " ").title()
+
+    rows = []
+    inspection = inspection or {}
+    for item in inspection.get("signed_signers") or []:
+        signer_id = str(item.get("signer_id") or "unknown")
+        result = signatures.get(signer_id) or {}
+        valid = result.get("valid")
+        state = "VALID" if valid is True else ("INVALID" if valid is False else "SIGNED")
+        rows.append({
+            "signer_id": signer_id,
+            "label": names.get(signer_id, signer_id[:24]),
+            "status": state,
+            "signed_at": result.get("timestamp") or item.get("signed_at") or "—",
+            "timestamp_source": source_label(
+                result.get("timestamp_source") or item.get("timestamp_source")
+            ),
+        })
+    for item in inspection.get("pending_signers") or []:
+        signer_id = str(item.get("signer_id") or "unknown")
+        rows.append({
+            "signer_id": signer_id,
+            "label": names.get(signer_id, signer_id[:24]),
+            "status": "PENDING",
+            "signed_at": "—",
+            "timestamp_source": "—",
+        })
+
+    if not rows:
+        for signer_id, result in signatures.items():
+            rows.append({
+                "signer_id": signer_id,
+                "label": names.get(signer_id, signer_id[:24]),
+                "status": "VALID" if result.get("valid") is True else "INVALID",
+                "signed_at": result.get("timestamp") or "—",
+                "timestamp_source": source_label(result.get("timestamp_source")),
+            })
+    return rows
+
+
 PROTOCOL = "org.majikah.majiksignature:"
 IMPLEMENTATION_NAME = "org.majikah.majiksignature.ProtocolHandler"
 SERVICE_NAMES = ("com.sun.star.frame.ProtocolHandler",)
@@ -636,6 +699,23 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     verification_mode=verification_mode,
                     account_fingerprint=account_fingerprint,
                     contact_id=contact_id,
+                )
+                sidecar_path = result.get("sidecar_path")
+                inspection = None
+                if sidecar_path:
+                    try:
+                        inspection = client.request(
+                            "inspect_document_detached",
+                            sidecar_path=sidecar_path,
+                        )
+                    except BridgeError as inspection_error:
+                        log_diagnostic(
+                            "verify.signer_inspection_failed code={}".format(
+                                getattr(inspection_error, "code", "unknown")
+                            )
+                        )
+                result["signer_status_rows"] = _verification_signer_status_rows(
+                    inspection, result, accounts, contacts
                 )
                 break
 
