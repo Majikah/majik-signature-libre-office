@@ -225,19 +225,20 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         "SELECTED KEY  ·  LOCKED\n"
                         "Choose Sign Document to unlock this key when you need it."
                     )
-                    can_sign_document = True
                 elif active and active.get("can_sign_with_default_hybrid_profile"):
                     status = (
                         "SELECTED KEY  ·  READY TO SIGN\n"
                         "Your private signing keys are available on this device."
                     )
-                    can_sign_document = True
                 elif active:
                     missing = ", ".join(active.get("missing_hybrid_signing_keys") or [])
                     status = (
                         "SELECTED KEY  ·  SETUP NEEDED\n"
                         "Required signing keys: {}"
                     ).format(missing or "not available")
+                # Keep Sign available for any selected account. The sign action performs
+                # a fresh readiness check and prompts for unlock only when required.
+                can_sign_document = bool(accounts)
             except BridgeError as error:
                 status = "LOCAL KEY SERVICE  ·  UNAVAILABLE\n{}".format(error.message)
                 bridge_error = error
