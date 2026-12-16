@@ -68,7 +68,7 @@ class HomeAccountSelectorTests(unittest.TestCase):
             "Majikah Solutions OPC",
             "Qualified Startup Business",
             "Apache 2.0",
-            "0.1.9",
+            "0.1.10",
         ):
             with self.subTest(required=required):
                 self.assertIn(required, copy)
