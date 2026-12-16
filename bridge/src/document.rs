@@ -135,7 +135,11 @@ pub(crate) fn sign_document_detached(
     };
 
     let sidecar_path = sidecar_path_for(&path)?;
-    write_sidecar_noclobber(&sidecar_path, &signature_blob)?;
+    if overwrite_sidecar {
+        write_sidecar_replace(&sidecar_path, &signature_blob)?;
+    } else {
+        write_sidecar_noclobber(&sidecar_path, &signature_blob)?;
+    }
 
     Ok(json!({
         "signed": true,
@@ -398,6 +402,51 @@ fn write_sidecar_noclobber(path: &Path, bytes: &[u8]) -> Result<(), BridgeError>
     })?;
     Ok(())
 }
+
+fn write_sidecar_replace(path: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
+    let replace_existing = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(BridgeError::new(
+                "signature_sidecar_not_regular",
+                "The existing .mjksig sidecar is not a regular file and cannot be replaced safely.",
+            ));
+        }
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => return Err(document_error("sidecar_write_failed")),
+    };
+
+    let parent = path
+        .parent()
+        .ok_or_else(|| document_error("sidecar_write_failed"))?;
+    let mut temporary =
+        NamedTempFile::new_in(parent).map_err(|_| document_error("sidecar_write_failed"))?;
+    temporary
+        .write_all(bytes)
+        .and_then(|_| temporary.as_file().sync_all())
+        .map_err(|_| document_error("sidecar_write_failed"))?;
+
+    if replace_existing {
+        // Commit the complete new signature by replacing the existing sidecar
+        // atomically. Until the rename succeeds, the previous sidecar is intact.
+        temporary.persist(path).map_err(|_| document_error("sidecar_write_failed"))?;
+    } else {
+        // If a sidecar appeared after the initial inspection, never overwrite it
+        // without a fresh explicit user decision.
+        temporary.persist_noclobber(path).map_err(|error| {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists || path.exists() {
+                BridgeError::new(
+                    "sidecar_exists",
+                    "A detached .mjksig sidecar appeared before the new signature could be committed. It was not overwritten.",
+                )
+            } else {
+                document_error("sidecar_write_failed")
+            }
+        })?;
+    }
+    Ok(())
+}
+
 
 fn document_error(code: &'static str) -> BridgeError {
     let message = match code {
