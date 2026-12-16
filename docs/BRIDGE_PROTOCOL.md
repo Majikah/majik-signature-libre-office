@@ -38,7 +38,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
-| sign_document_detached | source_path, optional overwrite_sidecar, expected_contact_ids, valid_until, existing_sidecar_path | Creates a new detached V2 envelope using the selected unlocked default-hybrid issuer and optional Majik Contact allowlist/expiry, or appends the selected key to an existing adjacent unsealed envelope when existing_sidecar_path is supplied. Append requires the exact original document bytes and an outstanding allowlisted signer; only the sidecar is replaced atomically. |
+| sign_document_detached | source_path, optional overwrite_sidecar, expected_contact_ids, valid_until, existing_sidecar_path | Creates a new detached V2 envelope using the selected unlocked default-hybrid issuer and optional Majik Contact allowlist/expiry, or appends the selected key to an explicitly supplied unsealed envelope when existing_sidecar_path is supplied. The sidecar may be stored separately from the document. Append requires the exact original document bytes and an outstanding allowlisted signer; only the selected sidecar is replaced atomically. |
 | inspect_document_detached | sidecar_path | Reads and validates a detached envelope and returns the issuer, signed/pending expected signer state, seal state, and technical envelope information without modifying the sidecar. |
 | seal_document_detached | sidecar_path | Seals only a completed, unsealed envelope when the selected local account is the original issuer. Creates a separate non-overwriting Sealed_ sidecar and preserves the original. |
 | contact_list | — | Lists locally stored Majik Contact identities without exposing their public-key bytes. |
@@ -63,7 +63,7 @@ The Rust Majik Key crate exposes a host-provided PngCodec trait but does not bun
 
 The upstream ZIP reader can skip a PNG payload when no codec is supplied and still return the JSON backup. That fallback is not acceptable when both are present because they may describe different recovery material. The bridge first inspects ZIP entries and rejects archives containing a PNG signature. JSON-only ZIP backups remain supported. Full ZIP support with PNG is gated on a Rust codec plus cross-language fixtures for matching and mismatched JSON/PNG pairs.
 
-## Signing readiness and detached Writer signing
+## Signing readiness and detached LibreOffice file signing
 
 The default hybrid signing profile requires:
 
@@ -91,9 +91,9 @@ Success includes `sidecar_path`, `bytes_processed`, `signer_id`, and `source_mod
 
 Stable error codes include `no_account_selected`, `account_locked`, `signing_keys_missing`, `invalid_document_path`, `document_not_found`, `document_not_regular`, `document_too_large`, `document_changed_during_signing`, `sidecar_exists`, and `sidecar_write_failed`.
 
-The first UNO integration supports saved local Writer documents only. Calc/Impress, live progress, and in-flight cancellation are not implemented by this signing operation.
+The LibreOffice adapter supports saved local Writer, Calc, Impress, and Draw documents. Signing is format-agnostic: it streams the exact saved file bytes without parsing the office document format. Math and other modules, live progress, and in-flight cancellation are not implemented by this integration.
 
-## Detached Writer verification
+## Detached LibreOffice file verification
 
 ### verify_document_detached
 
@@ -146,7 +146,7 @@ The extension sends only absolute file paths selected by the user. The bridge in
 
 The bridge accepts at most 127 historical files, 100 GiB aggregate and 100 GiB per file. Files must be distinct paths and must not be the current document or sidecar. Symlinks/reparse points and special files are rejected. Files are rechecked for identity and modification during processing. An unmatched file is reported as unmatched; it does not alter or invalidate the cryptographic status of the latest document, but historical coverage remains incomplete.
 
-The UNO adapter supports saved, unchanged local Writer documents only. It does not save pending edits during verification; users must save first. Read-only documents may be verified. Calc/Impress and embedded-envelope verification are not included.
+The UNO adapter supports saved, unchanged local Writer, Calc, Impress, and Draw documents. It does not save pending edits during verification; users must save first. Read-only documents may be verified. Math and other modules and embedded-envelope verification are not included.
 
 ## Response envelope
 
