@@ -27,7 +27,7 @@ The About panel uses centered text alignment for the wordmark and taglines, foll
 ## Current interaction scope
 
 - **Open Majik Signature** opens a branded command center with a local-key selector. The first account is highlighted by default when no account has been selected; this does not unlock it.
-- A single click highlights a key for the next action. A double-click persists it as the selected account. The Sign action always uses the highlighted fingerprint, even before a double-click.
+- A single click highlights a key for the next action. A double-click makes it the active account for the current LibreOffice session. The Sign action always uses the highlighted fingerprint, even before a double-click.
 - **Sign Document** is available when at least one local account exists. If the highlighted account is locked, the extension prompts for its existing passphrase, unlocks it in the current session, confirms hybrid-key readiness, and continues signing. An already-unlocked, ready account proceeds directly.
 - **Manage Keys** opens the native account manager backed by the local key service. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, rename accounts, and unlock/lock existing encrypted accounts.
 - **Verify Document** remains available for saved, unchanged local Writer documents.
