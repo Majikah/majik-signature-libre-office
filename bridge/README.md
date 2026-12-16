@@ -76,14 +76,20 @@ Other operations:
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
     {"protocol_version":1,"op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}
-    {"protocol_version":1,"op":"trust_signer_list"}
-    {"protocol_version":1,"op":"trust_signer_add","fingerprint":"<local Majik Key fingerprint>"}
-    {"protocol_version":1,"op":"trust_signer_remove","signer_id":"<pinned signer fingerprint>"}
+    {"protocol_version":1,"op":"contact_list"}
+    {"protocol_version":1,"op":"contact_import","data_base64":"<base64-encoded Majik Contact JSON or PNG file bytes>"}
+    {"protocol_version":1,"op":"contact_export","id":"<contact id>"}
+    {"protocol_version":1,"op":"contact_remove","id":"<contact id>"}
+    {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"tofu"}
+    {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"account","account_fingerprint":"<account fingerprint>"}
+    {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"contact","contact_id":"<contact id>"}
     {"protocol_version":1,"op":"shutdown"}
 
 ## Import classification
 
 The bridge uses file magic and validated JSON schema rather than filename extension.
+
+Majik Contact imports additionally accept the desktop contact-card PNG format. The bridge validates the MajikBytes v1 PNG sentinel and SHA3-512 footer, extracts the UTF-8 invite string, decodes its Base64 gzip payload with a 16 MiB decompressed JSON cap, and then runs the same strict Majik Contact card/record validator. This is separate from Majik Key account-backup PNG import, which remains unsupported.
 
 | Source | Behavior |
 | --- | --- |
@@ -110,7 +116,7 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 
 The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar by default. The optional sidecar_path request field allows an individual recovery attempt to use a user-selected moved or renamed sidecar. The selected path must be a separate regular local file; links/reparse points, special files, and the Writer document itself are rejected. The candidate is still verified cryptographically against the exact saved Writer bytes, and verification never moves or overwrites it. The operation verifies the latest revision's actual bytes and checks older signer records as signed commitments; those historical records are not described as content-verified without their original files. The verify_document_revision_history operation accepts paths selected by the user, streams each retained file using the revision chain's hash algorithms, matches the digest to its signed revision, and verifies the corresponding signature records. The sidecar does not contain old document bytes, so the owner must retain and select prior copies. Historical inputs are bounded to 127 files and 100 GiB aggregate.
 
-The selected local account remains an independent caller trust source when it matches the signer. In addition, the persistent trusted-signer store can pin multiple signers independently of the selected account. Users explicitly add an account through Manage Trusted Signers; the bridge extracts every supported signature public key from that account while locked and stores only the signer ID, label, algorithm IDs, and public-key descriptors. Removing an account does not remove its trust entry. Embedded public keys are still used only for integrity-only verification unless they independently match a pinned trust descriptor.
+Verification takes one explicit mode: "tofu" uses only the envelope's embedded keys; "account" uses only the selected local Majik Key account; "contact" uses only the selected trusted contact. Signers that do not match the selected identity can still be cryptographically checked using envelope keys, but are not identity-trusted. The contact manager imports/exports Majik Contact records and card JSON, normalized and stored locally as JSON through the majik-contact crate. It never creates contacts by copying a local account. The bridge rejects any contact whose fingerprint or supported signing public key matches a local account.
 
 ## Security boundaries
 
@@ -118,14 +124,14 @@ The selected local account remains an independent caller trust source when it ma
 - Raw JSONL request, decoded import, and serialized response buffers use zeroizing storage.
 - The generated mnemonic response is plaintext by design; the UI must keep it transient and clear it when the recovery flow ends.
 - New local account vaults are persisted as passphrase-encrypted `.mjkkey` binary containers. Legacy encrypted account JSON files remain readable and are migrated after the replacement MJKKEY file is safely committed.
-- Trusted-signer files contain public verification keys only and are stored separately from account vaults. They are written atomically with owner-only POSIX permissions; trust is never inferred from an embedded signature key.
-- The trusted-signer UI requires explicit confirmation to add or remove a pin. Trust entries survive local account removal until explicitly removed.
+- Trusted contacts are validated Majik Contact JSON records containing public verification keys only. They are stored separately from account vaults, written atomically with owner-only POSIX permissions, and are never inferred from embedded signature data.
+- Contact imports reject the user's own account fingerprint or any matching signing public key. A selected contact is rechecked against local accounts before every verification.
 - The bridge does not write mnemonics or passphrases to disk.
 - Never put secrets in argv, environment variables, UNO preferences, logs, or temporary files.
 - POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded import, 32 MiB MJKKEY vault files; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded account import, 16 MiB decoded contact JSON import, 32 MiB MJKKEY vault files; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout

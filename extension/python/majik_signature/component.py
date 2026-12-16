@@ -35,6 +35,7 @@ from majik_signature.account_ui import (
     unlock_account_for_signing,
 )
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
+from majik_signature.verify_ui import open_verify_panel
 from majik_signature.document_actions import (
     DocumentActionError,
     can_verify_active_writer_document,
@@ -449,10 +450,49 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._show_bridge_error("Could not sign document", error, "SignDocument")
 
     def _verify_active_document(self):
-        """Verify the saved Writer document, offering explicit recovery for moved sidecars."""
+        """Choose one explicit verification identity, then verify the saved Writer document."""
         try:
             client = get_bridge_client(self._context)
-            result = verify_active_writer_document(self._frame, client, self._context)
+
+            # Management actions close the verify panel first. Reopen it with refreshed
+            # account/contact state so the user can select the newly added identity.
+            while True:
+                account_result = client.request("account_list")
+                contact_result = client.request("contact_list")
+                accounts = account_result.get("accounts") or []
+                contacts = contact_result.get("contacts") or []
+                selection = open_verify_panel(
+                    self._context,
+                    self._frame,
+                    accounts,
+                    contacts,
+                    account_result.get("selected_fingerprint"),
+                )
+                action = selection.get("action")
+                if action in ("cancel", None):
+                    return
+                if action == "manage_keys":
+                    self._open_account_manager()
+                    continue
+                if action == "manage_contacts":
+                    self._manage_trusted_signers()
+                    continue
+                if action != "verify":
+                    return
+
+                verification_mode = selection.get("mode") or "tofu"
+                account_fingerprint = selection.get("account_fingerprint")
+                contact_id = selection.get("contact_id")
+                result = verify_active_writer_document(
+                    self._frame,
+                    client,
+                    self._context,
+                    verification_mode=verification_mode,
+                    account_fingerprint=account_fingerprint,
+                    contact_id=contact_id,
+                )
+                break
+
             status = result.get("trust_status")
             integrity_valid = result.get("integrity_valid") is True
             identity_trusted = result.get("identity_trusted") is True
@@ -460,15 +500,51 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             if not integrity_valid:
                 title = "Signature integrity check failed"
                 lead = "The document or detached signature evidence did not pass verification. Do not treat it as verified."
+            elif verification_mode == "tofu":
+                title = "Integrity verified · TOFU"
+                lead = (
+                    "The cryptographic checks passed using the public keys embedded in the signature envelope. "
+                    "TOFU does not independently establish signer identity."
+                )
             elif identity_trusted:
-                title = "Signature verified against local trust"
-                lead = "The cryptographic checks passed and every signer matched an independently pinned local public-key identity."
+                title = "Signature verified against selected identity"
+                lead = "The cryptographic checks passed and every signer matched the selected local account or trusted contact."
             elif status == "partially_trusted":
-                title = "Integrity verified · partial signer trust"
-                lead = "The cryptographic checks passed, but not every signer identity is pinned in the local trust store or selected local account."
+                title = "Integrity verified · partial identity match"
+                lead = (
+                    "The cryptographic checks passed, but not every signer matched the single account or contact "
+                    "selected for this verification."
+                )
             else:
-                title = "Integrity verified · signer untrusted"
-                lead = "The cryptographic checks passed using public keys carried by the signature. Signer identity was not independently established."
+                title = "Integrity verified · selected identity not matched"
+                lead = (
+                    "The cryptographic checks passed using public keys carried by the signature. "
+                    "The selected account or contact did not independently establish every signer identity."
+                )
+
+            identity_line = ""
+            if verification_mode == "account":
+                selected = next(
+                    (item for item in accounts if item.get("fingerprint") == account_fingerprint),
+                    None,
+                )
+                if selected:
+                    identity_line = "Verification account: {} · {}".format(
+                        selected.get("label") or "Majik Key",
+                        account_fingerprint,
+                    )
+            elif verification_mode == "contact":
+                selected = next(
+                    (item for item in contacts if item.get("id") == contact_id),
+                    None,
+                )
+                if selected:
+                    identity_line = "Trusted signer contact: {} · {}".format(
+                        selected.get("label") or "Trusted signer",
+                        selected.get("fingerprint") or "unknown",
+                    )
+            else:
+                identity_line = "Verification mode: embedded envelope keys (TOFU)"
 
             signer_lines = []
             for signer in result.get("signatures") or []:
@@ -498,8 +574,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 if result.get("sidecar_recovery_used") is True
                 else ""
             )
-            message = "{}\n\n{}\n{}\n{}\n{}\n{}".format(
+            message = "{}\n\n{}\n{}\n{}\n{}\n{}\n{}".format(
                 lead,
+                identity_line,
                 byte_text,
                 history_text,
                 recovery_text,

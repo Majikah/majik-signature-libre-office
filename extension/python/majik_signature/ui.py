@@ -685,9 +685,93 @@ def open_error(
             log_exception("diagnostic_folder.open_failed", error)
 
 
-def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None, about_callback=None):
-    """Show the initial Majik Signature command center."""
-    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=218)
+def _home_selected_index(accounts, selected_fingerprint):
+    """Prefer the persisted account; otherwise highlight the first account without unlocking it."""
+    if selected_fingerprint:
+        for index, account in enumerate(accounts):
+            if account.get("fingerprint") == selected_fingerprint:
+                return index
+    return 0 if accounts else -1
+
+
+def _home_account_label(account):
+    """Return a compact display label for the home-panel key selector."""
+    label = str(account.get("label") or "Majik Key").strip() or "Majik Key"
+    if len(label) > 32:
+        label = label[:29].rstrip() + "…"
+    if account.get("locked"):
+        state = "LOCKED"
+    elif account.get("can_sign_with_default_hybrid_profile"):
+        state = "READY"
+    else:
+        state = "SETUP NEEDED"
+    return "{}  ·  {}".format(label, state)
+
+
+def _home_account_status(account, fallback_status=None):
+    """Explain the currently selected key state in language suitable for the dashboard."""
+    if account is None:
+        return fallback_status or (
+            "NO LOCAL KEY ACCOUNT\nCreate or import a Majik Key to begin signing."
+        )
+    label = str(account.get("label") or "Majik Key")
+    if account.get("locked"):
+        return (
+            "SELECTED KEY  ·  {}\nLOCKED  ·  Your passphrase will be requested when you sign."
+        ).format(label)
+    if account.get("can_sign_with_default_hybrid_profile"):
+        return (
+            "SELECTED KEY  ·  {}\nREADY TO SIGN  ·  Your hybrid signing keys are available."
+        ).format(label)
+    missing = ", ".join(account.get("missing_hybrid_signing_keys") or [])
+    detail = "Missing required keys: {}.".format(missing) if missing else (
+        "This account is not ready for the default hybrid signing profile."
+    )
+    return "SELECTED KEY  ·  {}\nSETUP NEEDED  ·  {}".format(label, detail)
+
+
+def about_message():
+    """Return concise product and company information for the native About panel."""
+    return (
+        "Majik Signature is a free desktop platform for signing and verifying digital files. "
+        "It helps people verify signatures and detect whether signed "
+        "content has changed—from contracts and PDFs to photographs, videos, source code, "
+        "and software releases. Signer identity can be compared against a separately trusted key.\n\n"
+        "Hybrid digital signatures combine Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing "
+        "and verification run locally and can work offline. Your private signing keys stay on "
+        "your device, and detached .mjksig signatures preserve the original file bytes.\n\n"
+        "This LibreOffice extension brings local detached signing and verification to Writer.\n\n"
+        "Powered by the Majikah SDK.\n\n"
+        "Majikah Solutions OPC is a Philippine software and cryptographic technology company "
+        "building privacy-first products, practical security infrastructure, and digital "
+        "solutions for individuals, creators, professionals, businesses, and organizations. "
+        "Its ecosystem includes products for digital signing, private communication, "
+        "cryptographic identity, verifiable ownership, and business workflows.\n\n"
+        "Founded by Josef Elijah \"Zelijah\" Fabian.\n\n"
+        "Version {}  ·  Apache 2.0\n"
+        "© 2026 Majikah Solutions OPC. All rights reserved.\n"
+        "signature.majikah.solutions"
+    ).format(EXTENSION_VERSION)
+
+def open_home(
+    context,
+    frame,
+    status_text=None,
+    manage_keys_callback=None,
+    sign_document_callback=None,
+    verify_document_callback=None,
+    manage_trust_callback=None,
+    about_callback=None,
+    accounts=None,
+    selected_fingerprint=None,
+    account_select_callback=None,
+):
+    """Show the Majik Signature command center with a quick local-key selector."""
+    accounts = list(accounts or [])
+    width, height = 238, 263
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Majik Signature", width=width, height=height
+    )
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
     if has_logo:
         _add_control(
@@ -704,26 +788,69 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
             58, 43, 168, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
         )
     else:
-        _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 12, 9, 180, 15,
-            "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
-        _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
-            "Sign. Verify. Trust the Chain.", TextColor=INK)
+        _add_control(
+            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 8, 214, 15, "MAJIK SIGNATURE",
+            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
+        )
+        _add_control(
+            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 26, 214, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
+        )
+        _add_control(
+            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+            12, 39, 214, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
+        )
 
-    resolved_status = (
-        status_text
-        or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
+    _add_control(
+        model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  CLICK TO SELECT",
+        TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
-    _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
-        "", BackgroundColor=WARM_SURFACE)
-    _add_control(model, "status_text", "com.sun.star.awt.UnoControlFixedTextModel", 18, 52, 168, 27,
-        resolved_status, TextColor=MUTED_INK, MultiLine=True, VerticalAlign=1)
+
+    list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
+    list_model.setPropertyValue("Name", "accounts")
+    list_model.setPropertyValue("PositionX", 12)
+    list_model.setPropertyValue("PositionY", 70)
+    list_model.setPropertyValue("Width", 214)
+    list_model.setPropertyValue("Height", 53)
+    list_model.setPropertyValue("MultiSelection", False)
+    list_model.setPropertyValue("LineCount", 3)
+    list_model.setPropertyValue(
+        "HelpText",
+        "Click an account to select it. Sign and Manage Keys use the selected account.",
+    )
+    list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
+    list_model.setPropertyValue("TextColor", INK)
+    list_model.setPropertyValue("FontDescriptor", _font_descriptor())
+    list_model.setPropertyValue("Border", 1)
+    # These optional selected-row colors are supported by LibreOffice 7.5+.
+    # The guarded setter keeps older LibreOffice builds usable with native defaults.
+    _set(list_model, "HighlightColor", HOME_HIGHLIGHT_COLOR)
+    _set(list_model, "HighlightTextColor", HOME_HIGHLIGHT_TEXT_COLOR)
+    _insert_list_items(list_model, (_home_account_label(item) for item in accounts))
+    model.insertByName("accounts", list_model)
+
+    _add_control(
+        model, "key_empty", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 72, 214, 42,
+        "No local keys yet. Create or import a Majik Key to sign documents.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    )
+    _add_control(
+        model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 129, 214, 31, status_text or (
+            "LOCAL SIGNING  ·  PRIVATE KEYS STAY ON THIS DEVICE"
+        ),
+        BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    )
 
     actions = (
-        ("sign_document", "Sign Document", 12, 94, 88, 19, sign_document_callback is not None),
-        ("verify_document", "Verify Document", 104, 94, 88, 19, verify_document_callback is not None),
-        ("manage_keys", "Manage Keys", 12, 119, 180, 19, True),
-        ("manage_trust", "Manage Trusted Signers", 12, 144, 180, 19, manage_trust_callback is not None),
-        ("about", "About", 12, 169, 180, 19, True),
+        ("manage_keys", "Manage Keys", 12, 168, 102, 19, True),
+        ("sign_document", "Sign Document", 120, 168, 106, 19, sign_document_callback is not None),
+        ("verify_document", "Verify Document", 12, 193, 102, 19, verify_document_callback is not None),
+        ("about", "About", 120, 193, 106, 19, True),
+        ("manage_trust", "Manage Trusted Contacts", 12, 218, 214, 19, manage_trust_callback is not None),
     )
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda fingerprint=None: open_information(
@@ -739,12 +866,23 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
         callbacks["verify_document"] = verify_document_callback
     if manage_trust_callback is not None:
         callbacks["manage_trust"] = manage_trust_callback
-    for name, label, x, y, width, height, enabled in actions:
-        _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel", x, y, width, height, label,
-            Enabled=enabled, BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
-            TextColor=WHITE if enabled else MUTED_INK)
-    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 195, 180, 10,
-        "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
+
+    for name, label, x, y, button_width, button_height, enabled in actions:
+        _add_control(
+            model, name, "com.sun.star.awt.UnoControlButtonModel",
+            x, y, button_width, button_height, label,
+            Enabled=enabled,
+            BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
+            TextColor=WHITE if enabled else MUTED_INK,
+        )
+
+    _add_control(
+        model, "footer", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 244, 214, 11,
+        "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
+        TextColor=MUTED_INK,
+    )
+
     try:
         _activate_dialog(dialog, model, toolkit, parent)
         account_control = dialog.getControl("accounts")
