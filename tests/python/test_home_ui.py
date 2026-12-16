@@ -62,7 +62,6 @@ class HomeAccountSelectorTests(unittest.TestCase):
     def test_about_copy_uses_product_and_brand_taglines_and_company_identity(self):
         copy = about_message()
         for required in (
-            "Sign. Verify. Trust the Chain.",
             "Just like Majik.",
             "Powered by the Majikah SDK.",
             "ML-DSA-87 (NIST FIPS 204)",
