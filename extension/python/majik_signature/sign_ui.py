@@ -678,6 +678,15 @@ def open_sign_wizard(
         dialog.getControl("selected_empty").setVisible(not bool(selected_contacts))
         dialog.getControl("available_contacts").setVisible(bool(matches))
         dialog.getControl("selected_contacts").setVisible(bool(selected_contacts))
+        if selected_contacts:
+            dialog.getControl("signer_policy_note").setText(
+                "RESTRICTED SIGNING: Only the selected expected signers may append signatures. "
+                "The issuer's signer policy is fixed by the first signature."
+            )
+        else:
+            dialog.getControl("signer_policy_note").setText(
+                "OPEN SIGNING: With no expected signers selected, any compatible Majik Key may sign while the envelope remains unsealed."
+            )
         update_expected_signer_buttons()
 
     def add_expected_signer():
