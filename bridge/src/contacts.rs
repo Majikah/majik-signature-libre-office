@@ -199,6 +199,42 @@ impl ContactStore {
         self.contacts.values().map(contact_summary).collect()
     }
 
+    /// Return matching contact IDs when a query fragment occurs in a public key.
+    ///
+    /// Public-key bytes stay inside the Rust contact store; only IDs are returned to
+    /// the Python UI. Base64 searches are case-sensitive, while hex searches are
+    /// case-insensitive and accept an optional 0x prefix.
+    pub(crate) fn search_public_keys(&self, query: &str) -> Vec<String> {
+        let compact_query = query.chars().filter(|value| !value.is_whitespace()).collect::<String>();
+        if compact_query.len() < 8 || compact_query.len() > 4096 {
+            return Vec::new();
+        }
+        let hex_query = compact_query
+            .strip_prefix("0x")
+            .or_else(|| compact_query.strip_prefix("0X"))
+            .unwrap_or(&compact_query)
+            .to_ascii_lowercase();
+
+        self.contacts
+            .values()
+            .filter(|contact| {
+                contact.get_public_keys().into_iter().any(|key| {
+                    let standard = STANDARD.encode(&key.public_key);
+                    let url_safe = URL_SAFE_NO_PAD.encode(&key.public_key);
+                    let hexadecimal = key
+                        .public_key
+                        .iter()
+                        .map(|byte| format!("{:02x}", byte))
+                        .collect::<String>();
+                    standard.contains(&compact_query)
+                        || url_safe.contains(&compact_query)
+                        || hexadecimal.contains(&hex_query)
+                })
+            })
+            .map(|contact| contact.id().to_owned())
+            .collect()
+    }
+
     /// Export a normalized, versioned Majik Contact record as JSON.
     pub(crate) fn export(&self, id: &str) -> Result<String, BridgeError> {
         let contact = self.contacts.get(id).ok_or_else(|| {
