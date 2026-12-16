@@ -238,10 +238,10 @@ def unlock_account_for_signing(context, frame, client, fingerprint, label=None):
         )
         return False
 
-    _show(
-        context, frame, "Majik Key unlocked",
-        "{} is unlocked for this LibreOffice session and ready to sign.".format(account_name),
+    log_diagnostic(
+        "account.sign_unlock.complete fingerprint={!r} can_sign=True".format(fingerprint)
     )
+    return True
     log_diagnostic(
         "account.sign_unlock.complete fingerprint={!r} can_sign=True".format(fingerprint)
     )
