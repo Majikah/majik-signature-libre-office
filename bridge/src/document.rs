@@ -2056,7 +2056,14 @@ mod tests {
 
                 let key = ready_key();
                 let result =
-                    sign_document_detached_with_options(document.to_str().expect("UTF-8 test path"), &key, false, &[], None, None)
+                    sign_document_detached_with_options(
+                        document.to_str().expect("UTF-8 test path"),
+                        &key,
+                        false,
+                        &[],
+                        None,
+                        None,
+                    )
                         .expect("sign detached document");
                 let sidecar = PathBuf::from(result["sidecar_path"].as_str().expect("sidecar path"));
 
@@ -2288,7 +2295,14 @@ mod tests {
         fs::write(&sidecar, b"keep this existing file").expect("write existing sidecar");
 
         let key = ready_key();
-        let error = sign_document_detached_with_options(document.to_str().expect("UTF-8 test path"), &key, false, &[], None, None)
+        let error = sign_document_detached_with_options(
+                        document.to_str().expect("UTF-8 test path"),
+                        &key,
+                        false,
+                        &[],
+                        None,
+                        None,
+                    )
             .expect_err("existing sidecar must not be overwritten");
 
         assert_eq!(error.code, "sidecar_exists");
@@ -2310,7 +2324,14 @@ mod tests {
         symlink(&real, &alias).expect("create symlink");
 
         let key = ready_key();
-        let error = sign_document_detached_with_options(alias.to_str().expect("UTF-8 test path"), &key, false, &[], None, None)
+        let error = sign_document_detached_with_options(
+            alias.to_str().expect("UTF-8 test path"),
+            &key,
+            false,
+            &[],
+            None,
+            None,
+        )
             .expect_err("symlink source must be rejected");
         assert_eq!(error.code, "document_not_regular");
     }
@@ -2328,7 +2349,14 @@ mod tests {
                 fs::write(&document, original).expect("write source document");
 
                 let mut key = ready_key();
-                sign_document_detached_with_options(document.to_str().expect("UTF-8 test path"), &key, false, &[], None, None)
+                sign_document_detached_with_options(
+                        document.to_str().expect("UTF-8 test path"),
+                        &key,
+                        false,
+                        &[],
+                        None,
+                        None,
+                    )
                     .expect("create detached sidecar");
 
                 // Public-key trust material remains available when the account is locked.
@@ -2385,7 +2413,14 @@ mod tests {
                 let document = directory.path().join("trusted-contact.odt");
                 fs::write(&document, b"trusted signer fixture").expect("write document");
                 let mut signer_key = ready_key();
-                sign_document_detached_with_options(document.to_str().expect("UTF-8 test path"), &signer_key, false, &[], None, None)
+                sign_document_detached_with_options(
+                    document.to_str().expect("UTF-8 test path"),
+                    &signer_key,
+                    false,
+                    &[],
+                    None,
+                    None,
+                )
                     .expect("create detached sidecar");
                 signer_key.lock();
                 let trusted = MajikSignature::expected_signer_from_key(&signer_key)
@@ -2593,7 +2628,14 @@ mod tests {
 
                 let key = ready_key();
                 let signed =
-                    sign_document_detached_with_options(document.to_str().expect("UTF-8 document path"), &key, false, &[], None, None)
+                    sign_document_detached_with_options(
+                        document.to_str().expect("UTF-8 document path"),
+                        &key,
+                        false,
+                        &[],
+                        None,
+                        None,
+                    )
                         .expect("create adjacent sidecar");
                 let adjacent_sidecar =
                     PathBuf::from(signed["sidecar_path"].as_str().expect("sidecar path"));
