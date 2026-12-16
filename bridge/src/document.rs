@@ -235,11 +235,10 @@ fn append_signature_to_detached_sidecar(
 ) -> Result<Value, BridgeError> {
     let document_path = resolve_source_path(source_path)?;
     let sidecar = resolve_sidecar_path(sidecar_path)?;
-    let expected_adjacent = sidecar_path_for(&document_path)?;
-    if sidecar != expected_adjacent {
+    if sidecar == document_path {
         return Err(BridgeError::new(
-            "signature_sidecar_mismatch",
-            "Continue signing requires the .mjksig sidecar adjacent to the current Writer document.",
+            "signature_sidecar_is_document",
+            "The selected .mjksig sidecar must be a separate file from the signed document.",
         ));
     }
 
@@ -627,7 +626,8 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
         .map(|item| {
             json!({
                 "signer_id": item.signer_id.clone(),
-                "signed_at": item.signed_at.clone()
+                "signed_at": item.signed_at.clone(),
+                "timestamp_source": "local_system_clock"
             })
         })
         .collect::<Vec<_>>();
@@ -1507,6 +1507,7 @@ fn verify_document_detached_with_history_files(
             "identity_trusted": key_source != "embedded" && valid,
             "algorithms": algorithms,
             "timestamp": timestamp,
+            "timestamp_source": "local_system_clock",
             "content_type": content_type,
             "valid_until": record.to_json().valid_until,
             "revision_version": revision_index.map(|index| versions[index].version),
