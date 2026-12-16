@@ -3,6 +3,8 @@
 import unittest
 from unittest import mock
 
+from majik_signature.bridge_client import BridgeError
+
 from majik_signature.account_ui import (
     _account_label,
     confirmation_phrase_matches,
@@ -100,6 +102,50 @@ class SignUnlockTests(unittest.TestCase):
             )],
         )
         show.assert_not_called()
+
+    def test_wrong_passphrase_uses_concise_feedback_and_displays_attempt_counter(self):
+        client = self.FakeClient({})
+        client.request = lambda operation, **parameters: (_ for _ in ()).throw(
+            BridgeError("unlock_failed", "Wrong passphrase. Attempt 4 of 25; 21 attempts remaining.")
+        )
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "wrong"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(show.call_args.args[2], "Wrong passphrase")
+        self.assertIn("Attempt 4 of 25", show.call_args.args[3])
+        self.assertIn("21 attempts remaining", show.call_args.args[3])
+
+    def test_session_unlock_limit_uses_a_distinct_lockout_message(self):
+        client = self.FakeClient({})
+        client.request = lambda operation, **parameters: (_ for _ in ()).throw(
+            BridgeError(
+                "unlock_attempts_exhausted",
+                "This key has reached 25 incorrect passphrase attempts and is locked for the remainder of this LibreOffice session.",
+            )
+        )
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "any"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(show.call_args.args[2], "Key unlock locked for this session")
+        self.assertIn("25 incorrect passphrase attempts", show.call_args.args[3])
 
     def test_cancelled_unlock_does_not_call_the_bridge(self):
         client = self.FakeClient({})
