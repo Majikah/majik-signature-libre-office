@@ -14,7 +14,7 @@ The extension includes a persistent local key-service bridge, native UNO account
 ## Project goals
 
 - Add a dedicated Majik Signature menu and accessible commands to LibreOffice.
-- Provide first-class Majik Key onboarding and a quick Home-panel selector. The first account is highlighted by default without unlocking it; a double-click persists the default account, and Sign uses the currently highlighted account.
+- Provide first-class Majik Key onboarding and a quick Home-panel selector. The first account is highlighted by default without unlocking it; a double-click sets the active account for the current LibreOffice session, and Sign uses the currently highlighted account.
 - Create or import supported Majik Keys using recovery phrases and existing backup/account formats.
 - Sign the exact saved bytes of a document using the existing Majik Signature Rust SDK.
 - Make detached `.mjksig` signatures the initial default so source documents remain unchanged.
