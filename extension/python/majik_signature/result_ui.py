@@ -363,6 +363,14 @@ def open_verification_result(context, frame, title, lead, identity_line, result)
         ("Expiration", expiry),
         ("Seal", seal_label),
     ]
+    signer_rows = []
+    for item in result.get("signer_status_rows") or []:
+        signer_rows.append((
+            _text(item.get("label") or item.get("signer_id") or "Unknown signer", 42),
+            _text(item.get("status") or "UNKNOWN", 12),
+            _text(item.get("signed_at") or "—", 28),
+            _text(item.get("timestamp_source") or "—", 18),
+        ))
     technical = {
         "summary": lead,
         "verification_result": result,
@@ -374,4 +382,5 @@ def open_verification_result(context, frame, title, lead, identity_line, result)
         status,
         rows,
         technical,
+        signer_rows=signer_rows,
     )
