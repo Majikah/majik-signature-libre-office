@@ -428,7 +428,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 "The copied document bytes were signed."
             )
             reuse_note = (
-                "\n\nThe existing Signed_ document was left unchanged; only its .mjksig sidecar was replaced."
+                "\n\nThe existing Signed_ document was left unchanged; its .mjksig sidecar was created or replaced."
                 if result.get("output_reused_existing")
                 else "\n\nThe original Writer document remains unchanged."
             )
