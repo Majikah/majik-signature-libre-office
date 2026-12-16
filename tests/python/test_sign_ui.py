@@ -89,6 +89,12 @@ class SignWizardConfigurationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     normalize_12h_time(hour, minute, period)
 
+    def test_loaded_sidecar_status_survives_choose_page_refresh(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"sidecar_status_message": ""', source)
+        self.assertIn('state["sidecar_status_message"] = message', source)
+        self.assertIn('dialog.getControl("load_info").setText(state["sidecar_status_message"][:420])', source)
+
     def test_calendar_month_preset_clamps_to_last_day_of_target_month(self):
         now = datetime(2026, 1, 31, 12, 0, tzinfo=timezone(timedelta(hours=8)))
         self.assertEqual(
