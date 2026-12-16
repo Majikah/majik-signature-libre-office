@@ -119,6 +119,24 @@ def _live_listener(callback, operation):
     return ActionListener()
 
 
+def _live_item_listener(callback, operation):
+    """A non-modal UNO item listener for ListBox and CheckBox selection changes."""
+    import unohelper
+    from com.sun.star.awt import XItemListener
+
+    class ItemListener(unohelper.Base, XItemListener):
+        def itemStateChanged(self, event):
+            try:
+                callback()
+            except Exception as error:
+                log_exception("ui.sign_wizard_item.failure operation={!r}".format(operation), error)
+
+        def disposing(self, event):
+            return None
+
+    return ItemListener()
+
+
 def _contact_label(contact):
     label = str(contact.get("label") or "Trusted contact")
     fingerprint = str(contact.get("fingerprint") or "")
@@ -485,9 +503,13 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         "expiry_enabled": update_expiry_controls,
         "expiry_preset": update_expiry_controls,
     }
-    for name in ("back", "next", "expiry_enabled", "expiry_preset"):
+    for name in ("back", "next"):
         dialog.getControl(name).addActionListener(
             _live_listener(callbacks[name], "sign wizard {}".format(name))
+        )
+    for name in ("expiry_enabled", "expiry_preset"):
+        dialog.getControl(name).addItemListener(
+            _live_item_listener(callbacks[name], "sign wizard {}".format(name))
         )
     for name in ("sign", "cancel", "manage_contacts", "seal_existing"):
         dialog.getControl(name).addActionListener(
