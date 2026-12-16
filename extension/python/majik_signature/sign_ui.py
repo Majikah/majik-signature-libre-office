@@ -166,10 +166,17 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     file_size = document_summary.get("size")
     size_line = "{} bytes".format(file_size) if isinstance(file_size, int) else "Size checked when signing"
     choose_text = (
-        "DOCUMENT\n{}\n\nLOCATION\n{}\n\nSIZE\n{}\n\n"
-        "A byte-identical Signed_ copy will be created. The detached .mjksig sidecar "
-        "will be written beside that copy; the source document is not the signing output."
-    ).format(display_name, display_path, size_line)
+        "DOCUMENT\n{}\n\nLOCATION\n{}\n\nSIZE\n{}\n\n{}"
+    ).format(
+        display_name,
+        display_path,
+        size_line,
+        (
+            "An adjacent detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
+            if document_summary.get("has_sidecar") else
+            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original Writer document will not be modified."
+        ),
+    )
     _add_control(
         model, "choose_summary", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 51, 364, 152 if document_summary.get("has_sidecar") else 170, choose_text,
@@ -178,8 +185,15 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     _add_control(
         model, "continue_existing", "com.sun.star.awt.UnoControlCheckBoxModel",
         14, 211, 364, 18, "Continue existing .mjksig envelope (append my signature)",
-        State=1 if document_summary.get("has_sidecar") else 0,
+        State=1 if (document_summary.get("has_sidecar") and document_summary.get("envelope_inspection") and not document_summary["envelope_inspection"].get("is_sealed")) else 0,
+        Enabled=bool(document_summary.get("has_sidecar") and document_summary.get("envelope_inspection") and not document_summary["envelope_inspection"].get("is_sealed")),
         TextColor=INK,
+    )
+    _add_control(
+        model, "seal_existing", "com.sun.star.awt.UnoControlButtonModel",
+        14, 232, 184, 18, "Seal Completed Envelope",
+        Enabled=bool(document_summary.get("can_seal_existing")),
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
 
     _add_control(
@@ -231,8 +245,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     )
     _add_control(
         model, "continue_info", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 153, 360, 48,
-        "The existing envelope retains its issuer-defined expected-signer allowlist. The selected local Majik Key must match an outstanding pending signer. Expected signers cannot be changed after the issuer has signed.",
+        16, 153, 360, 48, "",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
@@ -384,7 +397,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         )
 
     pages = {
-        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing")),
+        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing")),
         1: (
             "STEP 2 OF 4  ·  CONFIGURE",
             (
@@ -416,6 +429,22 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
             dialog.getControl("contacts_empty").setVisible(not append_existing and not bool(contacts))
             dialog.getControl("manage_contacts").setVisible(not append_existing)
             dialog.getControl("continue_info").setVisible(append_existing)
+            inspection = document_summary.get("envelope_inspection") or {}
+            if append_existing:
+                contact_by_fingerprint = {
+                    str(contact.get("fingerprint") or ""): str(contact.get("label") or "Trusted contact")
+                    for contact in contacts
+                }
+                signed = inspection.get("signed_signers") or []
+                pending = inspection.get("pending_signers") or []
+                def format_signer(item, state_label):
+                    signer_id = str(item.get("signer_id") or "unknown")
+                    label = contact_by_fingerprint.get(signer_id, signer_id[:18])
+                    return "{} · {}".format(state_label, label)
+                signer_state = ["SIGNED"] + [format_signer(item, "✓") for item in signed]
+                signer_state += ["PENDING"] + [format_signer(item, "○") for item in pending]
+                dialog.getControl("continue_info").setText("\\n".join(signer_state)[:700])
+            dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
         if page != 1:
             dialog.getControl("config_error").setVisible(False)
 
@@ -457,7 +486,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         dialog.getControl(name).addActionListener(
             _live_listener(callbacks[name], "sign wizard {}".format(name))
         )
-    for name in ("sign", "cancel", "manage_contacts"):
+    for name in ("sign", "cancel", "manage_contacts", "seal_existing"):
         dialog.getControl(name).addActionListener(
             _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
         )
