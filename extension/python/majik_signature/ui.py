@@ -377,8 +377,12 @@ def _center_dialog(dialog, toolkit, parent):
             area = toolkit.getWorkArea()
         except Exception as error:
             log_exception("ui.dialog.work_area_unavailable", error)
+    if area is None:
+        # Preserve verified native bounds when the headless or older toolkit
+        # does not expose a usable owner/work area.
+        return
     x, y = centered_dialog_position(area, bounds.Width, bounds.Height)
-    dialog.setPosSize(x, y, 0, 0, 3)
+    dialog.setPosSize(x, y, bounds.Width, bounds.Height, 15)
     log_diagnostic("ui.dialog.centered x={} y={}".format(x, y))
 
 
