@@ -16,6 +16,7 @@ import os
 
 from .uno_helpers import (
     diagnostic_log_path,
+    diagnostic_log_text,
     log_diagnostic,
     log_exception,
     open_diagnostic_log_directory,
@@ -402,6 +403,75 @@ def open_information(context, frame, title, message):
     _show(context, frame, title, message)
 
 
+def open_information_action(context, frame, title, message, action_label, action_callback):
+    """Show a success message with one explicit follow-up action and a close button."""
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, title, width=280, height=126
+    )
+    _add_control(
+        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 8, 256, 13, "MAJIK SIGNATURE",
+        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+    )
+    _add_control(
+        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 27, 256, 56, str(message)[:1200],
+        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    )
+    _add_control(
+        model, "action", "com.sun.star.awt.UnoControlButtonModel",
+        12, 94, 176, 18, action_label,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _add_control(
+        model, "close", "com.sun.star.awt.UnoControlButtonModel",
+        208, 94, 60, 18, "Close", DefaultButton=True,
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    )
+    _activate_dialog(dialog, model, toolkit, parent)
+    dialog.getControl("action").addActionListener(
+        _listener(dialog, action_callback, context, frame, "success dialog action")
+    )
+    dialog.getControl("close").addActionListener(
+        _listener(dialog, lambda: None, context, frame, "success dialog close")
+    )
+    try:
+        log_diagnostic("ui.success_action.execute.begin title={!r}".format(title))
+        dialog.execute()
+    finally:
+        dialog.dispose()
+
+
+def _copy_diagnostic_log_to_clipboard(context):
+    """Copy the bounded diagnostic text using LibreOffice's system clipboard service."""
+    import uno
+    import unohelper
+    from com.sun.star.datatransfer import XTransferable
+
+    text = diagnostic_log_text()
+    flavor = uno.createUnoStruct("com.sun.star.datatransfer.DataFlavor")
+    flavor.MimeType = "text/plain;charset=utf-16"
+    flavor.HumanPresentableName = "Unicode Text"
+    flavor.DataType = uno.getTypeByName("string")
+
+    class TextTransferable(unohelper.Base, XTransferable):
+        def getTransferData(self, requested_flavor):
+            if not self.isDataFlavorSupported(requested_flavor):
+                raise ValueError("Unsupported clipboard data flavor")
+            return text
+
+        def getTransferDataFlavors(self):
+            return (flavor,)
+
+        def isDataFlavorSupported(self, requested_flavor):
+            return getattr(requested_flavor, "MimeType", "") == flavor.MimeType
+
+    clipboard = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.datatransfer.clipboard.SystemClipboard", context
+    )
+    clipboard.setContents(TextTransferable(), None)
+
+
 def open_error(
     context,
     frame,
@@ -417,46 +487,46 @@ def open_error(
     the dialog closes. Expected operation failures leave that action explicit.
     """
     log_path = diagnostic_log_path()
-    state = {"open_logs": False}
+    state = {"open_logs": False, "copy_logs": False}
     dialog = None
 
     try:
         dialog, model, toolkit, parent = _create_dialog(
-            context, frame, title, width=250, height=207
+            context, frame, title, width=290, height=207
         )
         _add_control(
             model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 8, 226, 13, "MAJIK SIGNATURE  ·  ERROR REPORT",
+            12, 8, 266, 13, "MAJIK SIGNATURE  ·  ERROR REPORT",
             TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
         )
         _add_control(
             model, "heading", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 27, 226, 12, "WE COULDN'T COMPLETE THIS ACTION",
+            12, 27, 266, 12, "WE COULDN'T COMPLETE THIS ACTION",
             TextColor=INK, FontDescriptor=_font_descriptor(10, True),
         )
         _add_control(
             model, "code", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 42, 226, 13, "ERROR CODE   {}".format(error_code),
+            12, 42, 266, 13, "ERROR CODE   {}".format(error_code),
             TextColor=0x9B3426, FontDescriptor=_font_descriptor(10, True),
         )
         _add_control(
             model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 59, 226, 32, str(message)[:900],
+            12, 59, 266, 32, str(message)[:900],
             TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
         )
         _add_control(
             model, "technical_heading", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 96, 226, 11, "TECHNICAL EXPLANATION",
+            12, 96, 266, 11, "TECHNICAL EXPLANATION",
             TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(9, True),
         )
         _add_control(
             model, "technical", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 109, 226, 40, str(technical_details)[:1100],
+            12, 109, 266, 40, str(technical_details)[:1100],
             TextColor=MUTED_INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
         )
         _add_control(
             model, "log_path", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 153, 226, 20,
+            12, 153, 266, 20,
             "DIAGNOSTIC LOG\n{}".format(log_path),
             TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
         )
@@ -469,18 +539,26 @@ def open_error(
             )
         _add_control(
             model, "open_logs", "com.sun.star.awt.UnoControlButtonModel",
-            12, 184, 96, 16, "Open Log Folder",
+            12, 184, 92, 16, "Open Log Folder",
+            BackgroundColor=WARM_SURFACE, TextColor=INK,
+        )
+        _add_control(
+            model, "copy_logs", "com.sun.star.awt.UnoControlButtonModel",
+            112, 184, 92, 16, "Copy Log Text",
             BackgroundColor=WARM_SURFACE, TextColor=INK,
         )
         _add_control(
             model, "close", "com.sun.star.awt.UnoControlButtonModel",
-            184, 184, 54, 16, "Close",
+            224, 184, 54, 16, "Close",
             DefaultButton=True,
             BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
         _activate_dialog(dialog, model, toolkit, parent)
         dialog.getControl("open_logs").addActionListener(
             _listener(dialog, lambda: state.update(open_logs=True))
+        )
+        dialog.getControl("copy_logs").addActionListener(
+            _listener(dialog, lambda: state.update(copy_logs=True))
         )
         dialog.getControl("close").addActionListener(
             _listener(dialog, lambda: None)
@@ -495,6 +573,20 @@ def open_error(
             except Exception as error:
                 log_exception("ui.error_dialog.dispose_failed", error)
 
+    if state["copy_logs"]:
+        try:
+            _copy_diagnostic_log_to_clipboard(context)
+            log_diagnostic("diagnostic_log.copied_to_clipboard")
+        except Exception as error:
+            log_exception("diagnostic_log.copy_failed", error)
+            _show(
+                context,
+                frame,
+                "Could not copy diagnostic log",
+                "LibreOffice could not place the diagnostic text on the clipboard. "
+                "Use Open Log Folder to access the file directly.",
+            )
+
     if state["open_logs"] or auto_open_log_folder:
         try:
             opened_directory = open_diagnostic_log_directory()
@@ -503,7 +595,7 @@ def open_error(
             log_exception("diagnostic_folder.open_failed", error)
 
 
-def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None):
+def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None, about_callback=None):
     """Show the initial Majik Signature command center."""
     dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
@@ -530,9 +622,9 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda: open_information(
             context, frame, "Key management", "The local Rust bridge is not connected.")),
-        "about": lambda: open_information(context, frame, "About Majik Signature",
+        "about": about_callback or (lambda: open_information(context, frame, "About Majik Signature",
             "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"),
+            "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")),
     }
     if sign_document_callback is not None:
         callbacks["sign_document"] = sign_document_callback

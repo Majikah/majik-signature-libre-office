@@ -23,6 +23,7 @@ from .ui import (
     _insert_list_items,
     _show,
     open_error,
+    open_information_action,
 )
 from .uno_helpers import log_diagnostic, log_exception, open_directory, stable_error_code
 
@@ -192,6 +193,23 @@ def _ask_passphrase(context, frame, title, description):
     return first
 
 
+def _show_key_success(context, frame, client, title, message):
+    """Show a completed key operation with a direct key-directory action."""
+    def open_keys():
+        listing = client.request("account_list")
+        directory = listing.get("storage_directory")
+        if not directory:
+            raise BridgeError(
+                "storage_unavailable",
+                "The Rust bridge did not return the local key directory.",
+            )
+        open_directory(directory)
+
+    open_information_action(
+        context, frame, title, message, "Open Key Directory", open_keys
+    )
+
+
 def _create_account(context, frame, client):
     log_diagnostic("account.create.begin")
     values = _form(
@@ -254,8 +272,10 @@ def _create_account(context, frame, client):
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
-        _show(context, frame, "Majik Key created",
-            "Your encrypted local account has been created. The recovery phrase is not stored by this extension.")
+        _show_key_success(
+            context, frame, client, "Majik Key created",
+            "Your encrypted local key has been created. The recovery phrase is not stored by this extension.",
+        )
         return True
     finally:
         passphrase = ""
@@ -304,8 +324,10 @@ def _restore_phrase(context, frame, client):
         fingerprint = account.get("fingerprint") or result.get("fingerprint")
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
-        _show(context, frame, "Majik Key restored",
-            "The phrase was validated and a new encrypted local account was created.")
+        _show_key_success(
+            context, frame, client, "Majik Key restored",
+            "The phrase was validated and a new encrypted local key was created.",
+        )
         return True
     finally:
         mnemonic = ""
@@ -350,6 +372,20 @@ def _import_account(context, frame, client):
     data = None
     encoded = ""
     passphrase = ""
+    values = _form(
+        context, frame, "Import Majik Key",
+        [("label", "Key name / label (optional)", False, "")],
+        width=230,
+        instructions="Choose a display name for this imported key. Leave it blank to keep its existing name.",
+    )
+    if values is None:
+        log_diagnostic("account.import.label_form.cancelled")
+        return False
+    label = values.get("label", "").strip() or None
+    values.clear()
+    if label is not None and len(label) > 256:
+        _show(context, frame, "Key name is too long", "Key names must be 256 characters or fewer.")
+        return False
     try:
         data = _choose_import_file(context, frame)
         if data is None:
@@ -359,7 +395,9 @@ def _import_account(context, frame, client):
         encoded = base64.b64encode(data).decode("ascii")
         try:
             log_diagnostic("bridge.account_import.begin passphrase_supplied=False")
-            result = client.request("account_import", data_base64=encoded)
+            result = client.request(
+                "account_import", data_base64=encoded, label=label
+            )
         except BridgeRemoteError as error:
             if error.code != "new_passphrase_required":
                 raise
@@ -373,7 +411,10 @@ def _import_account(context, frame, client):
                 return False
             log_diagnostic("bridge.account_import.begin passphrase_supplied=True")
             result = client.request(
-                "account_import", data_base64=encoded, new_passphrase=passphrase
+                "account_import",
+                data_base64=encoded,
+                new_passphrase=passphrase,
+                label=label,
             )
         account = result.get("account") or {}
         fingerprint = account.get("fingerprint")
@@ -381,8 +422,10 @@ def _import_account(context, frame, client):
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
-        _show(context, frame, "Majik Key imported",
-            "The account was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.")
+        _show_key_success(
+            context, frame, client, "Majik Key imported",
+            "The key was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.",
+        )
         return True
     finally:
         passphrase = ""
@@ -431,22 +474,24 @@ def _confirm_typed_phrase(context, frame, title, expected, instructions):
 
 
 def _manager_dialog(context, frame, accounts, selected_fingerprint):
-    width, height = 354, 232
+    width, height = 390, 254
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Majik Key accounts", width=width, height=height
     )
     _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 330, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
+        12, 8, 366, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
     _add_control(model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 26, 330, 12, "Manage encrypted local accounts. Deletion works for locked and unlocked keys.",
+        12, 26, 366, 12, "Manage encrypted local keys. Select a key to view its name and available actions.",
         TextColor=INK)
+    _add_control(model, "selected_name", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 42, 366, 12, "SELECTED KEY  ·  No key selected",
+        TextColor=BRAND_ORANGE)
     list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
     list_model.setPropertyValue("Name", "accounts")
-    # List-box model coordinates use AppFont units just like other dialog controls.
     list_model.setPropertyValue("PositionX", 12)
-    list_model.setPropertyValue("PositionY", 42)
-    list_model.setPropertyValue("Width", 330)
-    list_model.setPropertyValue("Height", 95)
+    list_model.setPropertyValue("PositionY", 56)
+    list_model.setPropertyValue("Width", 366)
+    list_model.setPropertyValue("Height", 80)
     _insert_list_items(list_model, (_account_label(item) for item in accounts))
     list_model.setPropertyValue("MultiSelection", False)
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
@@ -455,22 +500,23 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     list_model.setPropertyValue("Border", 1)
     model.insertByName("accounts", list_model)
     _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 44, 330, 25, "No local accounts yet. Create a new key or import a supported backup.",
+        12, 58, 366, 24, "No local accounts yet. Create a new key or import a supported .mjkkey / JSON account.",
         TextColor=MUTED_INK, MultiLine=True)
     actions = (
-        ("create", "Create Key", 12, 146, 52),
-        ("restore", "Enter Phrase", 68, 146, 60),
-        ("import", "Import…", 132, 146, 46),
-        ("select", "Select", 182, 146, 42),
-        ("unlock", "Unlock", 228, 146, 46),
-        ("lock", "Lock", 278, 146, 44),
-        ("refresh", "Refresh", 12, 172, 50),
-        ("delete", "Delete Key", 68, 172, 66),
-        ("delete_all", "Delete All Keys", 140, 172, 82),
-        ("open_directory", "Open Key Directory", 228, 172, 114),
+        ("create", "Create Key", 12, 143, 52),
+        ("restore", "Enter Phrase", 68, 143, 60),
+        ("import", "Import…", 132, 143, 46),
+        ("select", "Select", 182, 143, 42),
+        ("rename", "Rename", 228, 143, 58),
+        ("refresh", "Refresh", 292, 143, 56),
+        ("unlock", "Unlock", 12, 169, 46),
+        ("lock", "Lock", 12, 169, 46),
+        ("delete", "Delete Key", 68, 169, 66),
+        ("delete_all", "Delete All Keys", 140, 169, 82),
+        ("open_directory", "Open Key Directory", 228, 169, 150),
     )
     state = {"action": "close"}
-    requires_account = {"select", "unlock", "lock", "delete"}
+    requires_account = {"select", "unlock", "lock", "delete", "rename"}
     for name, label, x, y, button_width in actions:
         enabled = bool(accounts) if name in requires_account or name == "delete_all" else True
         _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel",
@@ -479,19 +525,44 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
             TextColor=WHITE if name in ("create", "import") else INK)
     _add_control(
         model, "uninstall_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 198, 280, 24,
-        "Removing this extension does not delete these separate local key files.",
+        12, 196, 300, 25,
+        "Keys are stored separately from the extension. They remain on this device when the extension is removed.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        302, 198, 40, 18, "Done", DefaultButton=True,
+        322, 225, 56, 18, "Done", DefaultButton=True,
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
-    actions = actions + (("close", "Done", 302, 198, 40),)
+    actions = actions + (("close", "Done", 322, 225, 56),)
     _activate_dialog(dialog, model, toolkit, parent)
+
+    account_control = dialog.getControl("accounts")
+    selected_name_control = dialog.getControl("selected_name")
+    unlock_control = dialog.getControl("unlock")
+    lock_control = dialog.getControl("lock")
+
+    def sync_selection():
+        try:
+            index = int(account_control.getSelectedItemPos())
+        except Exception:
+            index = -1
+        account = accounts[index] if 0 <= index < len(accounts) else None
+        if account is None:
+            selected_name_control.setText("SELECTED KEY  ·  No key selected")
+            unlock_control.setVisible(False)
+            lock_control.setVisible(False)
+            return
+        label = str(account.get("label") or "Majik Key")
+        fingerprint = str(account.get("fingerprint") or "")
+        selected_name_control.setText(
+            "SELECTED KEY  ·  {}  ·  {}".format(label, fingerprint[:18])
+        )
+        is_locked = bool(account.get("locked"))
+        unlock_control.setVisible(is_locked)
+        lock_control.setVisible(not is_locked)
+
     if accounts:
         selected = next((i for i, a in enumerate(accounts)
                          if a.get("fingerprint") == selected_fingerprint), 0)
-        account_control = dialog.getControl("accounts")
         try:
             account_control.selectItemPos(selected, True)
             log_diagnostic(
@@ -502,8 +573,27 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         except Exception as error:
             log_exception("ui.account_manager.initial_selection_failed", error)
         dialog.getControl("empty").setVisible(False)
+        try:
+            import unohelper
+            from com.sun.star.awt import XItemListener
+
+            class AccountSelectionListener(unohelper.Base, XItemListener):
+                def itemStateChanged(self, event):
+                    sync_selection()
+
+                def disposing(self, event):
+                    return None
+
+            # Keep the UNO proxy alive for the complete lifetime of the modal dialog.
+            selection_listener = AccountSelectionListener()
+            account_control.addItemListener(selection_listener)
+        except Exception as error:
+            log_exception("ui.account_manager.selection_listener_failed", error)
+        sync_selection()
     else:
-        dialog.getControl("accounts").setVisible(False)
+        account_control.setVisible(False)
+        unlock_control.setVisible(False)
+        lock_control.setVisible(False)
 
     for name, _, _, _, _ in actions:
         if name == "close":
@@ -522,7 +612,7 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     )
     selected_index = -1
     try:
-        selected_index = dialog.getControl("accounts").getSelectedItemPos()
+        selected_index = account_control.getSelectedItemPos()
     except Exception as error:
         log_exception("ui.account_manager.selection_read_failed", error)
     dialog.dispose()
@@ -565,8 +655,8 @@ def open_account_manager(context, frame, client):
                 opened = open_directory(directory)
                 _show(
                     context, frame, "Key Directory Opened",
-                    "{}\n\nLocal accounts are stored here as passphrase-encrypted .json files. "
-                    "The .mjkkey format is an encrypted export format, not the at-rest filename. "
+                    "{}\n\nNew local keys are stored here as passphrase-encrypted .mjkkey files. "
+                    "Older encrypted JSON account files remain readable and migrate after a validated binary replacement is written. "
                     "Uninstalling the extension does not remove this directory.".format(opened),
                 )
             except Exception as error:
@@ -636,11 +726,34 @@ def open_account_manager(context, frame, client):
                 imported = _import_account(context, frame, client)
                 log_diagnostic("account.manager.import.complete imported={}".format(imported))
                 continue
-            if action in ("select", "unlock", "lock", "delete") and account is None:
+            if action in ("select", "unlock", "lock", "delete", "rename") and account is None:
                 _show(context, frame, "Select an account", "Choose an account from the list first.")
                 continue
             fingerprint = account.get("fingerprint")
-            if action == "select":
+            if action == "rename":
+                current_label = str(account.get("label") or "")
+                values = _form(
+                    context, frame, "Rename Majik Key",
+                    [("label", "New key name", False, current_label)],
+                    width=230,
+                    instructions="Change the display name shown in the account manager.",
+                )
+                if values is None:
+                    continue
+                new_label = values.get("label", "").strip()
+                values.clear()
+                if not new_label:
+                    _show(context, frame, "Key name required", "Enter a non-empty name for this key.")
+                    continue
+                if len(new_label) > 256:
+                    _show(context, frame, "Key name is too long", "Key names must be 256 characters or fewer.")
+                    continue
+                renamed = client.request(
+                    "account_rename", fingerprint=fingerprint, label=new_label
+                ).get("account", {})
+                _show(context, frame, "Majik Key renamed",
+                    "The key is now named: {}".format(renamed.get("label") or new_label))
+            elif action == "select":
                 client.request("account_select", fingerprint=fingerprint)
                 readiness = client.request("account_readiness", fingerprint=fingerprint).get("account", {})
                 missing = readiness.get("missing_hybrid_signing_keys") or []
