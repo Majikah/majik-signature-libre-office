@@ -100,6 +100,8 @@ pub(crate) enum Operation {
         expected_contact_ids: Vec<String>,
         #[serde(default)]
         valid_until: Option<String>,
+        #[serde(default)]
+        existing_sidecar_path: Option<String>,
     },
     SealDocumentDetached {
         sidecar_path: String,
@@ -345,11 +347,13 @@ pub(crate) fn dispatch(
                 overwrite_sidecar,
                 expected_contact_ids,
                 valid_until,
+                existing_sidecar_path,
             } => store.sign_document_detached(
                 &source_path,
                 overwrite_sidecar,
                 &expected_contact_ids,
                 valid_until.as_deref(),
+                existing_sidecar_path.as_deref(),
             ),
             Operation::SealDocumentDetached { sidecar_path } => {
                 store.seal_document_detached(&sidecar_path)
