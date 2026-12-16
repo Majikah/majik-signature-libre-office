@@ -49,7 +49,7 @@ class PackageOxtTests(unittest.TestCase):
         meta = self.extension / "META-INF" / "manifest.xml"
         meta.parent.mkdir(parents=True, exist_ok=True)
         ET.ElementTree(manifest).write(meta, encoding="utf-8", xml_declaration=True)
-        for name in ("ui.py", "account_ui.py", "bridge_client.py"):
+        for name in ("ui.py", "account_ui.py", "bridge_client.py", "startup_ui.py"):
             _write(self.extension / "python/majik_signature" / name, "# test module\n")
 
         self.bridge = self.root / "majik-signature-office-bridge"
