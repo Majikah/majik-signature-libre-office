@@ -527,6 +527,11 @@ impl AccountStore {
         )
     }
 
+    /// Inspect a detached signature envelope's issuer, signers, and seal readiness.
+    pub(crate) fn inspect_document_detached(&self, sidecar_path: &str) -> Result<Value, BridgeError> {
+        crate::document::inspect_detached_sidecar(sidecar_path)
+    }
+
     /// Seal a detached signature using the selected account's issuer identity.
     pub(crate) fn seal_document_detached(&self, sidecar_path: &str) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
