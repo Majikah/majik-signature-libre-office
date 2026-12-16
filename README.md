@@ -9,7 +9,7 @@ Bring local-first Majik Signature signing and verification into LibreOffice Writ
 
 Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to Writer through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
 
-The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Writer detached signing and verification are implemented for saved local documents. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Writer detached signing and verification are implemented for saved local documents. Signing uses a four-stage Choose → Configure → Review → Sign wizard with expiration presets and Majik Contact expected signers. Expected signers append sequentially to a V2 detached envelope; the original issuer can seal it after all pending signers complete. Compact signing and verification results expose technical envelope details on demand. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
@@ -125,8 +125,8 @@ The supported document extensions and LibreOffice versions will be declared only
 | Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
 | Rust process bridge | Persistent JSONL bridge with account lifecycle, Majik Contact JSON management, Writer detached signing, and identity-mode-aware verification |
 | UNO extension | Native shell with Writer detached signing and verification MVP |
-| Detached signing | Writer local-file signing and non-overwriting .mjksig sidecars implemented |
-| Detached verification | Revision-aware Writer sidecar verification with commitment-only and archive-assisted historical checks, explicit TOFU/account/contact modes, and Majik Contact JSON management |
+| Detached signing | Four-stage Writer wizard, hybrid expected-signer allowlists, expiry presets, sequential V2 signer append, and issuer sealing implemented |
+| Detached verification | Revision-aware Writer sidecar verification with commitment-only and archive-assisted historical checks, TOFU/account/contact modes, and compact results with expandable technical details |
 | `.oxt` packaging and install tests | Linux x86-64, Windows x86-64, and macOS arm64 packaging pipeline merged |
 | Official catalog submission | Not started |
 
