@@ -399,10 +399,13 @@ fn append_signature_to_detached_sidecar(
             "The Writer document does not match the content originally signed by the issuer. Restore the exact signed document before adding another signer.",
         ));
     }
-    envelope = envelope.with_signature(&signature).map_err(|_| {
+    envelope = envelope.with_signature(&signature).map_err(|error| {
         BridgeError::new(
             "expected_signer_not_authorized",
-            "The signature could not be appended under the existing envelope policy.",
+            format!(
+                "The signature could not be appended under the existing envelope policy: {}",
+                error.message()
+            ),
         )
     })?;
 
