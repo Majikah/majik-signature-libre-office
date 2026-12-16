@@ -30,7 +30,7 @@ class PackageOxtTests(unittest.TestCase):
         self.extension.mkdir()
         _write(
             self.extension / "description.xml",
-            '<description xmlns="{}"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/></description>'.format(DESCRIPTION_NS),
+            '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/></description>'.format(DESCRIPTION_NS),
         )
         manifest = ET.Element("manifest:manifest", {
             "xmlns:manifest": MANIFEST_NS,
