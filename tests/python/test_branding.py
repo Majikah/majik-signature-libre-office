@@ -36,10 +36,30 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('os.path.join(package_root, "assets", "icon.png")', UI_SOURCE)
         self.assertIn('Align=1', UI_SOURCE)
 
-    def test_signing_actions_are_disabled_in_dashboard(self):
-        self.assertIn('("sign_document", "Sign Document"', UI_SOURCE)
-        self.assertIn('("verify_document", "Verify Document"', UI_SOURCE)
-        self.assertIn("Enabled=enabled", UI_SOURCE)
+    def test_home_panel_has_a_quick_key_selector_with_soft_orange_highlight(self):
+        self.assertIn('model.insertByName("accounts", list_model)', UI_SOURCE)
+        self.assertIn('HighlightColor', UI_SOURCE)
+        self.assertIn('HighlightTextColor', UI_SOURCE)
+        self.assertIn('0xA25718', UI_SOURCE)
+        self.assertIn('0xFFF5E8', UI_SOURCE)
+        self.assertIn('addMouseListener(account_activation_listener)', UI_SOURCE)
+        self.assertIn('ClickCount', UI_SOURCE)
+
+    def test_brand_and_product_taglines_are_distinct_and_present(self):
+        self.assertIn('Sign. Verify. Trust the Chain.', UI_SOURCE)
+        self.assertIn('Just like Majik.', UI_SOURCE)
+        self.assertIn('Just like Majik.', UI_SOURCE)
+
+    def test_signing_action_uses_highlighted_account_and_is_available_when_locked(self):
+        self.assertIn('sign_document_callback(account.get("fingerprint"))', UI_SOURCE)
+        component = (ROOT / "extension/python/majik_signature/component.py").read_text(encoding="utf-8")
+        self.assertIn('can_sign_document = bool(accounts)', component)
+        self.assertIn('unlock_account_for_signing(', component)
+        self.assertIn('client.request("account_select", fingerprint=fingerprint)', component)
+
+    def test_home_footer_is_user_facing_not_internal_release_status(self):
+        self.assertIn('YOUR KEYS STAY LOCAL', UI_SOURCE)
+        self.assertNotIn('MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA', UI_SOURCE)
 
 
 if __name__ == "__main__":
