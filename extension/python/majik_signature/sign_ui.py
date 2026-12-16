@@ -514,17 +514,17 @@ def open_sign_wizard(
     )
     _add_control(
         model, "add_expected", "com.sun.star.awt.UnoControlButtonModel",
-        67, 360, 150, 21, "Add to Expected Signer",
+        45, 360, 150, 21, "Add to Expected Signer",
         Enabled=False, BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "remove_expected", "com.sun.star.awt.UnoControlButtonModel",
-        225, 360, 180, 21, "Remove from Expected Signer",
+        201, 360, 180, 21, "Remove from Expected Signer",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "clear_expected", "com.sun.star.awt.UnoControlButtonModel",
-        413, 360, 120, 21, "Clear All",
+        389, 360, 164, 21, "Clear Expected Signers",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
