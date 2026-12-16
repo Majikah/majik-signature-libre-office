@@ -12,7 +12,7 @@ The extension reuses the Majik Signature desktop palette:
 | Ink | #272525 | Main text |
 | Muted ink | #514F4F | Supporting text |
 
-The initial shell uses native LibreOffice UNO dialogs. This intentionally avoids a webview, bundled frontend runtime, or a second visual system. Dialog dimensions and controls follow a restrained hierarchy: the Majik icon beside an orange wordmark, short tagline, a warm status panel, and compact action controls. The Home and About panels load `assets/icon.png` from the installed extension package when present. The OXT build script also picks up a repository-root `assets/icon.png` and registers it as `image/png`; the file is optional for builds that do not include the artwork.
+The shell uses native LibreOffice UNO dialogs rather than a webview or a second visual system. The Home panel presents the orange wordmark, the technical product line **“Sign. Verify. Trust the Chain.”**, the brand line **“Just like Majik.”**, a quick local-key selector, a status surface, and compact actions. The About panel carries the same two taglines and a scrollable product/company description. The Home and About panels load `assets/icon.png` from the installed extension package when present. The OXT build script also picks up a repository-root `assets/icon.png` and registers it as `image/png`; the file is optional for builds that do not include the artwork.
 
 ## Typography and Fira Sans
 
@@ -22,14 +22,16 @@ The shell does not bundle Fira Sans in this phase. Bundling a font would require
 
 ## About panel
 
-The About panel uses centered text alignment for the wordmark, tagline, and descriptive copy. When the optional logo asset is packaged, it sits alongside the wordmark; without it, the wordmark is centered across the dialog.
+The About panel uses centered text alignment for the wordmark and taglines, followed by a scrollable description. It identifies the product as a free digital signing and verification platform, explains the local-first and hybrid-signature model, credits the Majikah SDK, and provides concise company, founder, legal, and website information. The extension's version is shown alongside the Apache 2.0 license. When the optional logo asset is packaged, it appears above the wordmark.
 
 ## Current interaction scope
 
-- **Open Majik Signature** opens a branded command-center dialog.
-- **Manage Keys** opens the native account manager backed by the persistent Rust process. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, select accounts, and unlock/lock existing encrypted accounts.
-- **Sign Document** and **Verify Document** are shown as disabled in the dashboard and are intentionally omitted from the menu until those workflows are implemented.
-- **About** displays project identity and pre-alpha status.
+- **Open Majik Signature** opens a branded command center with a local-key selector. The first account is highlighted by default when no account has been selected; this does not unlock it.
+- A single click highlights a key for the next action. A double-click persists it as the selected account. The Sign action always uses the highlighted fingerprint, even before a double-click.
+- **Sign Document** is available when at least one local account exists. If the highlighted account is locked, the extension prompts for its existing passphrase, unlocks it in the current session, confirms hybrid-key readiness, and continues signing. An already-unlocked, ready account proceeds directly.
+- **Manage Keys** opens the native account manager backed by the local key service. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, rename accounts, and unlock/lock existing encrypted accounts.
+- **Verify Document** remains available for saved, unchanged local Writer documents.
+- **About** presents the product and company description, version, Apache 2.0 license, website, and the “Just like Majik.” brand line.
 
 No cryptographic operation is performed by the Python/UNO layer. Key derivation, backup validation, account encryption/storage, and lock/unlock operations remain Rust bridge responsibilities. Python handles dialog state and JSONL transport only.
 
@@ -38,4 +40,4 @@ No cryptographic operation is performed by the Python/UNO layer. Key derivation,
 The Python package uses only the LibreOffice-provided UNO runtime and Python standard library. The current tests are static/unit-level checks and do not replace installation testing inside real LibreOffice builds. Before a release, validate menu registration, dialog property support, font substitution, keyboard navigation, high-DPI behavior, and screen-reader labels on each declared platform.
 
 
-The account manager uses native UNO controls (including the UNO list-box model) and keeps the same warm-paper/orange palette. Form buttons use standard button semantics and the registered action listener owns modal completion and submit-state capture. Form and bridge diagnostics record safe operation checkpoints only; imported file contents, recovery phrases, and passphrases are never logged. Fira Sans is requested for the list and form controls where the host accepts the FontDescriptor. It remains a best-effort font request.
+The account manager and Home selector use native UNO controls (including the UNO list-box model) and keep the same warm-paper/orange palette. The Home selector uses the optional `HighlightColor` and `HighlightTextColor` properties introduced in LibreOffice 7.5; unsupported properties are ignored safely and the host's native selection appearance is used as a fallback. The selected-row palette is a muted deep orange (`#A25718`) with warm cream text (`#FFF5E8`) for legibility. Form buttons use standard button semantics and the registered action listener owns modal completion and submit-state capture. Form and bridge diagnostics record safe operation checkpoints only; imported file contents, recovery phrases, and passphrases are never logged. Fira Sans is requested for the list and form controls where the host accepts the FontDescriptor. It remains a best-effort font request.
