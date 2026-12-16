@@ -294,7 +294,7 @@ pub(crate) fn dispatch(
             Operation::SignDocumentDetached {
                 source_path,
                 overwrite_sidecar,
-            } => store.sign_document_detached(&source_path, overwrite_sidecar)
+            } => store.sign_document_detached(&source_path, overwrite_sidecar),
             Operation::VerifyDocumentDetached {
                 source_path,
                 sidecar_path,
