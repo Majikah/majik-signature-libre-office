@@ -50,7 +50,7 @@ The bridge should use Rust SDK APIs directly for secure, in-memory key operation
 
 Trusted signers are stored as **Majik Contact** identities, not as copies of local Majik Key accounts. The Rust bridge validates imported contact records and contact-card JSON with the `majik-contact` crate, normalizes them to versioned JSON, and stores those records locally under the extension's private data directory. There is no separate contact file format.
 
-The contact manager accepts a Majik Contact JSON record or exported contact-card JSON or a MajikBytes PNG contact card. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
+The contact manager accepts a Majik Contact JSON record, exported contact-card JSON, or a MajikBytes PNG contact card. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
 
 Each document verification begins with an explicit identity choice:
 
@@ -84,8 +84,8 @@ New local LibreOffice vault files use the passphrase-encrypted `.mjkkey` binary 
 - [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary signing and verification implementation.
 - [Majik Signature for TypeScript](https://github.com/Majikah/majik-signature) — companion SDK and protocol reference.
 - [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — primary key creation, account import, unlock, and serialization library.
-- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing
-- [Majik Contact for Rust](https://github.com/Majikah/majik-contact-rs) — versioned contact identities, contact cards, and strict JSON validation. onboarding behavior.
+- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing onboarding behavior.
+- [Majik Contact for Rust](https://github.com/Majikah/majik-contact-rs) — versioned contact identities, contact cards, and strict JSON validation.
 
 This project is an integration adapter, not a new cryptographic implementation or a new language port.
 
