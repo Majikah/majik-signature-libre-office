@@ -1,6 +1,5 @@
 """Four-stage native UNO wizard for detached Writer signing."""
 
-import calendar
 from datetime import datetime, timedelta, timezone
 
 from .ui import (
@@ -46,11 +45,13 @@ def eligible_expected_signer_contacts(contacts):
 
 
 def _add_months(value, months):
+    # Match JavaScript Date.setMonth()/setFullYear() used by the desktop app:
+    # overflow days roll forward into the following month instead of clamping.
     month_index = value.month - 1 + months
     year = value.year + month_index // 12
     month = month_index % 12 + 1
-    day = min(value.day, calendar.monthrange(year, month)[1])
-    return value.replace(year=year, month=month, day=day)
+    first_of_target_month = value.replace(year=year, month=month, day=1)
+    return first_of_target_month + timedelta(days=value.day - 1)
 
 
 def expiration_to_utc(enabled, preset_id, custom_value="", now=None):
