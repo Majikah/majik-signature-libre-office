@@ -382,7 +382,7 @@ fn append_signature_to_detached_sidecar(
         created_by: Some(key.fingerprint().to_string()),
         message: Some("Expected signer signature".to_owned()),
     };
-    envelope.with_file_version(version_entry).map_err(|_| {
+    envelope = envelope.with_file_version(version_entry).map_err(|_| {
         BridgeError::new(
             "signature_revision_append_failed",
             "A new signer revision could not be appended to the V2 envelope.",
