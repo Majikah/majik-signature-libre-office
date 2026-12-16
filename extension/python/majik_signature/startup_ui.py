@@ -6,7 +6,6 @@ from .ui import (
     BRAND_ORANGE,
     INK,
     MUTED_INK,
-    WARM_BACKGROUND,
     _activate_dialog,
     _add_brand_logo,
     _add_control,
@@ -28,10 +27,6 @@ def start_startup_overlay(context, frame, initializer, on_complete):
 
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Starting Majik Signature", width=320, height=212
-    )
-    _add_control(
-        model, "background", "com.sun.star.awt.UnoControlFixedTextModel",
-        0, 0, 320, 212, "", BackgroundColor=WARM_BACKGROUND,
     )
     _add_brand_logo(model, context, "brand_logo", 134, 14, 52)
     _add_control(
