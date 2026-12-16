@@ -35,7 +35,7 @@ use crate::BridgeError;
 const MAX_CONTACTS: usize = 256;
 const MAX_CONTACT_JSON_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONTACT_PNG_RGBA_BYTES: usize = 64 * 1024 * 1024;
-const PNG_SIGNATURE: &[u8; 8] = b"\\x89PNG\\r\\n\\x1a\\n";
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 /// Owns independently added public contact identities. It never stores private keys.
 pub(crate) struct ContactStore {
