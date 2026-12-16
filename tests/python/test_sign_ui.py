@@ -10,6 +10,8 @@ if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
 from majik_signature.sign_ui import (
+    _execute_with_disposal,
+    _wizard_action_callbacks,
     eligible_expected_signer_contacts,
     expiration_to_utc,
 )
@@ -85,6 +87,55 @@ class SignWizardConfigurationTests(unittest.TestCase):
             [contact["id"] for contact in eligible_expected_signer_contacts(contacts)],
             ["alice", "dana"],
         )
+
+
+
+class SignWizardCallbackTests(unittest.TestCase):
+    def test_all_registered_button_callbacks_exist_and_set_expected_actions(self):
+        state = {"action": "cancel"}
+        callbacks = _wizard_action_callbacks(
+            state,
+            go_back=lambda: None,
+            go_next=lambda: None,
+            update_expiry_controls=lambda: None,
+        )
+
+        self.assertTrue(
+            {"back", "next", "sign", "cancel", "manage_contacts",
+             "seal_existing", "expiry_enabled", "expiry_preset"}.issubset(callbacks)
+        )
+
+        expected_actions = {
+            "sign": "sign",
+            "cancel": "cancel",
+            "manage_contacts": "manage_contacts",
+            "seal_existing": "seal_existing",
+        }
+        for callback_name, expected_action in expected_actions.items():
+            with self.subTest(callback=callback_name):
+                state["action"] = "unchanged"
+                callbacks[callback_name]()
+                self.assertEqual(state["action"], expected_action)
+
+
+class SignWizardDialogLifecycleTests(unittest.TestCase):
+    def test_dialog_is_disposed_when_listener_registration_fails(self):
+        class FakeDialog:
+            def __init__(self):
+                self.disposed = False
+
+            def dispose(self):
+                self.disposed = True
+
+        dialog = FakeDialog()
+
+        def fail_during_listener_registration():
+            raise RuntimeError("UNO listener registration failed")
+
+        with self.assertRaisesRegex(RuntimeError, "listener registration failed"):
+            _execute_with_disposal(dialog, fail_during_listener_registration)
+
+        self.assertTrue(dialog.disposed)
 
 
 if __name__ == "__main__":
