@@ -196,7 +196,6 @@ pub(crate) fn sign_document_detached_with_options(
         .or_else(|| envelope_json.signatures.first());
     let signature_timestamp = signer_record.map(|record| record.timestamp.clone());
     let signature_expiry = signer_record.and_then(|record| record.valid_until.clone());
-    let content_hash = signer_record.map(|record| record.content_hash.clone());
     let technical_envelope = serde_json::to_value(&envelope_json).map_err(|_| {
         BridgeError::new(
             "document_signing_failed",
@@ -369,6 +368,7 @@ fn append_signature_to_detached_sidecar(
     };
     let mut streaming = StreamingHashOptions {
         chunk_size: HASH_CHUNK_BYTES,
+        threshold_bytes: 0,
         max_bytes: Some(MAX_DOCUMENT_BYTES),
         total_bytes: Some(document_before.len()),
         cancellation: None,
