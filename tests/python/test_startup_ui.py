@@ -52,6 +52,7 @@ class StartupOverlayTests(unittest.TestCase):
             ),
             patch.object(startup_ui, "_add_control", side_effect=lambda *args, **kwargs: controls.append((args, kwargs))),
             patch.object(startup_ui, "_add_brand_logo"),
+            patch.object(startup_ui, "_font_descriptor", return_value=None),
             patch.object(startup_ui, "_activate_dialog"),
             patch.object(startup_ui.threading, "Thread", ImmediateThread),
             patch.object(
