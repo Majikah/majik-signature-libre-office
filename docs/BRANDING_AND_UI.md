@@ -31,7 +31,7 @@ The About panel uses centered text alignment for the wordmark and taglines, foll
 - **Sign Document** is available when at least one local account exists. If the highlighted account is locked, the extension prompts for its existing passphrase, unlocks it in the current session, confirms hybrid-key readiness, and continues signing. An already-unlocked, ready account proceeds directly.
 - **Manage Keys** opens the native account manager backed by the local key service. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, rename accounts, and unlock/lock existing encrypted accounts.
 - **Verify Document** remains available for saved, unchanged local Writer documents.
-- **About** presents the product and company description, version, Apache 2.0 license, website, and the “Just like Majik.” brand line.
+- **About** presents the product and company description, version, Apache 2.0 license, website, and the “Just like Majik” brand line.
 
 No cryptographic operation is performed by the Python/UNO layer. Key derivation, backup validation, account encryption/storage, and lock/unlock operations remain Rust bridge responsibilities. Python handles dialog state and JSONL transport only.
 
