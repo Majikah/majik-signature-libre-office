@@ -1132,7 +1132,7 @@ const MAX_SIGNATURE_SIDECAR_BYTES: u64 = 16 * 1024 * 1024;
 /// Bound signer-record processing so one sidecar cannot trigger unbounded full-file passes.
 const MAX_SIGNATURE_RECORDS: usize = 32;
 
-/// Verify the adjacent detached sidecar against the exact saved document bytes.
+/// Verify the selected or adjacent detached sidecar against the exact saved document bytes.
 ///
 /// The selected local Majik Key is an independent trust source only for records whose
 /// signer fingerprint matches it. Other signature records are checked against the public
@@ -1296,7 +1296,7 @@ fn verify_document_detached_with_history_files(
     if sidecar_path == path {
         return Err(BridgeError::new(
             "signature_sidecar_is_document",
-            "The selected signature sidecar must be a separate file from the Writer document.",
+            "The selected signature sidecar must be a separate file from the document.",
         ));
     }
     if sidecar_before.len() == 0 || sidecar_before.len() > MAX_SIGNATURE_SIDECAR_BYTES {
