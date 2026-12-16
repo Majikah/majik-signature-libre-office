@@ -4,7 +4,7 @@ This is the local Rust process used by the LibreOffice extension to call the exi
 
 ## Current implementation
 
-The bridge implements the Rust-side Majik Key lifecycle, a four-stage Writer signing wizard, detached V2 signing/verification, sequential expected-signer append, envelope inspection, and issuer sealing:
+The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/verification for saved local LibreOffice documents, sequential expected-signer append, envelope inspection, and issuer sealing:
 
 - Generate 12- and 24-word recovery phrases using Majik Key-supported BIP-39 languages.
 - Create a new encrypted local account from a user-supplied or generated phrase.
@@ -12,18 +12,18 @@ The bridge implements the Rust-side Majik Key lifecycle, a four-stage Writer sig
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
 - List, select, unlock, lock, export, and remove local accounts.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
-- Sign the exact saved bytes of a local Writer document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
+- Sign the exact saved bytes of a supported local Writer, Calc, Impress, or Draw document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
 - Append each outstanding expected signer to the existing detached V2 envelope using bounded-memory reader hashing; verify the document still matches the issuer's original signed bytes before atomically replacing the sidecar.
 - Inspect an existing envelope's issuer and signed/pending signer state without changing it.
 - Seal a completed envelope only when every expected signer has signed and the selected account is the original issuer; create a separate Sealed_ sidecar without overwriting the unsealed original.
-- Verify latest document bytes and historical signer commitments in adjacent `.mjksig` sidecars.
+- Verify latest document bytes and historical signer commitments in adjacent or explicitly selected `.mjksig` sidecars for supported local Writer, Calc, Impress, and Draw documents.
 - Optionally verify retained historical revisions by matching streaming digests to the sidecar revision chain and verifying the associated signatures.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact. When continuing a multi-signer envelope, append to the explicitly selected `.mjksig` path; it may be stored separately from the document.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
 - Store public-only Majik Contact identities independently of local Majik Key accounts; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
 
-Not yet implemented: MajikByte PNG codec, ZIP files containing PNG, Calc/Impress signing or verification, live progress and in-flight cancellation, and OS credential-store integration. The OXT packager and three-target CI matrix are implemented; see `docs/OXT_PACKAGING.md`.
+Not yet implemented: MajikByte PNG account-recovery codec, ZIP files containing PNG, live progress and in-flight cancellation, and OS credential-store integration. The Python document adapter recognizes Writer, Calc, Impress, and Draw; the project owner has confirmed installed signing/verification for Writer and Calc, while Impress and Draw still need interactive validation. OXT packaging tools exist, but the current CI does not build a three-target OXT matrix or run installed-LibreOffice integration tests; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -122,7 +122,7 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 
 ## Detached verification trust
 
-The verify_document_detached operation streams the saved Writer file against its adjacent .mjksig sidecar by default. The optional sidecar_path request field allows an individual recovery attempt to use a user-selected moved or renamed sidecar. The selected path must be a separate regular local file; links/reparse points, special files, and the Writer document itself are rejected. The candidate is still verified cryptographically against the exact saved Writer bytes, and verification never moves or overwrites it. The operation verifies the latest revision's actual bytes and checks older signer records as signed commitments; those historical records are not described as content-verified without their original files. The verify_document_revision_history operation accepts paths selected by the user, streams each retained file using the revision chain's hash algorithms, matches the digest to its signed revision, and verifies the corresponding signature records. The sidecar does not contain old document bytes, so the owner must retain and select prior copies. Historical inputs are bounded to 127 files and 100 GiB aggregate.
+The verify_document_detached operation streams the saved local document against its adjacent .mjksig sidecar by default. The optional sidecar_path request field allows an individual recovery attempt to use a user-selected moved or renamed sidecar. The selected path must be a separate regular local file; links/reparse points, special files, and the document itself are rejected. The candidate is still verified cryptographically against the exact saved document bytes, and verification never moves or overwrites it. The operation verifies the latest revision's actual bytes and checks older signer records as signed commitments; those historical records are not described as content-verified without their original files. The verify_document_revision_history operation accepts paths selected by the user, streams each retained file using the revision chain's hash algorithms, matches the digest to its signed revision, and verifies the corresponding signature records. The sidecar does not contain old document bytes, so the owner must retain and select prior copies. Historical inputs are bounded to 127 files and 100 GiB aggregate.
 
 Verification takes one explicit mode: "tofu" uses only the envelope's embedded keys; "account" uses only the selected local Majik Key account; "contact" uses only the selected trusted contact. Signers that do not match the selected identity can still be cryptographically checked using envelope keys, but are not identity-trusted. The contact manager imports/exports Majik Contact records and card JSON, normalized and stored locally as JSON through the majik-contact crate. It never creates contacts by copying a local account. The bridge rejects any contact whose fingerprint or supported signing public key matches a local account.
 
@@ -151,3 +151,8 @@ The UNO client resolves the installed extension root using LibreOffice's Package
     bridge/bin/macos-aarch64/majik-signature-office-bridge
 
 The build/release process must stage only the binary matching the target package/platform, retain executable permissions on Unix, and include the helper checksum in release metadata. The UNO client does not search PATH or invoke a shell.
+
+
+## Timestamp semantics
+
+Signature and seal timestamps reported by the current integration are generated from the local system clock and include `timestamp_source=local_system_clock`. They are not TSA-attested timestamps. The UI may render them as relative local times with an absolute local date/time tooltip; this changes presentation only and does not change or strengthen the signed timestamp evidence.
