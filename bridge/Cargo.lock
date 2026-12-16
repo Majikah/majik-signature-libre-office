@@ -1044,6 +1044,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
  "zip",
+ "time",
 ]
 
 [[package]]
