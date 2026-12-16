@@ -84,9 +84,17 @@ def _result_dialog(context, frame, title, status, rows, technical, action_label=
 
     technical_text = _technical_payload(technical)
     _add_control(
-        model, "technical", "com.sun.star.awt.UnoControlFixedTextModel",
+        model, "technical", "com.sun.star.awt.UnoControlEditModel",
         14, 188, 378, 82, technical_text,
-        TextColor=INK, MultiLine=True, WordBreak=True,
+        TextColor=INK,
+        BackgroundColor=WARM_SURFACE,
+        Border=1,
+        MultiLine=True,
+        ReadOnly=True,
+        HScroll=True,
+        VScroll=True,
+        AutoHScroll=False,
+        AutoVScroll=True,
     )
     _add_control(
         model, "show_technical", "com.sun.star.awt.UnoControlButtonModel",
