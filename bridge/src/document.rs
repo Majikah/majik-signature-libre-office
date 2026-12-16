@@ -2126,7 +2126,8 @@ mod tests {
                 let received_folder = directory.path().join("received");
                 fs::create_dir_all(&received_folder).expect("create received folder");
                 let sidecar = received_folder.join("issuer-provided.mjksig");
-                fs::rename(adjacent_sidecar, &sidecar).expect("move issuer sidecar to received folder");
+                fs::rename(adjacent_sidecar, &sidecar)
+                    .expect("move issuer sidecar to received folder");
                 let sidecar = sidecar.to_string_lossy().into_owned();
 
                 let original_sidecar_bytes = fs::read(&sidecar).expect("read issuer sidecar");
