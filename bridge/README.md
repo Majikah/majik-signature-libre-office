@@ -77,7 +77,7 @@ Other operations:
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","sidecar_path":"/absolute/local/path/recovered-signature.mjksig"}
     {"protocol_version":1,"op":"verify_document_revision_history","source_path":"/absolute/local/path/report.odt","revision_paths":["/absolute/local/path/report-v1.odt"]}
     {"protocol_version":1,"op":"contact_list"}
-    {"protocol_version":1,"op":"contact_import","data_base64":"<base64-encoded Majik Contact JSON>"}
+    {"protocol_version":1,"op":"contact_import","data_base64":"<base64-encoded Majik Contact JSON or PNG file bytes>"}
     {"protocol_version":1,"op":"contact_export","id":"<contact id>"}
     {"protocol_version":1,"op":"contact_remove","id":"<contact id>"}
     {"protocol_version":1,"op":"verify_document_detached","source_path":"/absolute/local/path/report.odt","verification_mode":"tofu"}
@@ -88,6 +88,8 @@ Other operations:
 ## Import classification
 
 The bridge uses file magic and validated JSON schema rather than filename extension.
+
+Majik Contact imports additionally accept the desktop contact-card PNG format. The bridge validates the MajikBytes v1 PNG sentinel and SHA3-512 footer, extracts the UTF-8 invite string, decodes its Base64 gzip payload with a 16 MiB decompressed JSON cap, and then runs the same strict Majik Contact card/record validator. This is separate from Majik Key account-backup PNG import, which remains unsupported.
 
 | Source | Behavior |
 | --- | --- |
