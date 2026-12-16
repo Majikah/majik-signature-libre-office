@@ -41,6 +41,18 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('"technical", "com.sun.star.awt.UnoControlEditModel"', result_ui)
         self.assertIn("Text=technical_text", result_ui)
 
+    def test_extension_descriptor_declares_a_localized_description_file(self):
+        descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
+        self.assertIn('xlink:href="description/desc_en.txt"', descriptor)
+        description = ROOT / "extension/description/desc_en.txt"
+        self.assertTrue(description.is_file())
+        content = description.read_text(encoding="utf-8")
+        self.assertIn("Ed25519 + ML-DSA-87", content)
+        self.assertIn("saved local Writer documents", content)
+        manifest = (ROOT / "extension/META-INF/manifest.xml").read_text(encoding="utf-8")
+        self.assertIn('manifest:full-path="description/desc_en.txt"', manifest)
+        self.assertIn('manifest:media-type="text/plain"', manifest)
+
     def test_extension_descriptor_declares_the_packaged_png_icon(self):
         descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
         self.assertIn('<icon>', descriptor)
