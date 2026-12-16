@@ -18,12 +18,15 @@ use majik_signature::{MajikSignature, SignatureHandlerRegistry};
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
 const REQUIRED_SIGNING_KEYS: [KeyId; 2] = [KeyId::Ed25519, KeyId::MlDsa87];
+const MAX_UNLOCK_ATTEMPTS: u8 = 25;
 
 /// Owns locked-at-rest account snapshots and in-memory Majik Key objects for one bridge process.
 pub(crate) struct AccountStore {
     root: PathBuf,
     accounts: BTreeMap<String, MajikKey>,
     selected: Option<String>,
+    /// Failed passphrase attempts are kept only for this bridge/LibreOffice session.
+    failed_unlock_attempts: BTreeMap<String, u8>,
     trusted_signers: TrustedSignerStore,
 }
 
@@ -177,6 +180,7 @@ impl AccountStore {
             root,
             accounts,
             selected: None,
+            failed_unlock_attempts: BTreeMap::new(),
             trusted_signers,
         };
 
@@ -371,20 +375,60 @@ impl AccountStore {
         fingerprint: &str,
         passphrase: &str,
     ) -> Result<Value, BridgeError> {
-        let account = self.accounts.get_mut(fingerprint).ok_or_else(|| {
-            BridgeError::new(
+        if !self.accounts.contains_key(fingerprint) {
+            return Err(BridgeError::new(
                 "account_not_found",
                 "The requested local account was not found.",
-            )
-        })?;
-        if account.is_locked() {
-            account.unlock(passphrase).map_err(|_| {
-                BridgeError::new(
-                    "unlock_failed",
-                    "The account could not be unlocked. Check the existing account passphrase.",
-                )
-            })?;
+            ));
         }
+
+        let failed_attempts = self
+            .failed_unlock_attempts
+            .get(fingerprint)
+            .copied()
+            .unwrap_or(0);
+        if failed_attempts >= MAX_UNLOCK_ATTEMPTS {
+            return Err(BridgeError::new(
+                "unlock_attempts_exhausted",
+                "This key has reached 25 incorrect passphrase attempts and is locked for the remainder of this LibreOffice session. Restart LibreOffice to begin a new session.",
+            ));
+        }
+
+        let unlock_failed = {
+            let account = self
+                .accounts
+                .get_mut(fingerprint)
+                .expect("account existence checked above");
+            account.is_locked() && account.unlock(passphrase).is_err()
+        };
+
+        if unlock_failed {
+            let attempts = self
+                .failed_unlock_attempts
+                .entry(fingerprint.to_owned())
+                .or_default();
+            *attempts = attempts.saturating_add(1);
+            let remaining = MAX_UNLOCK_ATTEMPTS.saturating_sub(*attempts);
+            let message = if remaining == 0 {
+                format!(
+                    "Wrong passphrase. Attempt {} of {}. This key is now locked for the remainder of this LibreOffice session.",
+                    attempts, MAX_UNLOCK_ATTEMPTS
+                )
+            } else {
+                format!(
+                    "Wrong passphrase. Attempt {} of {}; {} attempt(s) remaining in this LibreOffice session.",
+                    attempts, MAX_UNLOCK_ATTEMPTS, remaining
+                )
+            };
+            return Err(BridgeError::new("unlock_failed", message));
+        }
+
+        // A successful unlock clears this account's session-only failure counter.
+        self.failed_unlock_attempts.remove(fingerprint);
+        let account = self
+            .accounts
+            .get(fingerprint)
+            .expect("account remains present after unlock");
         Ok(account_summary(account))
     }
 
@@ -401,7 +445,11 @@ impl AccountStore {
     }
 
     /// Signs a saved local document using the currently selected, unlocked hybrid-ready account.
-    pub(crate) fn sign_document_detached(&self, source_path: &str) -> Result<Value, BridgeError> {
+    pub(crate) fn sign_document_detached(
+        &self,
+        source_path: &str,
+        overwrite_sidecar: bool,
+    ) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
             BridgeError::new(
                 "no_account_selected",
@@ -430,7 +478,11 @@ impl AccountStore {
             ));
         }
 
-        crate::document::sign_document_detached(source_path, account)
+        if overwrite_sidecar {
+            crate::document::sign_document_detached_with_overwrite(source_path, account, true)
+        } else {
+            crate::document::sign_document_detached(source_path, account)
+        }
     }
 
     /// Explicitly pins all supported signature public keys from a local account, including when locked.
@@ -654,6 +706,8 @@ impl AccountStore {
             ));
         }
         self.accounts.remove(fingerprint);
+        // Preserve the failure counter even if the account is removed and later
+        // re-imported in this process. Only a fresh bridge session resets it.
         if self.selected.as_deref() == Some(fingerprint) {
             self.selected = None;
         }
@@ -836,6 +890,75 @@ mod tests {
             .get(&fingerprint)
             .expect("reloaded account")
             .is_locked());
+    }
+
+    #[test]
+    fn unlock_failures_are_counted_and_the_account_is_session_locked_at_25() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let account = MajikKey::create(
+            phrase,
+            "correct passphrase",
+            Some("Protected key"),
+            &MajikKeyCreateOptions::default(),
+        )
+        .expect("create test account");
+        let fingerprint = account.fingerprint().to_string();
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        store.insert(account).expect("insert account");
+        store.lock(&fingerprint).expect("lock test account");
+
+        // Seed 24 prior failures to exercise the final attempt without running
+        // Argon2id 25 times in the unit-test suite.
+        store
+            .failed_unlock_attempts
+            .insert(fingerprint.clone(), MAX_UNLOCK_ATTEMPTS - 1);
+
+        let error = store
+            .unlock(&fingerprint, "incorrect passphrase")
+            .expect_err("incorrect passphrase must fail");
+        assert_eq!(error.code, "unlock_failed");
+        assert!(error.message.contains("Attempt 25 of 25"));
+        assert!(error.message.contains("locked for the remainder"));
+
+        let error = store
+            .unlock(&fingerprint, "correct passphrase")
+            .expect_err("session lockout blocks even a correct passphrase");
+        assert_eq!(error.code, "unlock_attempts_exhausted");
+        assert!(error.message.contains("25 incorrect passphrase attempts"));
+
+        assert!(
+            store
+                .accounts
+                .get(&fingerprint)
+                .expect("account")
+                .is_locked(),
+            "the account remains locked after the attempt limit"
+        );
+    }
+
+    #[test]
+    fn successful_unlock_clears_the_session_failure_counter() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let account = MajikKey::create(
+            phrase,
+            "correct passphrase",
+            Some("Protected key"),
+            &MajikKeyCreateOptions::default(),
+        )
+        .expect("create test account");
+        let fingerprint = account.fingerprint().to_string();
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        store.insert(account).expect("insert account");
+        store.lock(&fingerprint).expect("lock test account");
+        store.failed_unlock_attempts.insert(fingerprint.clone(), 3);
+
+        let unlocked = store
+            .unlock(&fingerprint, "correct passphrase")
+            .expect("correct passphrase unlocks account");
+        assert_eq!(unlocked["locked"], false);
+        assert!(!store.failed_unlock_attempts.contains_key(&fingerprint));
     }
 
     #[test]

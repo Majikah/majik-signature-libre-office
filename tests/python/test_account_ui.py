@@ -1,11 +1,15 @@
 """Tests for recovery phrase confirmation logic."""
 
 import unittest
+from unittest import mock
+
+from majik_signature.bridge_client import BridgeError
 
 from majik_signature.account_ui import (
     _account_label,
     confirmation_phrase_matches,
     choose_confirmation_positions,
+    unlock_account_for_signing,
     verify_word_challenge,
 )
 
@@ -60,6 +64,135 @@ class AccountUiTests(unittest.TestCase):
     def test_rejects_unsupported_phrase_lengths(self):
         with self.assertRaises(ValueError):
             choose_confirmation_positions(["word"] * 15, FixedRandom())
+
+
+class SignUnlockTests(unittest.TestCase):
+    class FakeClient:
+        def __init__(self, account):
+            self.account = account
+            self.calls = []
+
+        def request(self, operation, **parameters):
+            self.calls.append((operation, parameters))
+            return {"account": self.account}
+
+    def test_locked_selected_key_is_unlocked_with_its_own_passphrase(self):
+        client = self.FakeClient({
+            "locked": False,
+            "can_sign_with_default_hybrid_profile": True,
+            "missing_hybrid_signing_keys": [],
+        })
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "correct horse"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-2", "Work Key"
+            )
+
+        self.assertTrue(result)
+        self.assertEqual(
+            client.calls,
+            [(
+                "account_unlock",
+                {"fingerprint": "fingerprint-2", "passphrase": "correct horse"},
+            )],
+        )
+        show.assert_not_called()
+
+    def test_wrong_passphrase_uses_concise_feedback_and_displays_attempt_counter(self):
+        client = self.FakeClient({})
+        client.request = lambda operation, **parameters: (_ for _ in ()).throw(
+            BridgeError("unlock_failed", "Wrong passphrase. Attempt 4 of 25; 21 attempts remaining.")
+        )
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "wrong"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(show.call_args.args[2], "Wrong passphrase")
+        self.assertIn("Attempt 4 of 25", show.call_args.args[3])
+        self.assertIn("21 attempts remaining", show.call_args.args[3])
+
+    def test_session_unlock_limit_uses_a_distinct_lockout_message(self):
+        client = self.FakeClient({})
+        client.request = lambda operation, **parameters: (_ for _ in ()).throw(
+            BridgeError(
+                "unlock_attempts_exhausted",
+                "This key has reached 25 incorrect passphrase attempts and is locked for the remainder of this LibreOffice session.",
+            )
+        )
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "any"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+
+        self.assertFalse(result)
+        self.assertEqual(show.call_args.args[2], "Key unlock locked for this session")
+        self.assertIn("25 incorrect passphrase attempts", show.call_args.args[3])
+
+    def test_cancelled_unlock_does_not_call_the_bridge(self):
+        client = self.FakeClient({})
+        with mock.patch(
+            "majik_signature.account_ui._form", return_value=None
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+        self.assertFalse(result)
+        self.assertEqual(client.calls, [])
+
+    def test_empty_passphrase_does_not_attempt_unlock(self):
+        client = self.FakeClient({})
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": ""},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+        self.assertFalse(result)
+        self.assertEqual(client.calls, [])
+        self.assertEqual(show.call_args.args[2], "Passphrase required")
+
+    def test_unlocked_but_incomplete_key_does_not_proceed_to_signing(self):
+        client = self.FakeClient({
+            "locked": False,
+            "can_sign_with_default_hybrid_profile": False,
+            "missing_hybrid_signing_keys": ["ML-DSA-87"],
+        })
+        with (
+            mock.patch(
+                "majik_signature.account_ui._form",
+                return_value={"passphrase": "correct horse"},
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            result = unlock_account_for_signing(
+                object(), None, client, "fingerprint-1", "Personal Key"
+            )
+        self.assertFalse(result)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(show.call_args.args[2], "Key not ready for signing")
 
 
 if __name__ == "__main__":

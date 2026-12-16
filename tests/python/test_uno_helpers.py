@@ -24,6 +24,7 @@ from majik_signature.uno_helpers import (
     open_diagnostic_log_directory,
     open_directory,
     open_file,
+    open_url,
     stable_error_code,
     window_peer_from_frame,
 )
@@ -357,6 +358,23 @@ class UnoFrameHelpersTests(unittest.TestCase):
                 open_file(os.path.join(directory, "missing.txt"))
             with self.assertRaises(FileNotFoundError):
                 open_file(directory)
+
+    def test_open_url_uses_trusted_majikah_https_host(self):
+        url = "https://majikah.solutions/products/majik-signature/download"
+        with patch("majik_signature.uno_helpers.os.name", "nt"):
+            with patch("majik_signature.uno_helpers.os.startfile", create=True) as startfile:
+                self.assertEqual(open_url(url), url)
+        startfile.assert_called_once_with(url)
+
+    def test_open_url_rejects_non_majikah_hosts_and_non_https_schemes(self):
+        for url in (
+            "http://majikah.solutions/products/majik-signature/download",
+            "https://example.invalid/",
+            "https://majikah.solutions@evil.invalid/",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    open_url(url)
 
     def test_diagnostic_log_text_reads_a_bounded_tail(self):
         with tempfile.TemporaryDirectory() as directory:
