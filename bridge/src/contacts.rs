@@ -17,7 +17,6 @@ use base64::{
     Engine as _,
 };
 use flate2::read::GzDecoder;
-use sha3::{Digest, Sha3_512};
 use majik_contact::{
     normalize_majik_contact_card_slice, ContactPublicKeyEntry, MajikContact, MajikContactDataV2,
     MajikContactMeta,
@@ -28,6 +27,7 @@ use majik_signature::{
     MajikSignature, SignatureHandlerRegistry,
 };
 use serde_json::{json, Value};
+use sha3::{Digest, Sha3_512};
 use tempfile::NamedTempFile;
 
 use crate::BridgeError;
@@ -327,10 +327,16 @@ fn decode_majikbytes_png(png_bytes: &[u8]) -> Result<Vec<u8>, BridgeError> {
     let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|_| {
-        BridgeError::new("contact_png_invalid", "The selected contact PNG could not be decoded.")
+        BridgeError::new(
+            "contact_png_invalid",
+            "The selected contact PNG could not be decoded.",
+        )
     })?;
     let output_size = reader.output_buffer_size().ok_or_else(|| {
-        BridgeError::new("contact_png_invalid", "The contact PNG dimensions are invalid or too large.")
+        BridgeError::new(
+            "contact_png_invalid",
+            "The contact PNG dimensions are invalid or too large.",
+        )
     })?;
     if output_size == 0 || output_size > MAX_CONTACT_PNG_RGBA_BYTES {
         return Err(BridgeError::new(
@@ -477,7 +483,9 @@ fn read_png_rgb_bytes(
     }
     let pixel_count = rgba.len() / 4;
     let required_pixels = byte_count.div_ceil(3);
-    let end_pixel = pixel_offset.checked_add(required_pixels).ok_or_else(png_invalid_buffer)?;
+    let end_pixel = pixel_offset
+        .checked_add(required_pixels)
+        .ok_or_else(png_invalid_buffer)?;
     if end_pixel > pixel_count {
         return Err(png_invalid_buffer());
     }
@@ -876,8 +884,8 @@ mod tests {
             .expect("decode checked-in contact PNG fixture");
 
         let directory = tempfile::tempdir().expect("temporary directory");
-        let mut store = ContactStore::open(directory.path().join("contacts"))
-            .expect("open contact store");
+        let mut store =
+            ContactStore::open(directory.path().join("contacts")).expect("open contact store");
         let summary = store
             .import(&png, &BTreeMap::new())
             .expect("import MajikBytes PNG contact card");
