@@ -185,8 +185,8 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     _add_control(
         model, "continue_existing", "com.sun.star.awt.UnoControlCheckBoxModel",
         14, 211, 364, 18, "Continue existing .mjksig envelope (append my signature)",
-        State=1 if (document_summary.get("has_sidecar") and document_summary.get("envelope_inspection") and not document_summary["envelope_inspection"].get("is_sealed")) else 0,
-        Enabled=bool(document_summary.get("has_sidecar") and document_summary.get("envelope_inspection") and not document_summary["envelope_inspection"].get("is_sealed")),
+        State=1 if document_summary.get("can_continue_existing") else 0,
+        Enabled=bool(document_summary.get("can_continue_existing")),
         TextColor=INK,
     )
     _add_control(
@@ -420,6 +420,9 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         dialog.getControl("next").setVisible(page < 3)
         dialog.getControl("sign").setVisible(page == 3)
         dialog.getControl("cancel").setVisible(True)
+        if page == 0:
+            dialog.getControl("continue_existing").setVisible(bool(document_summary.get("can_continue_existing")))
+            dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
         update_expiry_controls()
         if page == 1:
             append_existing = continuing_existing()
