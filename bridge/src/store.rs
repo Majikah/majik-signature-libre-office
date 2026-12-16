@@ -594,6 +594,15 @@ impl AccountStore {
             .collect()
     }
 
+    /// Search public-key material without returning the keys to the Python UI.
+    pub(crate) fn contacts_search_public_keys(&self, query: &str) -> Vec<String> {
+        self.contacts
+            .search_public_keys(query)
+            .into_iter()
+            .filter(|id| self.contacts.validate_not_self(id, &self.accounts).is_ok())
+            .collect()
+    }
+
     /// Export one normalized Majik Contact record as JSON.
     pub(crate) fn export_contact(&self, id: &str) -> Result<String, BridgeError> {
         self.contacts.export(id)
