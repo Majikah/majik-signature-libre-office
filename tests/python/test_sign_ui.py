@@ -83,7 +83,7 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertEqual(normalize_12h_time("13", "00", "PM"), (12, 0))
         self.assertEqual(normalize_12h_time("99", "99", "AM"), (0, 59))
         self.assertEqual(normalize_12h_time("0", "-3", "AM"), (1, 0))
-        self.assertEqual(normalize_12h_time("-4", "60", "PM"), (12, 59))
+        self.assertEqual(normalize_12h_time("-4", "60", "PM"), (13, 59))
 
     def test_custom_12_hour_time_still_rejects_non_numeric_fields_and_invalid_periods(self):
         for hour, minute, period in (
