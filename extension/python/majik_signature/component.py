@@ -607,7 +607,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 if action == "seal_existing":
                     sealed = seal_detached_writer_sidecar(
                         client,
-                        sidecar_path,
+                        document_summary.get("sidecar_path") or sidecar_path,
                         fingerprint,
                     )
                     open_sealing_result(self._context, self._frame, sealed)
