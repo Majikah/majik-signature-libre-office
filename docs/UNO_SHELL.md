@@ -28,18 +28,17 @@ Dashboard, account-manager, recovery-confirmation, and trusted-signer control ca
 ## Manual smoke test target
 
 1. Build/install the extension package in a disposable LibreOffice profile.
-2. Open Writer, Calc, or Impress and locate Majik Signature in the menu bar.
-3. Open the dashboard and verify the warm background, optional icon from `assets/icon.png`, orange wordmark, and text hierarchy.
-4. Open the Home panel with multiple local keys. Confirm the persisted account is highlighted, or the first account is highlighted when there is no persisted selection. Confirm that this default highlight does not unlock a locked key.
-5. Single-click another key and verify the status text follows the highlighted key. Double-click it and verify that it becomes the persisted selected account after reopening Home. The selected row should use a muted orange highlight with warm cream text on supported LibreOffice versions.
-6. With a locked hybrid-ready account highlighted, choose Sign Document. Confirm an unlock prompt appears, a correct passphrase unlocks the selected account, and signing continues without requiring the user to press Sign again. With an already-unlocked key, confirm signing proceeds directly. With an incomplete key, confirm the UI explains what is missing.
-7. Confirm Verify Document is enabled only for a saved, unchanged local Writer document.
-6. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original file bytes remain unchanged, and a second signing attempt does not overwrite that sidecar.
-7. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable messages for signing. For verification, confirm unsaved changes, remote, and non-Writer documents are rejected, while read-only saved Writer files remain verifiable.
-8. Verify a matching local signer is labeled identity-pinned; verify the same sidecar without a matching selected account is labeled integrity-only, not identity-trusted. Tamper with a copy of the Writer document and confirm verification fails.
-9. Open About and verify that the logo (when packaged), wordmark, tagline, and descriptive copy are centered. Close using the button and window close control.
-10. On Windows, test the dashboard, About, Manage Keys, and Trusted Signers dialogs with the default Skia raster renderer. Confirm the log records either the Writer-frame peer or `parent_default=toolkit_desktop`, followed by a positive native dialog size. Test Create Key and Import with both an encrypted account JSON and a mnemonic recovery JSON; confirm each submit either completes with a confirmation or returns a structured error.
-11. Repeat with Fira Sans installed and unavailable; both cases must remain legible.
+2. Open Writer and locate Majik Signature in the menu bar.
+3. Open the Home panel and verify the warm background, optional icon, wordmark, technical tagline, brand tagline, account selector, and footer.
+4. With multiple local keys, confirm the persisted account is highlighted. With no persisted selection, confirm the first account is highlighted and selected without unlocking it.
+5. Single-click a different key: the row should highlight and the status text should reflect that account. Double-click it and reopen Home to confirm it is now the persisted default account. On LibreOffice 7.5+, the selected row should use muted orange with warm cream text; older versions may use their native selection colors.
+6. Highlight a locked, hybrid-ready key and select Sign Document. Confirm the passphrase prompt identifies the selected key. Enter its correct passphrase and verify signing continues without an additional Sign click. Confirm an already-unlocked, ready key proceeds without prompting. Confirm an incomplete key shows a clear readiness explanation.
+7. Open Manage Keys from Home and confirm it opens on the highlighted account. Verify create, restore, import, rename, select, unlock, lock, delete, and Open Key Directory actions.
+8. Sign a saved Writer document. Confirm pending edits are saved, an adjacent .mjksig sidecar is created, the original document bytes remain unchanged, and a second signing attempt does not overwrite the existing Signed_ output or sidecar.
+9. Verify a matching local signer is labeled identity-pinned; verify the same sidecar without a matching selected account is labeled integrity-only, not identity-trusted. Tamper with a copy and confirm verification fails.
+10. Confirm unsaved, read-only, remote, and non-Writer documents produce actionable signing messages. For verification, confirm unsaved changes, remote, and non-Writer documents are rejected while read-only saved Writer files remain verifiable.
+11. Open About and check the logo, two taglines, scrollable product/company copy, extension version, Apache 2.0 license, copyright, and website. Close using the button and window close control.
+12. Repeat on Windows LibreOffice 26.8 with Skia and on the other supported desktop platforms. The headless CI smoke test does not replace these interactive checks.
 
 The packaging workflow installs the OXT and resolves the Home protocol handler through headless LibreOffice on Linux. Signing and detached verification are covered by Rust streaming tests and Python document-adapter tests; interactive GUI validation remains a release gate.
 
