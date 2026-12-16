@@ -36,10 +36,18 @@ Timestamp fields in signing, sealing, and verification results use compact relat
 - A single click selects the account for the current LibreOffice session and immediately updates the status panel. Sign and Manage Keys use that selection; there is no separate double-click action.
 - **Sign Document** is available when at least one local account exists. If the highlighted account is locked, the extension prompts for its existing passphrase, unlocks it in the current session, confirms hybrid-key readiness, and continues signing. An already-unlocked, ready account proceeds directly.
 - **Manage Keys** opens the native account manager backed by the local key service. Users can create 12/24-word keys with a three-word recovery confirmation, restore a phrase, import supported files, rename accounts, and unlock/lock existing encrypted accounts.
-- **Verify Document** remains available for saved, unchanged local Writer documents.
+- **Verify** is available for saved, unchanged local Writer, Calc, Impress, and Draw documents recognized by the adapter.
 - **About** presents the product and company description, version, Apache 2.0 license, website, and the “Just like Majik” brand line. It also links to the desktop download page.
 
 No cryptographic operation is performed by the Python/UNO layer. Key derivation, backup validation, account encryption/storage, and lock/unlock operations remain Rust bridge responsibilities. Python handles dialog state and JSONL transport only.
+
+## Current UI behavior and validation
+
+The shared dialog layer limits each native panel to 80% of LibreOffice's taskbar-aware work area and scales control positions, dimensions, and fonts together when necessary. This keeps footers and wizard actions inside the visible window rather than clipping against the taskbar.
+
+Custom expiry time uses an editable 12-hour input. Hours clamp to 1–12; minutes clamp to 00–59. The dropdown offers five-minute intervals, but users may type any minute value. Result and review timestamps use compact relative labels and expose the absolute local date/time in hover help. The timestamp source remains the local system clock, not a TSA.
+
+The project owner has confirmed live installation and Writer/Calc signing/verification. Impress and Draw remain to be interactively tested. Keyboard-only operation, screen-reader semantics, font scaling, high-DPI layouts, and multi-monitor behavior still need a systematic pass.
 
 ## Compatibility and validation
 
