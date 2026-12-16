@@ -136,7 +136,7 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
     _add_control(
         model, "contact_empty", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 148, 326, 38,
-        "No trusted signer contacts are saved. Import a Majik Contact JSON card to continue.",
+        "No trusted signer contacts are saved. Import a Majik Contact JSON card or PNG contact card to continue.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
