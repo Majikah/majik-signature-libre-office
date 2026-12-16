@@ -106,6 +106,9 @@ pub(crate) enum Operation {
     SealDocumentDetached {
         sidecar_path: String,
     },
+    InspectDocumentDetached {
+        sidecar_path: String,
+    },
     VerifyDocumentDetached {
         source_path: String,
         #[serde(default)]
@@ -357,6 +360,9 @@ pub(crate) fn dispatch(
             ),
             Operation::SealDocumentDetached { sidecar_path } => {
                 store.seal_document_detached(&sidecar_path)
+            }
+            Operation::InspectDocumentDetached { sidecar_path } => {
+                store.inspect_document_detached(&sidecar_path)
             }
             Operation::VerifyDocumentDetached {
                 source_path,
