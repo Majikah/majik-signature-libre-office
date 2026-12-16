@@ -435,7 +435,7 @@ def choose_signed_output_conflict(
     )
     action_text = (
         "Replace only the existing .mjksig sidecar. The Signed_ document itself will remain "
-        "unchanged, and the replacement signature will cover its current bytes."
+        "unchanged, and the new signature will cover its current bytes."
         if sidecar_exists
         else "Create a new .mjksig sidecar for the existing Signed_ document. The document "
         "itself will remain unchanged."
@@ -806,7 +806,7 @@ def open_home(
 
     _add_control(
         model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  DOUBLE-CLICK TO ACTIVATE",
+        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  CLICK TO SELECT",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
 
