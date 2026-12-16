@@ -17,6 +17,7 @@ from majik_signature.ui import (
     open_home,
     open_information,
     open_information_action,
+    choose_signed_output_conflict,
 )
 from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.uno_helpers import (
@@ -37,6 +38,7 @@ from majik_signature.trusted_signer_ui import open_trusted_signer_manager
 from majik_signature.document_actions import (
     DocumentActionError,
     can_verify_active_writer_document,
+    choose_output_directory,
     sign_active_writer_document,
     verify_active_writer_document,
 )
@@ -379,21 +381,64 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 )
                 return
 
-            result = sign_active_writer_document(self._frame, client)
+            try:
+                result = sign_active_writer_document(self._frame, client)
+            except DocumentActionError as error:
+                if error.code != "signed_output_exists":
+                    raise
+                details = error.details
+                existing_output = details.get("signed_output_path")
+                existing_sidecar = details.get("sidecar_path")
+                if not existing_output or not existing_sidecar:
+                    raise
+                choice = choose_signed_output_conflict(
+                    self._context,
+                    self._frame,
+                    existing_output,
+                    existing_sidecar,
+                    bool(details.get("sidecar_exists")),
+                )
+                if choice == "replace":
+                    result = sign_active_writer_document(
+                        self._frame,
+                        client,
+                        existing_output_path=existing_output,
+                        overwrite_sidecar=True,
+                    )
+                elif choice == "folder":
+                    output_directory = choose_output_directory(
+                        self._context,
+                        os.path.dirname(existing_output),
+                    )
+                    if not output_directory:
+                        return
+                    result = sign_active_writer_document(
+                        self._frame,
+                        client,
+                        output_directory=output_directory,
+                    )
+                else:
+                    log_diagnostic("sign.output_conflict.cancelled")
+                    return
+
             output_path = result.get("signed_output_path") or "the Signed_ output copy"
             sidecar = result.get("sidecar_path") or "the adjacent .mjksig sidecar"
             byte_count = result.get("bytes_processed")
             size_text = "{} bytes were signed.".format(byte_count) if isinstance(byte_count, int) else (
                 "The copied document bytes were signed."
             )
+            reuse_note = (
+                "\n\nThe existing Signed_ document was left unchanged; only its .mjksig sidecar was replaced."
+                if result.get("output_reused_existing")
+                else "\n\nThe original Writer document remains unchanged."
+            )
             open_information_action(
                 self._context,
                 self._frame,
                 "Detached signature created",
-                "SIGNED DOCUMENT\n{}\n\nSIGNATURE SIDECAR\n{}\n\n{}\n"
-                "The original Writer document remains unchanged. Verify the matching "
-                "Signed_ document and its .mjksig sidecar.".format(
-                    output_path, sidecar, size_text
+                "SIGNED DOCUMENT\n{}\n\nSIGNATURE SIDECAR\n{}\n\n{}{}\n"
+                "Verify the matching Signed_ document and its .mjksig sidecar.".format(
+                    output_path, sidecar, size_text, reuse_note
                 ),
                 "Open Signed File",
                 lambda: open_file(result.get("signed_output_path")),
