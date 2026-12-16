@@ -1,7 +1,21 @@
-# Extension source
+# LibreOffice Extension Source
 
-This directory is reserved for the LibreOffice UNO extension source.
+This directory contains the runnable UNO extension source, not a placeholder.
 
-Planned contents include `description.xml`, `META-INF/manifest.xml`, `Addons.xcu`, Python UNO command handlers, dialogs, icons, and localization resources.
+## Contents
 
-No runnable extension is present yet. Add the manifest and actual component entry points together, then validate the resulting `.oxt` with LibreOffice's Extension Manager.
+- `Addons.xcu` — Majik Signature menu registration.
+- `ProtocolHandler.xcu` — custom command URL registration.
+- `META-INF/manifest.xml` — configuration, Python component, and executable registrations.
+- `description.xml` and `description/desc_en.txt` — extension metadata and user-facing description.
+- `python/majik_signature/` — UNO protocol handler, native panels, document adapter, local bridge client, and UI helpers.
+
+The package builder places these files at the root of the OXT archive and injects exactly one target-matched Rust bridge executable under `bridge/bin/<os>-<arch>/`.
+
+## Build and validation
+
+For Windows x86-64, use [scripts/build-windows.ps1](../scripts/build-windows.ps1). For other targets, compile the Rust bridge for the target first and pass the matching binary to [scripts/package_oxt.py](../scripts/package_oxt.py).
+
+See [OXT packaging](../docs/OXT_PACKAGING.md), [UNO shell](../docs/UNO_SHELL.md), and [Building on Windows](../docs/BUILDING_ON_WINDOWS.md).
+
+The current CI runs Rust and Python/UNO unit checks on Windows and Ubuntu. It does not currently build the full OXT target matrix or execute the installed-LibreOffice integration scripts. The project owner has confirmed that the installed extension signs and verifies Writer and Calc documents; Impress and Draw still require interactive validation.
