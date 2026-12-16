@@ -1,4 +1,4 @@
-"""Validate and sign the active, saved local Writer document."""
+"""Validate and sign supported saved local LibreOffice documents."""
 
 import os
 import stat
@@ -6,6 +6,88 @@ from urllib.parse import urljoin, urlsplit
 
 from .bridge_client import BridgeError
 from .uno_helpers import window_peer_from_frame
+
+
+SUPPORTED_DOCUMENT_SERVICES = (
+    ("writer", "com.sun.star.text.TextDocument"),
+    ("calc", "com.sun.star.sheet.SpreadsheetDocument"),
+    ("impress", "com.sun.star.presentation.PresentationDocument"),
+    ("draw", "com.sun.star.drawing.DrawingDocument"),
+)
+MAX_DOCUMENT_BYTES = 100 * 1024 * 1024 * 1024
+MAX_SIGNATURE_SIDECAR_BYTES = 16 * 1024 * 1024
+
+
+def supported_document_module(document):
+    """Return the LibreOffice module for a supported, byte-signable local document."""
+    if document is None:
+        return None
+    for module, service_name in SUPPORTED_DOCUMENT_SERVICES:
+        try:
+            if document.supportsService(service_name):
+                return module
+        except Exception:
+            continue
+    return None
+
+
+def _validate_local_document_file(path):
+    """Require a non-symlink local regular file within the bridge's size limit."""
+    if not os.path.isabs(path):
+        raise DocumentActionError(
+            "invalid_document_path",
+            "LibreOffice returned an invalid local document path.",
+        )
+    try:
+        metadata = os.lstat(path)
+    except OSError:
+        raise DocumentActionError(
+            "document_not_found",
+            "The saved document could not be found at its local path.",
+        )
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise DocumentActionError(
+            "document_not_regular",
+            "Only regular local document files can be signed or verified.",
+        )
+    if metadata.st_size > MAX_DOCUMENT_BYTES:
+        raise DocumentActionError(
+            "document_too_large",
+            "The document exceeds the 100 GiB signing and verification limit.",
+        )
+    return metadata
+
+
+def _validate_selected_signature_sidecar(path):
+    """Validate an explicitly selected .mjksig sidecar without requiring adjacency."""
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise DocumentActionError(
+            "invalid_signature_sidecar_path",
+            "Choose an absolute local path to a .mjksig signature file.",
+        )
+    if not path.lower().endswith(".mjksig"):
+        raise DocumentActionError(
+            "signature_sidecar_extension_invalid",
+            "The selected file must use the .mjksig extension.",
+        )
+    try:
+        metadata = os.lstat(path)
+    except OSError:
+        raise DocumentActionError(
+            "signature_sidecar_missing",
+            "The selected .mjksig file could not be found.",
+        )
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise DocumentActionError(
+            "signature_sidecar_not_regular",
+            "The selected .mjksig file must be a regular local file.",
+        )
+    if metadata.st_size <= 0 or metadata.st_size > MAX_SIGNATURE_SIDECAR_BYTES:
+        raise DocumentActionError(
+            "signature_sidecar_size_invalid",
+            "The selected .mjksig file is empty or exceeds the 16 MiB limit.",
+        )
+    return metadata
 
 
 class DocumentActionError(RuntimeError):
@@ -58,7 +140,7 @@ def _remove_partial_copy_if_owned(destination_path, destination_identity):
 
 
 def create_signed_output_copy(source_path, destination_directory=None):
-    """Copy a saved Writer document byte-for-byte to a new Signed_ path without overwriting.
+    """Copy a saved LibreOffice document byte-for-byte to a new Signed_ path without overwriting.
 
     The copy is created with exclusive file creation, streamed in bounded chunks, flushed,
     and checked against the source file's identity and metadata before it is accepted.
@@ -289,7 +371,7 @@ def sign_active_writer_document(
     the file without following the final symlink and owns the signing/sidecar operation.
     """
     if frame is None:
-        raise DocumentActionError("no_active_document", "Open a Writer document before signing.")
+        raise DocumentActionError("no_active_document", "Open a Writer, Calc, Impress, or Draw document before signing.")
 
     try:
         controller = frame.getController()
@@ -299,33 +381,30 @@ def sign_active_writer_document(
     if document is None:
         raise DocumentActionError("no_active_document", "The active Writer document could not be accessed.")
 
-    try:
-        is_writer = bool(document.supportsService("com.sun.star.text.TextDocument"))
-    except Exception:
-        is_writer = False
-    if not is_writer:
+    module = supported_document_module(document)
+    if module is None:
         raise DocumentActionError(
             "unsupported_document_module",
-            "Detached signing is currently available for Writer documents only.",
+            "Detached signing supports saved Writer, Calc, Impress, and Draw documents. Open a supported LibreOffice document.",
         )
 
     try:
         if not document.hasLocation():
             raise DocumentActionError(
                 "unsaved_document",
-                "Save this Writer document to a local file before signing.",
+                "Save this document to a local file before signing.",
             )
         if document.isReadonly():
             raise DocumentActionError(
                 "read_only_document",
-                "This Writer document is read-only. Save an editable local copy before signing.",
+                "This document is read-only. Save an editable local copy before signing.",
             )
     except DocumentActionError:
         raise
     except Exception:
         raise DocumentActionError(
             "document_state_unavailable",
-            "LibreOffice could not determine whether the Writer document can be saved.",
+            "LibreOffice could not determine whether the document can be saved.",
         )
 
     try:
@@ -334,7 +413,7 @@ def sign_active_writer_document(
     except Exception:
         raise DocumentActionError(
             "save_failed",
-            "LibreOffice could not save the Writer document. Resolve the save error and retry.",
+            "LibreOffice could not save the document. Resolve the save error and retry.",
         )
 
     try:
@@ -345,7 +424,7 @@ def sign_active_writer_document(
     if parsed.scheme.lower() != "file" or parsed.netloc.lower() not in ("", "localhost"):
         raise DocumentActionError(
             "local_file_required",
-            "Only saved local Writer documents can be signed. Remote and cloud URLs are not supported.",
+            "Only saved local documents are supported. Remote and cloud URLs are not supported.",
         )
 
     try:
@@ -354,50 +433,17 @@ def sign_active_writer_document(
     except Exception:
         raise DocumentActionError(
             "local_file_required",
-            "LibreOffice could not resolve the Writer document to a local file path.",
+            "LibreOffice could not resolve the document to a local file path.",
         )
 
-    if not os.path.isabs(source_path):
-        raise DocumentActionError(
-            "invalid_document_path",
-            "LibreOffice returned an invalid local document path.",
-        )
-    try:
-        metadata = os.lstat(source_path)
-    except OSError:
-        raise DocumentActionError(
-            "document_not_found",
-            "The saved Writer document could not be found at its local path.",
-        )
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-        raise DocumentActionError(
-            "document_not_regular",
-            "Only regular local Writer document files can be signed.",
-        )
+    metadata = _validate_local_document_file(source_path)
 
-    # Continue-signing mode is explicitly selected for a document that already has
-    # a detached envelope. It signs the exact current file and appends to its adjacent
-    # sidecar; it does not create a nested Signed_Signed_ copy.
+    # An explicitly loaded sidecar can live in a separate folder. Rust independently
+    # checks its envelope policy and proves that the open document bytes match the issuer.
     if existing_sidecar_path is not None:
-        expected_sidecar = source_path + ".mjksig"
-        if (
-            not isinstance(existing_sidecar_path, str)
-            or not os.path.isabs(existing_sidecar_path)
-            or os.path.normcase(os.path.abspath(existing_sidecar_path))
-            != os.path.normcase(os.path.abspath(expected_sidecar))
-        ):
-            raise DocumentActionError(
-                "signature_sidecar_mismatch",
-                "Continue signing requires the .mjksig sidecar adjacent to the active Writer document.",
-            )
-        existing_metadata = _validate_existing_signed_output(source_path)
-        if not os.path.isfile(expected_sidecar):
-            raise DocumentActionError(
-                "signature_sidecar_missing",
-                "The adjacent .mjksig sidecar could not be found.",
-            )
+        existing_metadata = _validate_selected_signature_sidecar(existing_sidecar_path)
         signed_output_path = source_path
-        copied_bytes = existing_metadata.st_size
+        copied_bytes = metadata.st_size
     elif existing_output_path is not None:
         existing_metadata = _validate_existing_signed_output(existing_output_path)
         signed_output_path = existing_output_path
@@ -432,45 +478,74 @@ def sign_active_writer_document(
     return result
 
 
-def seal_detached_writer_sidecar(client, sidecar_path):
-    """Ask the local Rust bridge to seal a detached Writer signature into a new sidecar."""
-    if not isinstance(sidecar_path, str) or not os.path.isabs(sidecar_path):
+def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None):
+    """Seal only a completed envelope when the selected account is its original issuer."""
+    _validate_selected_signature_sidecar(sidecar_path)
+    if not selected_fingerprint:
+        listing = client.request("account_list")
+        selected_fingerprint = listing.get("selected_fingerprint")
+    if not selected_fingerprint:
         raise DocumentActionError(
-            "invalid_signature_sidecar_path",
-            "The detached signature sidecar must be an absolute local file path.",
+            "no_account_selected",
+            "Select the original issuer's Majik Key account before sealing.",
         )
+
     try:
-        metadata = os.lstat(sidecar_path)
-    except OSError:
+        inspection = client.request("inspect_document_detached", sidecar_path=sidecar_path)
+    except BridgeError as error:
         raise DocumentActionError(
-            "signature_sidecar_missing",
-            "The detached signature sidecar could not be found.",
+            error.code,
+            error.message,
         )
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+
+    if inspection.get("is_sealed") is True:
         raise DocumentActionError(
-            "signature_sidecar_not_regular",
-            "Only a regular local detached signature sidecar can be sealed.",
+            "signature_already_sealed",
+            "This .mjksig envelope is already sealed. No additional seal is needed.",
         )
+    issuer = str(inspection.get("issuer_signer_id") or "")
+    if not issuer:
+        raise DocumentActionError(
+            "signature_issuer_missing",
+            "This envelope does not contain a valid issuer identity and cannot be sealed.",
+        )
+    if issuer != selected_fingerprint:
+        raise DocumentActionError(
+            "seal_issuer_required",
+            "Only the original issuer's Majik Key can seal this envelope. Select the issuer account and try again.",
+        )
+    pending = int(inspection.get("pending_signer_count") or 0)
+    if pending:
+        raise DocumentActionError(
+            "seal_signers_pending",
+            "This multi-signature envelope still has {} expected signer(s) pending. It can be sealed after they have signed.".format(pending),
+        )
+    if inspection.get("can_be_sealed") is not True:
+        raise DocumentActionError(
+            "signature_not_eligible_for_sealing",
+            "This signature envelope is not eligible for sealing.",
+        )
+
     try:
         result = client.request("seal_document_detached", sidecar_path=sidecar_path)
-    except BridgeError:
-        raise
+    except BridgeError as error:
+        raise DocumentActionError(error.code, error.message)
     if not isinstance(result, dict) or result.get("sealed") is not True:
         raise DocumentActionError(
             "sealing_failed",
-            "The Rust bridge did not confirm that the detached signature was sealed.",
+            "The local bridge did not confirm that the detached signature was sealed.",
         )
     return result
 
 
 def can_verify_active_writer_document(frame):
-    """Return whether the active frame appears to be a saved, unchanged local Writer document."""
+    """Return whether the active frame is a saved, unchanged supported LibreOffice file."""
     if frame is None:
         return False
     try:
         controller = frame.getController()
         document = controller.getModel() if controller else None
-        if document is None or not document.supportsService("com.sun.star.text.TextDocument"):
+        if supported_document_module(document) is None:
             return False
         if not document.hasLocation() or document.isModified():
             return False
@@ -686,27 +761,33 @@ def _choose_signature_sidecar(context, current_path):
                 "The selected sidecar is empty or exceeds the 16 MiB verification limit.",
             )
 
-        normalized = os.path.normcase(os.path.realpath(selected_path))
-        current_normalized = os.path.normcase(os.path.realpath(current_path))
-        if normalized == current_normalized:
-            raise DocumentActionError(
-                "signature_sidecar_is_document",
-                "The Writer document cannot also be selected as its signature sidecar.",
-            )
-        try:
-            if os.path.samefile(selected_path, current_path):
+        if current_path:
+            normalized = os.path.normcase(os.path.realpath(selected_path))
+            current_normalized = os.path.normcase(os.path.realpath(current_path))
+            if normalized == current_normalized:
                 raise DocumentActionError(
                     "signature_sidecar_is_document",
-                    "The Writer document cannot also be selected as its signature sidecar.",
+                    "The document cannot also be selected as its signature sidecar.",
                 )
-        except OSError:
-            pass
+            try:
+                if os.path.samefile(selected_path, current_path):
+                    raise DocumentActionError(
+                        "signature_sidecar_is_document",
+                        "The document cannot also be selected as its signature sidecar.",
+                    )
+            except OSError:
+                pass
         return selected_path
     finally:
         try:
             picker.dispose()
         except Exception:
             pass
+
+
+def choose_signature_sidecar(context, current_path=None):
+    """Open an explicit .mjksig picker, independent of any adjacent-sidecar naming."""
+    return _choose_signature_sidecar(context, current_path or "")
 
 
 def _result_may_have_the_wrong_sidecar(result):
@@ -790,7 +871,7 @@ def verify_active_writer_document(
         contact_id,
     )
     if frame is None:
-        raise DocumentActionError("no_active_document", "Open a Writer document before verifying.")
+        raise DocumentActionError("no_active_document", "Open a Writer, Calc, Impress, or Draw document before verifying.")
 
     try:
         controller = frame.getController()
@@ -800,26 +881,23 @@ def verify_active_writer_document(
     if document is None:
         raise DocumentActionError("no_active_document", "The active Writer document could not be accessed.")
 
-    try:
-        is_writer = bool(document.supportsService("com.sun.star.text.TextDocument"))
-    except Exception:
-        is_writer = False
-    if not is_writer:
+    module = supported_document_module(document)
+    if module is None:
         raise DocumentActionError(
             "unsupported_document_module",
-            "Detached verification is currently available for Writer documents only.",
+            "Detached verification supports saved Writer, Calc, Impress, and Draw documents.",
         )
 
     try:
         if not document.hasLocation():
             raise DocumentActionError(
                 "unsaved_document",
-                "Save this Writer document to a local file before verifying its signature.",
+                "Save this document to a local file before verifying its signature.",
             )
         if document.isModified():
             raise DocumentActionError(
                 "unsaved_changes",
-                "This Writer document has unsaved changes. Save it before verifying the adjacent .mjksig sidecar.",
+                "This document has unsaved changes. Save it before verifying its detached .mjksig sidecar.",
             )
     except DocumentActionError:
         raise
@@ -837,7 +915,7 @@ def verify_active_writer_document(
     if parsed.scheme.lower() != "file" or parsed.netloc.lower() not in ("", "localhost"):
         raise DocumentActionError(
             "local_file_required",
-            "Only saved local Writer documents can be verified. Remote and cloud URLs are not supported.",
+            "Only saved local documents are supported. Remote and cloud URLs are not supported.",
         )
 
     try:
@@ -849,23 +927,7 @@ def verify_active_writer_document(
             "LibreOffice could not resolve the Writer document to a local file path.",
         )
 
-    if not os.path.isabs(source_path):
-        raise DocumentActionError(
-            "invalid_document_path",
-            "LibreOffice returned an invalid local document path.",
-        )
-    try:
-        metadata = os.lstat(source_path)
-    except OSError:
-        raise DocumentActionError(
-            "document_not_found",
-            "The saved Writer document could not be found at its local path.",
-        )
-    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-        raise DocumentActionError(
-            "document_not_regular",
-            "Only regular local Writer document files can be verified.",
-        )
+    _validate_local_document_file(source_path)
 
     selected_sidecar_path = None
     verification_parameters = {"source_path": source_path}
