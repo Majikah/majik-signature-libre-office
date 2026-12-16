@@ -99,7 +99,7 @@ pub(crate) fn sign_document_detached_with_options(
         mode: Some(BatchSignModeV2::Separate),
         continue_on_error: false,
         expected_signers: (!expected_signers.is_empty()).then(|| expected_signers.to_vec()),
-        valid_until: validated_expiry,
+        valid_until: validated_expiry.clone(),
         ..Default::default()
     };
     let mut inputs = [StreamingBatchFileInputV2 {
@@ -438,7 +438,7 @@ fn append_signature_to_detached_sidecar(
         )
     })?;
     write_sidecar_replace(&sidecar, &output)?;
-    output.zeroize();
+    drop(output);
 
     let updated_info = envelope.get_envelope_info();
     let signatories = updated_info.signatories.as_ref();
