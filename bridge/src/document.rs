@@ -116,10 +116,10 @@ pub(crate) fn sign_document_detached_with_options(
         Some(&signing_options),
         &mut streaming,
     )
-    .map_err(|_| {
+    .map_err(|error| {
         BridgeError::new(
             "document_signing_failed",
-            "Majik Signature could not sign the saved document. Check the file and key, then try again.",
+            format!("Majik Signature could not sign the saved document: {}", error.message()),
         )
     })?;
 
