@@ -91,7 +91,7 @@ def _validate_selected_signature_sidecar(path):
 
 
 class DocumentActionError(RuntimeError):
-    """Safe user-facing failure raised by the Writer document adapter."""
+    """Safe user-facing failure raised by the LibreOffice document adapter."""
 
     def __init__(self, code, message, details=None):
         self.code = code
@@ -365,7 +365,7 @@ def sign_active_writer_document(
     valid_until=None,
     existing_sidecar_path=None,
 ):
-    """Save the active Writer document, then ask the Rust bridge for detached signing.
+    """Save the active LibreOffice document, then ask the Rust bridge for detached signing.
 
     Python performs document and URL validation only. The Rust bridge independently opens
     the file without following the final symlink and owns the signing/sidecar operation.
@@ -379,7 +379,7 @@ def sign_active_writer_document(
     except Exception:
         document = None
     if document is None:
-        raise DocumentActionError("no_active_document", "The active Writer document could not be accessed.")
+        raise DocumentActionError("no_active_document", "The active LibreOffice document could not be accessed.")
 
     module = supported_document_module(document)
     if module is None:
@@ -777,6 +777,7 @@ def _choose_signature_sidecar(context, current_path):
                     )
             except OSError:
                 pass
+        _validate_selected_signature_sidecar(selected_path)
         return selected_path
     finally:
         try:
@@ -858,9 +859,9 @@ def verify_active_writer_document(
     account_fingerprint=None,
     contact_id=None,
 ):
-    """Verify the saved Writer document against exactly one explicitly selected identity.
+    """Verify the saved LibreOffice document against exactly one explicitly selected identity.
 
-    Verification does not store/save or otherwise mutate the Writer document. The user
+    Verification does not store/save or otherwise mutate the open document. The user
     must save any pending edits first so the bytes LibreOffice displays match the bytes
     the Rust bridge verifies. TOFU uses envelope keys only; self and contact modes send
     only the selected account fingerprint or contact ID to the bridge.
@@ -904,7 +905,7 @@ def verify_active_writer_document(
     except Exception:
         raise DocumentActionError(
             "document_state_unavailable",
-            "LibreOffice could not determine whether the Writer document has unsaved changes.",
+            "LibreOffice could not determine whether the document has unsaved changes.",
         )
 
     try:
@@ -924,7 +925,7 @@ def verify_active_writer_document(
     except Exception:
         raise DocumentActionError(
             "local_file_required",
-            "LibreOffice could not resolve the Writer document to a local file path.",
+            "LibreOffice could not resolve the document to a local file path.",
         )
 
     _validate_local_document_file(source_path)
