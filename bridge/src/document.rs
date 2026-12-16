@@ -499,6 +499,106 @@ fn validate_valid_until(value: &str) -> Result<String, BridgeError> {
     Ok(value.to_owned())
 }
 
+/// Inspect a detached sidecar without exposing any private key material.
+pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, BridgeError> {
+    let path = resolve_sidecar_path(sidecar_path)?;
+    let mut file = open_source_file(&path)?;
+    let before = file
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    validate_regular_file(&before)?;
+    if before.len() == 0 || before.len() > MAX_SIGNATURE_SIDECAR_BYTES {
+        return Err(BridgeError::new(
+            "signature_sidecar_size_invalid",
+            "The selected signature sidecar is empty or exceeds the 16 MiB limit.",
+        ));
+    }
+    let mut bytes = Vec::with_capacity(before.len() as usize);
+    (&mut file)
+        .take(MAX_SIGNATURE_SIDECAR_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    let after = file
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    let current = open_source_file(&path)?;
+    let after_path = current
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    if bytes.len() as u64 != before.len()
+        || !same_file_identity(&before, &after)
+        || !same_file_identity(&before, &after_path)
+        || !same_file_state(&before, &after)
+        || !same_file_state(&before, &after_path)
+    {
+        return Err(BridgeError::new(
+            "signature_sidecar_changed",
+            "The detached signature sidecar changed while it was being inspected.",
+        ));
+    }
+
+    let envelope = MajikSignatureEnvelopeV2::from_mjksig(&bytes).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_invalid",
+            "The selected file is not a valid supported Majik Signature sidecar.",
+        )
+    })?;
+    let info = envelope.get_envelope_info();
+    let signed = info
+        .signatories
+        .as_ref()
+        .map(|signatories| signatories.signed.clone())
+        .unwrap_or_default();
+    let pending = info
+        .signatories
+        .as_ref()
+        .map(|signatories| signatories.pending.clone())
+        .unwrap_or_default();
+    let signed_signers = signed
+        .iter()
+        .map(|item| json!({
+            "signer_id": item.signer_id,
+            "signed_at": item.signed_at
+        }))
+        .collect::<Vec<_>>();
+    let pending_signers = pending
+        .iter()
+        .map(|item| json!({
+            "signer_id": item.signer_id
+        }))
+        .collect::<Vec<_>>();
+    let technical_info = serde_json::to_value(&info).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_invalid",
+            "The envelope inspection summary could not be serialized.",
+        )
+    })?;
+    let technical_envelope = serde_json::to_value(envelope.to_json()).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_invalid",
+            "The envelope inspection data could not be serialized.",
+        )
+    })?;
+    let issuer_signer_id = info.issuer.as_ref().map(|issuer| issuer.signer_id.clone());
+    Ok(json!({
+        "inspected": true,
+        "sidecar_path": path.to_string_lossy().as_ref(),
+        "is_sealed": info.is_sealed,
+        "issuer_signer_id": issuer_signer_id,
+        "signature_count": info.signature_count,
+        "signed_signers": signed_signers,
+        "pending_signers": pending_signers,
+        "pending_signer_count": pending.len(),
+        "can_be_sealed": !info.is_sealed && pending.is_empty() && issuer_signer_id.is_some(),
+        "seal_integrity": info.seal_integrity,
+        "technical": {
+            "protocol_version": envelope.version(),
+            "envelope_info": technical_info,
+            "envelope": technical_envelope
+        }
+    }))
+}
+
 /// Seal a detached sidecar into a separate Sealed_ sidecar, preserving the original.
 pub(crate) fn seal_document_detached(
     sidecar_path: &str,
