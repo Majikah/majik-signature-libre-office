@@ -163,6 +163,42 @@ def _set_visible(dialog, names, visible):
             pass
 
 
+
+def _wizard_action_callbacks(state, go_back, go_next, update_expiry_controls):
+    """Build every button/item callback used by the Writer signing wizard."""
+
+    def finish():
+        state["action"] = "sign"
+
+    def cancel():
+        state["action"] = "cancel"
+
+    def manage():
+        state["action"] = "manage_contacts"
+
+    def seal_existing():
+        state["action"] = "seal_existing"
+
+    return {
+        "back": go_back,
+        "next": go_next,
+        "sign": finish,
+        "cancel": cancel,
+        "manage_contacts": manage,
+        "seal_existing": seal_existing,
+        "expiry_enabled": update_expiry_controls,
+        "expiry_preset": update_expiry_controls,
+    }
+
+
+def _execute_with_disposal(dialog, callback):
+    """Dispose a native dialog even when listener registration or execution fails."""
+    try:
+        return callback()
+    finally:
+        dialog.dispose()
+
+
 def open_sign_wizard(context, frame, document_summary, account, contacts):
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
     contacts = eligible_expected_signer_contacts(contacts)
@@ -487,39 +523,28 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         state["page"] = max(0, state["page"] - 1)
         update_page()
 
-    def finish():
-        state["action"] = "sign"
-        dialog.endExecute()
+    callbacks = _wizard_action_callbacks(
+        state, go_back, go_next, update_expiry_controls
+    )
 
-    def manage():
-        state["action"] = "manage_contacts"
-        dialog.endExecute()
+    def execute_wizard():
+        # Keep all listener registration inside the disposal guard. UNO can raise
+        # while registering a listener, before the modal execute loop is entered.
+        for name in ("back", "next"):
+            dialog.getControl(name).addActionListener(
+                _live_listener(callbacks[name], "sign wizard {}".format(name))
+            )
+        for name in ("expiry_enabled", "expiry_preset"):
+            dialog.getControl(name).addItemListener(
+                _live_item_listener(callbacks[name], "sign wizard {}".format(name))
+            )
+        for name in ("sign", "cancel", "manage_contacts", "seal_existing"):
+            dialog.getControl(name).addActionListener(
+                _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
+            )
 
-    callbacks = {
-        "back": go_back,
-        "next": go_next,
-        "sign": finish,
-        "cancel": lambda: state.update(action="cancel"),
-        "manage_contacts": manage,
-        "expiry_enabled": update_expiry_controls,
-        "expiry_preset": update_expiry_controls,
-    }
-    for name in ("back", "next"):
-        dialog.getControl(name).addActionListener(
-            _live_listener(callbacks[name], "sign wizard {}".format(name))
-        )
-    for name in ("expiry_enabled", "expiry_preset"):
-        dialog.getControl(name).addItemListener(
-            _live_item_listener(callbacks[name], "sign wizard {}".format(name))
-        )
-    for name in ("sign", "cancel", "manage_contacts", "seal_existing"):
-        dialog.getControl(name).addActionListener(
-            _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
-        )
-
-    try:
         update_page()
         dialog.execute()
         return dict(state)
-    finally:
-        dialog.dispose()
+
+    return _execute_with_disposal(dialog, execute_wizard)
