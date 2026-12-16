@@ -143,6 +143,16 @@ class BridgeClient:
         """Return the cached bridge capabilities after the first successful request."""
         return self._capabilities
 
+    @property
+    def is_ready(self):
+        """Whether the initialized bridge process is still alive and reusable."""
+        process = self._process
+        return (
+            self._capabilities is not None
+            and process is not None
+            and process.poll() is None
+        )
+
     def request(self, operation, **parameters):
         """Send one operation and return its result object."""
         if not isinstance(operation, str) or not operation:
