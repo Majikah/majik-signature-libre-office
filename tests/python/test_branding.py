@@ -38,8 +38,10 @@ class BrandingTests(unittest.TestCase):
 
     def test_verification_technical_payload_uses_edit_control_text_property(self):
         result_ui = (ROOT / "extension/python/majik_signature/result_ui.py").read_text(encoding="utf-8")
-        self.assertIn('"technical", "com.sun.star.awt.UnoControlEditModel"', result_ui)
-        self.assertIn("Text=technical_text", result_ui)
+        self.assertIn('"technical_table_heading"', result_ui)
+        self.assertIn('"technical_field_header"', result_ui)
+        self.assertIn('"technical_value_header"', result_ui)
+        self.assertIn("def _technical_table_rows(", result_ui)
 
     def test_extension_descriptor_declares_a_localized_description_file(self):
         descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
@@ -48,7 +50,7 @@ class BrandingTests(unittest.TestCase):
         self.assertTrue(description.is_file())
         content = description.read_text(encoding="utf-8")
         self.assertIn("Ed25519 with ML-DSA-87", content)
-        self.assertIn("saved local Writer documents", content)
+        self.assertIn("saved local Writer, Calc, Impress, and Draw documents", content)
         manifest = (ROOT / "extension/META-INF/manifest.xml").read_text(encoding="utf-8")
         self.assertIn('manifest:full-path="description/desc_en.txt"', manifest)
         self.assertIn('manifest:media-type="text/plain"', manifest)
@@ -74,11 +76,19 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('HighlightTextColor', UI_SOURCE)
         self.assertIn('0xD9944D', UI_SOURCE)
         self.assertIn('0xFFF5E8', UI_SOURCE)
-        self.assertIn('SELECT AN ACCOUNT  ·  CLICK TO SELECT', UI_SOURCE)
+        self.assertIn('"SELECT AN ACCOUNT"', UI_SOURCE)
         self.assertIn('account_select_callback(fingerprint)', UI_SOURCE)
         self.assertNotIn('XMouseListener', UI_SOURCE)
         self.assertNotIn('ClickCount', UI_SOURCE)
         self.assertNotIn('DOUBLE-CLICK', UI_SOURCE)
+
+    def test_home_primary_actions_use_sign_verify_seal_in_one_row(self):
+        for label in ('"sign_document", "Sign"', '"verify_document", "Verify"', '"seal_document", "Seal"'):
+            self.assertIn(label, UI_SOURCE)
+        self.assertIn('"manage_keys", "Manage Keys"', UI_SOURCE)
+        self.assertIn('"manage_trust", "Manage Contacts"', UI_SOURCE)
+        self.assertIn('"about", "About"', UI_SOURCE)
+        self.assertIn('def _seal_signature(', (ROOT / "extension/python/majik_signature/component.py").read_text(encoding="utf-8"))
 
     def test_brand_and_product_taglines_are_distinct_and_present(self):
         self.assertIn('Sign. Verify. Trust the Chain.', UI_SOURCE)
@@ -86,7 +96,7 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('"Just like Majik"', UI_SOURCE)
 
     def test_signing_action_uses_highlighted_account_and_is_available_when_locked(self):
-        self.assertIn('sign_document_callback(account.get("fingerprint"))', UI_SOURCE)
+        self.assertIn('callbacks["sign_document"](fingerprint)', UI_SOURCE)
         component = (ROOT / "extension/python/majik_signature/component.py").read_text(encoding="utf-8")
         self.assertIn('can_sign_document = bool(accounts)', component)
         self.assertIn('unlock_account_for_signing(', component)

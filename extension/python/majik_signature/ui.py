@@ -15,6 +15,8 @@ EXTENSION_VERSION = "0.1.10"
 HOME_HIGHLIGHT_COLOR = 0xD9944D
 HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
 DESKTOP_DOWNLOAD_URL = "https://majikah.solutions/products/majik-signature/download"
+DIALOG_MAX_WORK_AREA_RATIO = 0.80
+_DIALOG_LAYOUT_SCALES = {}
 
 import os
 
@@ -51,7 +53,19 @@ def _font_descriptor(height=10, bold=False):
     return descriptor
 
 
+def _scaled_font_descriptor(descriptor, scale):
+    """Scale a fresh UNO FontDescriptor alongside its dialog's control geometry."""
+    if descriptor is None or scale >= 1.0:
+        return descriptor
+    try:
+        descriptor.Height = max(6, int(round(float(descriptor.Height) * scale)))
+    except Exception:
+        pass
+    return descriptor
+
+
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
+    scale = float(_DIALOG_LAYOUT_SCALES.get(id(dialog_model), 1.0))
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
     required_geometry = (
@@ -61,6 +75,10 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
         ("Height", height),
     )
     for property_name, property_value in required_geometry:
+        if scale < 1.0:
+            property_value = int(round(float(property_value) * scale))
+            if property_name in ("Width", "Height"):
+                property_value = max(1, property_value)
         if not _set(control, property_name, property_value):
             raise RuntimeError(
                 "LibreOffice rejected required dialog control geometry property {!r}.".format(
@@ -70,9 +88,15 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     if label:
         _set(control, "Label", label)
     for key, value in properties.items():
+        if key == "FontDescriptor":
+            value = _scaled_font_descriptor(value, scale)
         _set(control, key, value)
     if "FontDescriptor" not in properties:
-        _set(control, "FontDescriptor", _font_descriptor())
+        _set(
+            control,
+            "FontDescriptor",
+            _scaled_font_descriptor(_font_descriptor(), scale),
+        )
     dialog_model.insertByName(name, control)
     return control
 
@@ -160,6 +184,20 @@ def _appfont_size_to_pixels(toolkit, width, height):
     return pixel_width, pixel_height
 
 
+def dialog_layout_scale(work_area, pixel_width, pixel_height, max_ratio=DIALOG_MAX_WORK_AREA_RATIO):
+    """Return a downscale factor that leaves a margin inside the usable desktop area."""
+    if work_area is None or pixel_width <= 0 or pixel_height <= 0:
+        return 1.0
+    area_width = int(getattr(work_area, "Width", 0) or 0)
+    area_height = int(getattr(work_area, "Height", 0) or 0)
+    if area_width <= 0 or area_height <= 0:
+        return 1.0
+    ratio = min(1.0, max(0.1, float(max_ratio)))
+    max_width = area_width * ratio
+    max_height = area_height * ratio
+    return max(0.1, min(1.0, max_width / float(pixel_width), max_height / float(pixel_height)))
+
+
 def _report_action_error(context, frame, operation, error):
     """Show a user-visible report when a nested UNO control callback fails."""
     code = stable_error_code("ui", "ACTION_CALLBACK")
@@ -226,10 +264,23 @@ def _create_dialog(context, frame, title, width=190, height=142):
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
-    # UnoControlDialogModel geometry uses Map AppFont units, not 1/100 mm.
-    if not _set(dialog_model, "Width", width):
+
+    # Dialog-model dimensions use Map AppFont units. Compute the layout scale
+    # from the taskbar-aware desktop work area before creating any controls.
+    layout_scale = 1.0
+    try:
+        work_area = toolkit.getWorkArea()
+        requested_pixels = _appfont_size_to_pixels(toolkit, width, height)
+        layout_scale = dialog_layout_scale(work_area, *requested_pixels)
+    except Exception as error:
+        log_exception("ui.dialog.work_area_scale_unavailable", error)
+    scaled_width = max(1, int(round(width * layout_scale)))
+    scaled_height = max(1, int(round(height * layout_scale)))
+    _DIALOG_LAYOUT_SCALES[id(dialog_model)] = layout_scale
+
+    if not _set(dialog_model, "Width", scaled_width):
         raise RuntimeError("LibreOffice rejected the required dialog width.")
-    if not _set(dialog_model, "Height", height):
+    if not _set(dialog_model, "Height", scaled_height):
         raise RuntimeError("LibreOffice rejected the required dialog height.")
 
     model_width = int(dialog_model.getPropertyValue("Width"))
@@ -249,8 +300,13 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     log_diagnostic(
-        "ui.create_dialog.services_ready parent_peer={} requested_size={}x{}".format(
-            parent is not None, width, height
+        "ui.create_dialog.services_ready parent_peer={} requested_size={}x{} layout_scale={:.3f} actual_size={}x{}".format(
+            parent is not None,
+            width,
+            height,
+            layout_scale,
+            scaled_width,
+            scaled_height,
         )
     )
     return dialog, dialog_model, toolkit, parent
@@ -345,6 +401,8 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         )
     )
     _center_dialog(dialog, toolkit, parent)
+    _DIALOG_LAYOUT_SCALES.pop(id(dialog_model), None)
+
 
 def centered_dialog_position(area, window_width, window_height):
     """Return a centered native-window origin for an (x, y, width, height) work area."""
@@ -362,21 +420,20 @@ def centered_dialog_position(area, window_width, window_height):
 
 
 def _center_dialog(dialog, toolkit, parent):
-    """Center dialogs within their owning LibreOffice window or desktop work area."""
+    """Center dialogs within the usable desktop area, excluding reserved taskbar space."""
     bounds = dialog.getPosSize()
     area = None
-    if parent is not None:
+    try:
+        area = toolkit.getWorkArea()
+    except Exception as error:
+        log_exception("ui.dialog.work_area_unavailable", error)
+    if area is None and parent is not None:
         try:
             parent_bounds = parent.getPosSize()
             if parent_bounds.Width > 0 and parent_bounds.Height > 0:
                 area = parent_bounds
         except Exception as error:
             log_exception("ui.dialog.center_parent_unavailable", error)
-    if area is None:
-        try:
-            area = toolkit.getWorkArea()
-        except Exception as error:
-            log_exception("ui.dialog.work_area_unavailable", error)
     if area is None:
         # Preserve verified native bounds when the headless or older toolkit
         # does not expose a usable owner/work area.
@@ -801,72 +858,58 @@ def open_home(
     manage_keys_callback=None,
     sign_document_callback=None,
     verify_document_callback=None,
+    seal_document_callback=None,
     manage_trust_callback=None,
     about_callback=None,
     accounts=None,
     selected_fingerprint=None,
     account_select_callback=None,
 ):
-    """Show the Majik Signature command center with a quick local-key selector."""
+    """Show the Majik command center with one primary action row and stacked utilities."""
     accounts = list(accounts or [])
-    width, height = 238, 263
+    width, height = 302, 282
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Majik Signature", width=width, height=height
     )
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
-    if has_logo:
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 12, 168, 15, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 30, 168, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
-        )
-        _add_control(
-            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 43, 168, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
-        )
-    else:
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 8, 214, 15, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 26, 214, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
-        )
-        _add_control(
-            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 39, 214, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
-        )
+    brand_x = 58 if has_logo else 12
+    brand_width = 232 if has_logo else 278
+    _add_control(
+        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 12, brand_width, 15, "MAJIK SIGNATURE",
+        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
+    )
+    _add_control(
+        model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 30, brand_width, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
+    )
+    _add_control(
+        model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 43, brand_width, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
+    )
 
     _add_control(
         model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  CLICK TO SELECT",
+        12, 58, 278, 11, "SELECT AN ACCOUNT",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
 
     list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
     list_model.setPropertyValue("Name", "accounts")
     list_model.setPropertyValue("PositionX", 12)
-    list_model.setPropertyValue("PositionY", 70)
-    list_model.setPropertyValue("Width", 214)
-    list_model.setPropertyValue("Height", 53)
+    list_model.setPropertyValue("PositionY", 72)
+    list_model.setPropertyValue("Width", 278)
+    list_model.setPropertyValue("Height", 44)
     list_model.setPropertyValue("MultiSelection", False)
-    list_model.setPropertyValue("LineCount", 3)
+    list_model.setPropertyValue("LineCount", 2)
     list_model.setPropertyValue(
         "HelpText",
-        "Click an account to select it. Sign and Manage Keys use the selected account.",
+        "Choose the local Majik Key used by Sign and Seal.",
     )
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
     list_model.setPropertyValue("FontDescriptor", _font_descriptor())
     list_model.setPropertyValue("Border", 1)
-    # These optional selected-row colors are supported by LibreOffice 7.5+.
-    # The guarded setter keeps older LibreOffice builds usable with native defaults.
     _set(list_model, "HighlightColor", HOME_HIGHLIGHT_COLOR)
     _set(list_model, "HighlightTextColor", HOME_HIGHLIGHT_TEXT_COLOR)
     _insert_list_items(list_model, (_home_account_label(item) for item in accounts))
@@ -874,24 +917,25 @@ def open_home(
 
     _add_control(
         model, "key_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 72, 214, 42,
-        "No local keys yet. Create or import a Majik Key to sign documents.",
+        12, 73, 278, 40,
+        "No local keys yet. Create or import a Majik Key to enable signing and sealing.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 129, 214, 31, status_text or (
+        12, 122, 278, 32, status_text or (
             "LOCAL SIGNING  ·  PRIVATE KEYS STAY ON THIS DEVICE"
         ),
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     actions = (
-        ("manage_keys", "Manage Keys", 12, 168, 102, 19, True),
-        ("sign_document", "Sign Document", 120, 168, 106, 19, sign_document_callback is not None),
-        ("verify_document", "Verify Document", 12, 193, 102, 19, verify_document_callback is not None),
-        ("about", "About", 120, 193, 106, 19, True),
-        ("manage_trust", "Manage Trusted Contacts", 12, 218, 214, 19, manage_trust_callback is not None),
+        ("sign_document", "Sign", 12, 165, 88, 24, sign_document_callback is not None),
+        ("verify_document", "Verify", 107, 165, 88, 24, verify_document_callback is not None),
+        ("seal_document", "Seal", 202, 165, 88, 24, seal_document_callback is not None),
+        ("manage_keys", "Manage Keys", 12, 198, 133, 22, True),
+        ("manage_trust", "Manage Contacts", 157, 198, 133, 22, manage_trust_callback is not None),
+        ("about", "About", 101, 229, 100, 22, True),
     )
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda fingerprint=None: open_information(
@@ -905,23 +949,31 @@ def open_home(
         callbacks["sign_document"] = sign_document_callback
     if verify_document_callback is not None:
         callbacks["verify_document"] = verify_document_callback
+    if seal_document_callback is not None:
+        callbacks["seal_document"] = seal_document_callback
     if manage_trust_callback is not None:
         callbacks["manage_trust"] = manage_trust_callback
 
     for name, label, x, y, button_width, button_height, enabled in actions:
+        primary = name in ("sign_document", "verify_document", "seal_document")
+        background = BRAND_ORANGE if name == "sign_document" and enabled else WARM_SURFACE
+        foreground = WHITE if name == "sign_document" and enabled else (
+            INK if enabled else MUTED_INK
+        )
         _add_control(
             model, name, "com.sun.star.awt.UnoControlButtonModel",
             x, y, button_width, button_height, label,
             Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
-            TextColor=WHITE if enabled else MUTED_INK,
+            BackgroundColor=background if enabled or primary else WARM_SURFACE,
+            TextColor=foreground,
+            DefaultButton=name == "sign_document",
         )
 
     _add_control(
         model, "footer", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 244, 214, 11,
+        12, 260, 278, 11,
         "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
-        TextColor=MUTED_INK,
+        TextColor=MUTED_INK, Align=1,
     )
 
     try:
@@ -972,7 +1024,6 @@ def open_home(
                     def disposing(self, event):
                         return None
 
-                # Keep the UNO listener proxy alive for as long as the modal dialog is open.
                 account_selection_listener = HomeAccountSelectionListener()
                 account_control.addItemListener(account_selection_listener)
             except Exception as error:
@@ -986,25 +1037,34 @@ def open_home(
             account = current_account()
             return account.get("fingerprint") if account else None
 
-        def run_manage_keys():
+        def require_selected_key(action):
             fingerprint = selected_fingerprint_for_action()
-            manager_callback = callbacks["manage_keys"]
-            manager_callback(fingerprint)
-
-        def run_sign():
-            account = current_account()
-            if account is None:
+            if not fingerprint:
                 open_information(
                     context, frame, "Select a Majik Key",
-                    "Create or import a key, then select it here before signing."
+                    "Create or import a local Majik Key, then select it before {}.".format(action),
                 )
-                return
-            sign_document_callback(account.get("fingerprint"))
+                return None
+            return fingerprint
+
+        def run_manage_keys():
+            callbacks["manage_keys"](selected_fingerprint_for_action())
+
+        def run_sign():
+            fingerprint = require_selected_key("signing")
+            if fingerprint:
+                callbacks["sign_document"](fingerprint)
+
+        def run_seal():
+            fingerprint = require_selected_key("sealing")
+            if fingerprint:
+                callbacks["seal_document"](fingerprint)
 
         action_callbacks = {
-            "manage_keys": run_manage_keys,
             "sign_document": run_sign,
             "verify_document": callbacks.get("verify_document"),
+            "seal_document": run_seal,
+            "manage_keys": run_manage_keys,
             "manage_trust": callbacks.get("manage_trust"),
             "about": callbacks["about"],
         }

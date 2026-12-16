@@ -235,11 +235,10 @@ fn append_signature_to_detached_sidecar(
 ) -> Result<Value, BridgeError> {
     let document_path = resolve_source_path(source_path)?;
     let sidecar = resolve_sidecar_path(sidecar_path)?;
-    let expected_adjacent = sidecar_path_for(&document_path)?;
-    if sidecar != expected_adjacent {
+    if sidecar == document_path {
         return Err(BridgeError::new(
-            "signature_sidecar_mismatch",
-            "Continue signing requires the .mjksig sidecar adjacent to the current Writer document.",
+            "signature_sidecar_is_document",
+            "The selected .mjksig sidecar must be a separate file from the signed document.",
         ));
     }
 
@@ -416,7 +415,7 @@ fn append_signature_to_detached_sidecar(
     .map_err(|_| {
         BridgeError::new(
             "document_signing_failed",
-            "The selected expected signer could not sign the current Writer document.",
+            "The selected expected signer could not sign the current document.",
         )
     })?;
     if !signature
@@ -426,7 +425,7 @@ fn append_signature_to_detached_sidecar(
     {
         return Err(BridgeError::new(
             "document_content_mismatch",
-            "The Writer document does not match the content originally signed by the issuer. Restore the exact signed document before adding another signer.",
+            "The selected document does not match the content originally signed by the issuer. Open the exact file originally signed before adding another signer.",
         ));
     }
     envelope = envelope.with_signature(&signature).map_err(|error| {
@@ -464,7 +463,7 @@ fn append_signature_to_detached_sidecar(
     {
         return Err(BridgeError::new(
             "document_or_sidecar_changed",
-            "The Writer document or signature sidecar changed while the new signer was being added. No replacement was written.",
+            "The document or signature sidecar changed while the new signer was being added. No replacement was written.",
         ));
     }
 
@@ -627,7 +626,8 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
         .map(|item| {
             json!({
                 "signer_id": item.signer_id.clone(),
-                "signed_at": item.signed_at.clone()
+                "signed_at": item.signed_at.clone(),
+                "timestamp_source": "local_system_clock"
             })
         })
         .collect::<Vec<_>>();
@@ -1132,7 +1132,7 @@ const MAX_SIGNATURE_SIDECAR_BYTES: u64 = 16 * 1024 * 1024;
 /// Bound signer-record processing so one sidecar cannot trigger unbounded full-file passes.
 const MAX_SIGNATURE_RECORDS: usize = 32;
 
-/// Verify the adjacent detached sidecar against the exact saved document bytes.
+/// Verify the selected or adjacent detached sidecar against the exact saved document bytes.
 ///
 /// The selected local Majik Key is an independent trust source only for records whose
 /// signer fingerprint matches it. Other signature records are checked against the public
@@ -1264,7 +1264,7 @@ fn verify_document_detached_with_history_files(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(BridgeError::new(
                 "signature_sidecar_missing",
-                "No selected or adjacent .mjksig sidecar was found for this Writer document.",
+                "No selected or adjacent .mjksig sidecar was found for this document.",
             ));
         }
         Err(_) => {
@@ -1296,7 +1296,7 @@ fn verify_document_detached_with_history_files(
     if sidecar_path == path {
         return Err(BridgeError::new(
             "signature_sidecar_is_document",
-            "The selected signature sidecar must be a separate file from the Writer document.",
+            "The selected signature sidecar must be a separate file from the document.",
         ));
     }
     if sidecar_before.len() == 0 || sidecar_before.len() > MAX_SIGNATURE_SIDECAR_BYTES {
@@ -1507,6 +1507,7 @@ fn verify_document_detached_with_history_files(
             "identity_trusted": key_source != "embedded" && valid,
             "algorithms": algorithms,
             "timestamp": timestamp,
+            "timestamp_source": "local_system_clock",
             "content_type": content_type,
             "valid_until": record.to_json().valid_until,
             "revision_version": revision_index.map(|index| versions[index].version),
@@ -2100,7 +2101,7 @@ mod tests {
             .spawn(|| {
                 let directory = tempfile::tempdir().expect("test directory");
                 let document = directory.path().join("multi-signer-report.odt");
-                let original = b"multi-signer Writer content must remain identical\\n";
+                let original = b"multi-signer document content must remain identical\\n";
                 fs::write(&document, original).expect("write source document");
 
                 let issuer = ready_key();
@@ -2119,10 +2120,15 @@ mod tests {
                     None,
                 )
                 .expect("issuer creates allowlisted detached envelope");
-                let sidecar = issuer_result["sidecar_path"]
+                let adjacent_sidecar = issuer_result["sidecar_path"]
                     .as_str()
-                    .expect("issuer sidecar path")
-                    .to_owned();
+                    .expect("issuer sidecar path");
+                let received_folder = directory.path().join("received");
+                fs::create_dir_all(&received_folder).expect("create received folder");
+                let sidecar = received_folder.join("issuer-provided.mjksig");
+                fs::rename(adjacent_sidecar, &sidecar)
+                    .expect("move issuer sidecar to received folder");
+                let sidecar = sidecar.to_string_lossy().into_owned();
 
                 let original_sidecar_bytes = fs::read(&sidecar).expect("read issuer sidecar");
                 let inspection = inspect_detached_sidecar(&sidecar)

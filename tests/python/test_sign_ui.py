@@ -12,6 +12,7 @@ if str(PYTHON_ROOT) not in sys.path:
 from majik_signature.sign_ui import (
     EXPIRATION_PRESETS,
     _execute_with_disposal,
+    normalize_12h_time,
     _replace_list_items,
     _wizard_action_callbacks,
     eligible_expected_signer_contacts,
@@ -61,7 +62,44 @@ class SignWizardConfigurationTests(unittest.TestCase):
             source,
         )
         self.assertIn('addItemListener(expiry_preset_listener)', source)
+        self.assertIn('"custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel"', source)
+        self.assertIn('"custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel"', source)
+        self.assertIn('"custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel"', source)
+        self.assertIn("ReadOnly=False", source)
+        self.assertIn("normalize_12h_time(", source)
+        self.assertIn('range(0, 60, 5)', source)
+        self.assertIn("HelpText", source)
+        self.assertNotIn("custom_expiry_time", source)
         self.assertNotIn('UnoControlButtonModel",\n            14 + column * 142', source)
+
+    def test_custom_12_hour_time_normalizes_am_and_pm_boundaries(self):
+        self.assertEqual(normalize_12h_time("12", "05", "AM"), (0, 5))
+        self.assertEqual(normalize_12h_time("12", "05", "PM"), (12, 5))
+        self.assertEqual(normalize_12h_time("1", "09", "PM"), (13, 9))
+        self.assertEqual(normalize_12h_time("11", "59", "AM"), (11, 59))
+        self.assertEqual(normalize_12h_time("7", "5", "pm"), (19, 5))
+
+    def test_custom_12_hour_time_clamps_values_to_valid_bounds(self):
+        self.assertEqual(normalize_12h_time("13", "00", "PM"), (12, 0))
+        self.assertEqual(normalize_12h_time("99", "99", "AM"), (0, 59))
+        self.assertEqual(normalize_12h_time("0", "-3", "AM"), (1, 0))
+        self.assertEqual(normalize_12h_time("-4", "60", "PM"), (13, 59))
+
+    def test_custom_12_hour_time_still_rejects_non_numeric_fields_and_invalid_periods(self):
+        for hour, minute, period in (
+            ("x", "15", "PM"),
+            ("8", "x", "PM"),
+            ("8", "15", "late"),
+        ):
+            with self.subTest(hour=hour, minute=minute, period=period):
+                with self.assertRaises(ValueError):
+                    normalize_12h_time(hour, minute, period)
+
+    def test_loaded_sidecar_status_survives_choose_page_refresh(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"sidecar_status_message": ""', source)
+        self.assertIn('state["sidecar_status_message"] = message', source)
+        self.assertIn('dialog.getControl("load_info").setText(state["sidecar_status_message"][:420])', source)
 
     def test_calendar_month_preset_clamps_to_last_day_of_target_month(self):
         now = datetime(2026, 1, 31, 12, 0, tzinfo=timezone(timedelta(hours=8)))

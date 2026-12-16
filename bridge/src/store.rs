@@ -444,7 +444,7 @@ impl AccountStore {
         Ok(account_summary(account))
     }
 
-    /// Sign a saved local document using the selected unlocked account and explicit contact allowlist.
+    /// Sign a saved local file using the selected unlocked account and explicit contact allowlist.
     pub(crate) fn sign_document_detached(
         &self,
         source_path: &str,

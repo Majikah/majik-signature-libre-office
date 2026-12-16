@@ -4,14 +4,14 @@
 
 The Writer verifier supports detached .mjksig sidecars with one or more V2 document revisions. It separates verification of the latest saved file, verification of historical signature commitments, and verification of the actual historical file bytes.
 
-There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous Writer documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
+There is no built-in revision archive in the sidecar. The envelope carries hash-linked revision metadata and signature commitments, not copies of previous LibreOffice documents. Historical files must be retained by the document owner and selected when archive-assisted verification is requested. No custom ZIP archive format is introduced by this integration.
 
 Calc, Impress, and embedded-envelope verification are not included.
 
 ## User workflow
 
-1. Open the Writer document and save it. It must have no unsaved changes.
-2. Open the Majik Signature dashboard and choose Verify Document.
+1. Open the Writer, Calc, Impress, or Draw document and save it. It must have no unsaved changes.
+2. Open the Majik Signature dashboard and choose Verify.
 3. The extension opens a dedicated verification panel. Choose one source: **TOFU** (embedded envelope keys only), **My Majik Key account** (one selected local account), or **Trusted signer contact** (one selected Majik Contact).
 4. TOFU is immediately ready. Account mode defaults to the currently selected account; when no account is available, use **Manage Keys** to create or import one. Contact mode requires an explicit contact selection; an empty list provides **Add / Import Contact** to import a Majik Contact JSON record or card.
 5. The extension checks the adjacent sidecar. For report.odt, this is report.odt.mjksig. If it is missing or malformed, LibreOffice asks whether to locate another sidecar. If the adjacent sidecar has a structurally sound envelope but its signature does not match this document, the user may also explicitly request an alternate-sidecar check.
@@ -82,9 +82,9 @@ A failed current-document, signature, policy, revision-chain, or seal check prod
 - The user must retain historical file copies outside the sidecar and select them for archive-assisted verification. No previous file data is reconstructed from the envelope.
 - Live progress and in-flight cancellation are not shown by the current serial JSONL request/response transport.
 - Headless LibreOffice end-to-end verification with a fixture account and interactive desktop testing remain separate release gates.
-- Calc/Impress and embedded-envelope verification are not included.
+- Math and other unsupported modules and embedded-envelope verification are not included.
 - Local Majik Contact JSON is user-controlled and stored on the same machine. It is not a certificate authority, enterprise directory, or externally authenticated identity provider.
 
 ## Tests
 
-Rust tests cover single-revision detached verification, explicit moved/renamed sidecar verification, document/sidecar alias rejection, selected-sidecar symlink rejection, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, explicit account/contact identity sources, Majik Contact JSON persistence and card round-tripping, duplicate and self-contact rejection by fingerprint and public-key equality, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged Writer state, missing/mismatched-sidecar recovery prompts, alternate-sidecar path selection, cancellation, multi-select historical file selection, duplicate/current-file rejection, remote/non-Writer inputs, and confirmation that verification never saves or mutates the document.
+Rust tests cover single-revision detached verification, explicit moved/renamed sidecar verification, document/sidecar alias rejection, selected-sidecar symlink rejection, historical commitment-only verification, archive matching, unmatched/tampered historical files, latest-document tampering, explicit account/contact identity sources, Majik Contact JSON persistence and card round-tripping, duplicate and self-contact rejection by fingerprint and public-key equality, malformed/missing sidecars, and symlink rejection. Python tests cover saved/unchanged local document state, missing/mismatched-sidecar recovery prompts, alternate-sidecar path selection, cancellation, multi-select historical file selection, duplicate/current-file rejection, remote/unsupported-module inputs, and confirmation that verification never saves or mutates the document.

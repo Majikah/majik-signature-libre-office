@@ -5,7 +5,11 @@ import types
 import unittest
 from unittest.mock import patch
 
-from majik_signature.ui import _copy_diagnostic_log_to_clipboard
+from majik_signature.ui import (
+    _copy_diagnostic_log_to_clipboard,
+    centered_dialog_position,
+    dialog_layout_scale,
+)
 
 
 class ClipboardUiTests(unittest.TestCase):
@@ -68,6 +72,28 @@ class ClipboardUiTests(unittest.TestCase):
         self.assertEqual(flavors[0].MimeType, "text/plain;charset=utf-16")
         self.assertEqual(transferable.getTransferData(flavors[0]), "support log")
         self.assertIsNone(clipboard_state["owner"])
+
+
+class DialogLayoutTests(unittest.TestCase):
+    def test_large_dialog_is_scaled_to_leave_twenty_percent_work_area_margin(self):
+        work_area = types.SimpleNamespace(X=0, Y=0, Width=1600, Height=900)
+        scale = dialog_layout_scale(work_area, 1200, 1000)
+        self.assertAlmostEqual(scale, 0.72)
+        self.assertLessEqual(1200 * scale, 1600 * 0.80)
+        self.assertLessEqual(1000 * scale, 900 * 0.80)
+
+    def test_dialog_that_already_fits_is_not_enlarged_or_shrunk(self):
+        work_area = types.SimpleNamespace(X=0, Y=0, Width=1920, Height=1080)
+        self.assertEqual(dialog_layout_scale(work_area, 800, 600), 1.0)
+
+    def test_unavailable_work_area_keeps_original_layout_scale(self):
+        self.assertEqual(dialog_layout_scale(None, 800, 600), 1.0)
+        invalid_area = types.SimpleNamespace(X=0, Y=0, Width=0, Height=0)
+        self.assertEqual(dialog_layout_scale(invalid_area, 800, 600), 1.0)
+
+    def test_centered_dialog_position_uses_work_area_origin(self):
+        work_area = types.SimpleNamespace(X=100, Y=40, Width=1200, Height=800)
+        self.assertEqual(centered_dialog_position(work_area, 600, 400), (400, 240))
 
 
 if __name__ == "__main__":

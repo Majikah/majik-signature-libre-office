@@ -727,15 +727,17 @@ fn capabilities() -> Value {
         },
         "signing_commands": true,
         "writer_detached_signing": true,
+        "libreoffice_file_detached_signing": true,
         "verification_commands": true,
         "writer_detached_verification": true,
+        "libreoffice_file_detached_verification": true,
         "trusted_contact_store": true,
         "trusted_contact_management": true,
         "trusted_contact_public_key_search": true,
         "max_trusted_contacts": 256,
         "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
-        "supported_document_modules": ["writer"],
+        "supported_document_modules": ["writer", "calc", "impress", "draw"],
         "account_storage": "encrypted_account_json_in_user_data_directory",
         "secrets_transport": "stdin_jsonl_only"
     })

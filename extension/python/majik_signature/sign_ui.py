@@ -15,7 +15,9 @@ from .ui import (
     _font_descriptor,
     _insert_list_items,
     _listener,
+    _set,
 )
+from .time_format import format_relative_datetime
 from .uno_helpers import log_exception
 
 EXPIRATION_PRESETS = (
@@ -64,6 +66,25 @@ def eligible_expected_signer_contacts(contacts):
         if _DEFAULT_HYBRID_ALGORITHMS.issubset(algorithms):
             eligible.append(contact)
     return eligible
+
+
+def normalize_12h_time(hour_value, minute_value, meridiem):
+    """Clamp editable 12-hour fields and return normalized 24-hour values."""
+    try:
+        hour = int(str(hour_value).strip())
+        minute = int(str(minute_value).strip())
+    except (TypeError, ValueError):
+        raise ValueError("Enter numeric hours and minutes for the custom expiration time.")
+    period = str(meridiem or "").strip().casefold()
+    if period not in ("am", "pm"):
+        raise ValueError("Choose AM or PM for the custom expiration time.")
+
+    hour = max(1, min(12, hour))
+    minute = max(0, min(59, minute))
+    normalized_hour = hour % 12
+    if period == "pm":
+        normalized_hour += 12
+    return normalized_hour, minute
 
 
 def _add_months(value, months):
@@ -375,16 +396,17 @@ def _execute_with_disposal(dialog, callback):
 
 
 def open_sign_wizard(
-    context, frame, document_summary, account, contacts, contact_search_callback=None
+    context, frame, document_summary, account, contacts,
+    contact_search_callback=None, load_sidecar_callback=None,
 ):
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
     contacts = eligible_expected_signer_contacts(contacts)
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Sign Writer document", width=600, height=500
+        context, frame, "Sign document", width=620, height=550
     )
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 576, 15, "MAJIK SIGNATURE  ·  DETACHED WRITER SIGNING",
+        14, 8, 592, 15, "MAJIK SIGNATURE  ·  DETACHED FILE SIGNING",
         TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
     )
     _add_control(
@@ -393,8 +415,8 @@ def open_sign_wizard(
         TextColor=INK, FontDescriptor=_font_descriptor(10, True),
     )
 
-    display_name = str(document_summary.get("title") or "Active Writer document")
-    display_path = str(document_summary.get("path") or "Saved local Writer file")
+    display_name = str(document_summary.get("title") or "Active local document")
+    display_path = str(document_summary.get("path") or "Saved local file")
     file_size = document_summary.get("size")
     size_line = "{} bytes".format(file_size) if isinstance(file_size, int) else "Size checked when signing"
     choose_text = (
@@ -404,9 +426,9 @@ def open_sign_wizard(
         display_path,
         size_line,
         (
-            "An adjacent detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
+            "A detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
             if document_summary.get("has_sidecar") else
-            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original Writer document will not be modified."
+            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original file will not be modified."
         ),
     )
     _add_control(
@@ -427,15 +449,27 @@ def open_sign_wizard(
         Enabled=bool(document_summary.get("can_seal_existing")),
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
+    _add_control(
+        model, "load_existing", "com.sun.star.awt.UnoControlButtonModel",
+        14, 272, 202, 22, "Load Existing .mjksig…",
+        Enabled=callable(load_sidecar_callback),
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _add_control(
+        model, "load_info", "com.sun.star.awt.UnoControlFixedTextModel",
+        226, 271, 380, 46,
+        "Load the issuer's .mjksig file to append your signature, even when it is stored separately from the document.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    )
 
     _add_control(
         model, "expiry_enabled", "com.sun.star.awt.UnoControlCheckBoxModel",
-        14, 51, 250, 18, "Set signature expiration", State=0,
+        14, 52, 280, 18, "Set signature expiration", State=0,
         TextColor=INK,
     )
     preset_model = _add_control(
         model, "expiry_preset", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 76, 248, 24, "",
+        14, 78, 272, 22, "",
         Dropdown=True, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
@@ -443,138 +477,159 @@ def open_sign_wizard(
 
     _add_control(
         model, "custom_expiry_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 157, 160, 13, "CUSTOM LOCAL DATE / TIME",
-        TextColor=MUTED_INK,
+        14, 108, 190, 12, "CUSTOM DATE (LOCAL)",
+        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+    )
+    _add_control(
+        model, "custom_time_label", "com.sun.star.awt.UnoControlFixedTextModel",
+        230, 108, 190, 12, "TIME · 12-HOUR FORMAT",
+        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
-        14, 172, 210, 22, "",
+        14, 123, 204, 22, "",
         DateFormat=2, Dropdown=True, StrictFormat=True, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _add_control(
-        model, "custom_expiry_time", "com.sun.star.awt.UnoControlTimeFieldModel",
-        238, 172, 150, 22, "",
-        TimeFormat=0, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
+    hour_model = _add_control(
+        model, "custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel",
+        230, 123, 54, 22, "",
+        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
+    _insert_list_items(hour_model, [str(value) for value in range(1, 13)])
+    minute_model = _add_control(
+        model, "custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel",
+        292, 123, 60, 22, "",
+        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _insert_list_items(minute_model, ["{:02d}".format(value) for value in range(0, 60, 5)])
+    meridiem_model = _add_control(
+        model, "custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel",
+        360, 123, 66, 22, "",
+        Dropdown=True, MultiSelection=False, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _insert_list_items(meridiem_model, ["AM", "PM"])
     _add_control(
         model, "expiry_hint", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 196, 572, 13,
-        "Presets use local time. Custom expiration uses the native calendar and 24-hour time control.",
+        14, 151, 592, 14,
+        "Choose minutes in 5-minute steps or type any value from 00–59. Hours are limited to 1–12; values are clamped before signing and normalized to UTC.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "contact_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 213, 572, 14,
-        "EXPECTED SIGNERS  ·  SELECT ZERO OR MORE SAVED CONTACTS",
+        14, 180, 592, 14,
+        "EXPECTED SIGNERS",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
     _add_control(
         model, "contact_search_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 230, 572, 12, "SEARCH BY NAME, FINGERPRINT OR PUBLIC KEY",
+        14, 198, 592, 12, "FIND CONTACTS BY NAME, FINGERPRINT OR PUBLIC KEY",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "contact_search", "com.sun.star.awt.UnoControlEditModel",
-        14, 243, 572, 20, "",
+        14, 212, 592, 22, "",
         Text="", Border=1, HelpText="Search names, fingerprints, or a fragment of a public key.",
         BackgroundColor=WHITE, TextColor=INK,
     )
     _add_control(
         model, "available_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 266, 276, 12, "AVAILABLE CONTACTS",
+        14, 239, 286, 12, "AVAILABLE CONTACTS",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "selected_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        308, 266, 278, 12, "EXPECTED SIGNERS",
+        320, 239, 286, 12, "SELECTED SIGNERS",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "available_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 280, 276, 76, MultiSelection=False, Border=1,
+        14, 253, 286, 96, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "selected_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        308, 280, 278, 76, MultiSelection=False, Border=1,
+        320, 253, 286, 96, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "contacts_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        18, 284, 268, 62,
+        18, 257, 278, 84,
         "No compatible saved contacts match this search. Add or import a contact, or continue with open signing.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "selected_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        312, 284, 270, 62, "No expected signers selected.",
+        324, 257, 278, 84, "No expected signers selected.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "add_expected", "com.sun.star.awt.UnoControlButtonModel",
-        45, 360, 150, 21, "Add to Expected Signer",
+        45, 354, 150, 21, "Add to Expected Signer",
         Enabled=False, BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "remove_expected", "com.sun.star.awt.UnoControlButtonModel",
-        201, 360, 180, 21, "Remove from Expected Signer",
+        201, 354, 180, 21, "Remove from Expected Signer",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "clear_expected", "com.sun.star.awt.UnoControlButtonModel",
-        389, 360, 164, 21, "Clear Expected Signers",
+        389, 354, 205, 21, "Clear Expected Signers",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "manage_contacts", "com.sun.star.awt.UnoControlButtonModel",
-        14, 387, 180, 20, "Add / Import Contacts",
+        14, 382, 180, 20, "Add / Import Contacts",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "signer_policy_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 411, 572, 32,
+        14, 411, 592, 34,
         "OPEN SIGNING: When no expected signers are selected, any compatible Majik Key may sign while the envelope remains unsealed.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "continue_info", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 151, 568, 80, "",
+        16, 181, 588, 150, "",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "config_error", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 445, 572, 16, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
+        14, 462, 592, 24, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "review_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 572, 400, "", TextColor=INK, MultiLine=True, WordBreak=True,
+        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "sign_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 572, 400, "", TextColor=INK, MultiLine=True, WordBreak=True,
+        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "back", "com.sun.star.awt.UnoControlButtonModel",
-        14, 466, 72, 20, "Back",
+        14, 512, 72, 22, "Back",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "next", "com.sun.star.awt.UnoControlButtonModel",
-        408, 466, 90, 20, "Continue",
+        426, 512, 90, 22, "Continue",
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "sign", "com.sun.star.awt.UnoControlButtonModel",
-        398, 466, 100, 20, "Sign Document",
+        416, 512, 100, 22, "Sign",
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE, DefaultButton=True,
     )
     _add_control(
         model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        514, 466, 72, 20, "Cancel",
+        526, 512, 80, 22, "Cancel",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
 
@@ -585,14 +640,13 @@ def open_sign_wizard(
     date_value.Year = local_now.year
     date_value.Month = local_now.month
     date_value.Day = local_now.day
-    time_value = uno.createUnoStruct("com.sun.star.util.Time")
-    time_value.IsUTC = False
-    time_value.Hours = local_now.hour
-    time_value.Minutes = local_now.minute
-    time_value.Seconds = local_now.second
-    time_value.NanoSeconds = 0
     dialog.getControl("custom_expiry_date").setDate(date_value)
-    dialog.getControl("custom_expiry_time").setTime(time_value)
+    local_hour_12 = local_now.hour % 12 or 12
+    dialog.getControl("custom_expiry_hour").setText(str(local_hour_12))
+    dialog.getControl("custom_expiry_minute").setText("{:02d}".format(local_now.minute))
+    dialog.getControl("custom_expiry_meridiem").selectItemPos(
+        1 if local_now.hour >= 12 else 0, True
+    )
     default_expiry_index = next(
         index for index, (preset_id, _label) in enumerate(EXPIRATION_PRESETS)
         if preset_id == "7d"
@@ -606,7 +660,8 @@ def open_sign_wizard(
         "available_contact_ids": [],
         "expiry_preset": "7d",
         "valid_until": None,
-        "existing_sidecar_path": None,
+        "existing_sidecar_path": document_summary.get("sidecar_path"),
+        "sidecar_status_message": "",
     }
 
     def expiry_enabled():
@@ -621,14 +676,23 @@ def open_sign_wizard(
         preset_id = state["expiry_preset"]
         if preset_id == "custom":
             selected_date = dialog.getControl("custom_expiry_date").getDate()
-            selected_time = dialog.getControl("custom_expiry_time").getTime()
+            hour_control = dialog.getControl("custom_expiry_hour")
+            minute_control = dialog.getControl("custom_expiry_minute")
+            hour_24, minute = normalize_12h_time(
+                hour_control.getText(),
+                minute_control.getText(),
+                dialog.getControl("custom_expiry_meridiem").getSelectedItem(),
+            )
+            # Reflect the clamped values back into the editable controls as well.
+            hour_control.setText(str(hour_24 % 12 or 12))
+            minute_control.setText("{:02d}".format(minute))
             custom_value = {
                 "year": selected_date.Year,
                 "month": selected_date.Month,
                 "day": selected_date.Day,
-                "hour": selected_time.Hours,
-                "minute": selected_time.Minutes,
-                "second": selected_time.Seconds,
+                "hour": hour_24,
+                "minute": minute,
+                "second": 0,
             }
         else:
             custom_value = ""
@@ -666,7 +730,10 @@ def open_sign_wizard(
         custom = enabled and state["expiry_preset"] == "custom"
         dialog.getControl("custom_expiry_label").setVisible(custom)
         dialog.getControl("custom_expiry_date").setVisible(custom)
-        dialog.getControl("custom_expiry_time").setVisible(custom)
+        dialog.getControl("custom_time_label").setVisible(custom)
+        dialog.getControl("custom_expiry_hour").setVisible(custom)
+        dialog.getControl("custom_expiry_minute").setVisible(custom)
+        dialog.getControl("custom_expiry_meridiem").setVisible(custom)
         dialog.getControl("expiry_hint").setVisible(enabled)
 
     def update_expected_signer_buttons():
@@ -773,7 +840,12 @@ def open_sign_wizard(
         state["existing_sidecar_path"] = (
             document_summary.get("sidecar_path") if append_existing else None
         )
-        expiry_display = expiry or "No expiration"
+        expiry_display = "No expiration"
+        expiry_tooltip = ""
+        if expiry:
+            formatted_expiry = format_relative_datetime(expiry)
+            if formatted_expiry:
+                expiry_display, expiry_tooltip = formatted_expiry
         signer_display = (
             "Existing allowlist retained. The selected Majik Key must match one of the pending expected signers."
             if append_existing
@@ -782,7 +854,7 @@ def open_sign_wizard(
         review = (
             "SIGNING ACCOUNT\n{}  ·  {}\n\n"
             "SIGNATURE PROFILE\nEd25519 + ML-DSA-87\n\n"
-            "OUTPUT\nDetached .mjksig sidecar next to a Signed_ document copy\n\n"
+            "OUTPUT\nDetached .mjksig sidecar next to a Signed_ file copy\n\n"
             "EXPIRATION\n{}\n\n"
             "EXPECTED SIGNERS\n{}"
         ).format(
@@ -791,16 +863,18 @@ def open_sign_wizard(
             expiry_display,
             signer_display,
         )
-        dialog.getControl("review_summary").setText(review)
+        review_control = dialog.getControl("review_summary")
+        review_control.setText(review)
+        _set(review_control.getModel(), "HelpText", expiry_tooltip)
         dialog.getControl("sign_summary").setText(
             (
                 "READY TO APPEND SIGNATURE\n\n"
                 "The selected local Majik Key will append a signature to the existing V2 envelope. "
-                "The issuer's expected-signer allowlist is retained and the sidecar is replaced atomically. "
-                "The document content must still match the original signed bytes.\n\n"
+                "The issuer's expected-signer allowlist is retained and only the selected sidecar is replaced atomically. "
+                "The open document content must still match the original signed bytes.\n\n"
             ) if append_existing else (
                 "READY TO SIGN\n\n"
-                "The saved Writer document will be copied byte-for-byte to a Signed_ output. "
+                "The saved document will be copied byte-for-byte to a Signed_ output. "
                 "Its detached signature will include the selected expiration and expected-signer policy. "
                 "The original source document will not be overwritten.\n\n"
             )
@@ -808,8 +882,9 @@ def open_sign_wizard(
         )
 
     configure_controls = (
-        "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_expiry_date",
-        "custom_expiry_time", "expiry_hint", "contact_label",
+        "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_time_label",
+        "custom_expiry_date", "custom_expiry_hour", "custom_expiry_minute",
+        "custom_expiry_meridiem", "expiry_hint", "contact_label",
         "contact_search_label", "contact_search", "available_label",
         "selected_label", "available_contacts", "selected_contacts",
         "contacts_empty", "selected_empty", "add_expected",
@@ -817,7 +892,7 @@ def open_sign_wizard(
         "continue_info", "config_error",
     )
     pages = {
-        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing")),
+        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing", "load_existing", "load_info")),
         1: ("STEP 2 OF 4  ·  CONFIGURE", configure_controls),
         2: ("STEP 3 OF 4  ·  REVIEW", ("review_summary",)),
         3: ("STEP 4 OF 4  ·  SIGN", ("sign_summary",)),
@@ -835,7 +910,16 @@ def open_sign_wizard(
         dialog.getControl("cancel").setVisible(True)
         if page == 0:
             dialog.getControl("continue_existing").setVisible(bool(document_summary.get("can_continue_existing")))
+            dialog.getControl("continue_existing").setEnable(bool(document_summary.get("can_continue_existing")))
             dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
+            dialog.getControl("seal_existing").setEnable(bool(document_summary.get("can_seal_existing")))
+            dialog.getControl("load_existing").setVisible(callable(load_sidecar_callback))
+            if state.get("sidecar_status_message"):
+                dialog.getControl("load_info").setText(state["sidecar_status_message"][:420])
+            elif document_summary.get("sidecar_path") and document_summary.get("has_sidecar"):
+                dialog.getControl("load_info").setText(
+                    "Detected adjacent sidecar: {}".format(document_summary.get("sidecar_path"))
+                )
         update_expiry_controls()
         if page == 1:
             append_existing = continuing_existing()
@@ -870,6 +954,58 @@ def open_sign_wizard(
         if page != 1:
             dialog.getControl("config_error").setVisible(False)
 
+    def load_existing_sidecar():
+        if not callable(load_sidecar_callback):
+            return
+        try:
+            loaded = load_sidecar_callback()
+            if not loaded:
+                return
+            if not isinstance(loaded, dict) or not loaded.get("sidecar_path"):
+                raise ValueError("The selected sidecar could not be inspected.")
+            document_summary["sidecar_path"] = loaded["sidecar_path"]
+            document_summary["has_sidecar"] = True
+            document_summary["envelope_inspection"] = loaded.get("envelope_inspection") or {}
+            document_summary["can_continue_existing"] = loaded.get("can_continue_existing") is True
+            document_summary["can_seal_existing"] = loaded.get("can_seal_existing") is True
+            state["existing_sidecar_path"] = loaded["sidecar_path"]
+            dialog.getControl("continue_existing").setState(
+                1 if document_summary["can_continue_existing"] else 0
+            )
+            dialog.getControl("continue_existing").setEnable(
+                document_summary["can_continue_existing"]
+            )
+            dialog.getControl("seal_existing").setEnable(
+                document_summary["can_seal_existing"]
+            )
+            message = str(loaded.get("load_message") or "")
+            inspection = document_summary["envelope_inspection"]
+            if document_summary["can_continue_existing"]:
+                pending_count = int(inspection.get("pending_signer_count") or 0)
+                message = "Loaded {} · {} pending signer(s). Enable Continue existing to append your signature.".format(
+                    loaded["sidecar_path"], pending_count
+                )
+            elif document_summary["can_seal_existing"]:
+                message = "Loaded {} · complete and ready for the original issuer to seal.".format(
+                    loaded["sidecar_path"]
+                )
+            elif not message:
+                if inspection.get("is_sealed") is True:
+                    message = "This envelope is already sealed and cannot accept more signatures."
+                elif int(inspection.get("pending_signer_count") or 0) == 0:
+                    message = "All expected signers have completed. Only the original issuer can seal this envelope."
+                else:
+                    message = "This envelope is not ready for the selected signing account."
+            state["sidecar_status_message"] = message
+            dialog.getControl("load_info").setText(message[:420])
+            update_page()
+        except Exception as error:
+            log_exception("ui.sign_wizard.sidecar_load_failed", error)
+            state["sidecar_status_message"] = str(error)
+            dialog.getControl("load_info").setText(str(error)[:420])
+            dialog.getControl("config_error").setText(str(error)[:420])
+            dialog.getControl("config_error").setVisible(True)
+
     def go_next():
         if state["page"] == 1:
             try:
@@ -893,6 +1029,7 @@ def open_sign_wizard(
     callbacks["add_expected"] = add_expected_signer
     callbacks["remove_expected"] = remove_expected_signer
     callbacks["clear_expected"] = clear_expected_signers
+    callbacks["load_existing"] = load_existing_sidecar
     listeners = []
 
     def execute_wizard():
@@ -941,7 +1078,7 @@ def open_sign_wizard(
         dialog.getControl("available_contacts").addMouseListener(available_mouse_listener)
         dialog.getControl("selected_contacts").addMouseListener(selected_mouse_listener)
 
-        for name in ("add_expected", "remove_expected", "clear_expected", "back", "next"):
+        for name in ("add_expected", "remove_expected", "clear_expected", "load_existing", "back", "next"):
             if name in ("back", "next"):
                 continue
             listener = _live_listener(callbacks[name], "sign wizard {}".format(name))

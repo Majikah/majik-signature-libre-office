@@ -24,6 +24,12 @@ The shell does not bundle Fira Sans in this phase. Bundling a font would require
 
 The About panel uses centered text alignment for the wordmark and taglines, followed by a scrollable description. It identifies the product as a free digital signing and verification platform, explains the local-first and hybrid-signature model, credits the Majikah SDK, and provides concise company, founder, legal, and website information. The extension's version is shown alongside the Apache 2.0 license. When the optional logo asset is packaged, it appears above the wordmark.
 
+## Adaptive dialog sizing and timestamp display
+
+Native panels use LibreOffice's taskbar-aware desktop work area. A dialog is capped at 80% of the usable screen width and height, leaving a combined 20% margin; when a panel exceeds that bound, its control positions, dimensions, and font sizes are scaled together so footer actions remain inside the visible panel. Dialogs are centered within that usable area rather than positioned against the raw screen bounds.
+
+Timestamp fields in signing, sealing, and verification results use compact relative labels (for example, “9 mins ago”). Hovering a timestamp reveals its full localized date and time. Stored timestamps remain UTC; only their presentation is converted to the machine's local timezone. The formatter uses the Python standard library and the active system/LibreOffice locale where available, without introducing a third-party dependency into LibreOffice's embedded Python runtime.
+
 ## Current interaction scope
 
 - **Open Majik Signature** opens a branded command center with a local-key selector. The first account is highlighted by default when no account has been selected; this does not unlock it.
