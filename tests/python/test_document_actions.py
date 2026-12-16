@@ -304,6 +304,9 @@ class DocumentActionsTests(unittest.TestCase):
             ("sign_document_detached", {
                 "source_path": str(signed_path),
                 "overwrite_sidecar": False,
+                "expected_contact_ids": [],
+                "valid_until": None,
+                "existing_sidecar_path": None,
             }),
         )
 
