@@ -20,7 +20,7 @@ use majik_signature::{
     },
     protocol::v2::{
         find_signature_revision_index, types::SignOptionsV2, ExpectedSignerV2,
-        MajikSignatureEnvelopeV2, MajikSignatureRecordV2,
+        FileVersionV2Input, MajikSignatureEnvelopeV2, MajikSignatureRecordV2,
     },
     BatchSignModeV2, BatchSignOptionsV2, BatchSignResultV2, BatchStreamingOptionsV2,
     MajikSignature, StreamingBatchFileInputV2,
@@ -350,23 +350,74 @@ fn append_signature_to_detached_sidecar(
         )
     })?;
     let validated_expiry = valid_until.map(validate_valid_until).transpose()?;
-    let version_chain_hash = issuer_json
-        .version_chain_hash
+    let previous_versions = envelope.file_versions();
+    let next_version = previous_versions
+        .last()
+        .map(|entry| entry.version.saturating_add(1))
+        .unwrap_or(1);
+    let previous_version_hash = previous_versions
+        .last()
+        .map(|entry| MajikSignatureEnvelopeV2::hash_file_version_entry(entry, Some(hash_algorithm)))
+        .transpose()
+        .map_err(|_| {
+            BridgeError::new(
+                "signature_envelope_invalid",
+                "The previous file-version commitment could not be computed.",
+            )
+        })?
+        .map(|hash| hash.to_json());
+    let version_timestamp = OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(|_| {
+            BridgeError::new(
+                "document_signing_failed",
+                "A canonical UTC timestamp could not be created for the expected signer.",
+            )
+        })?;
+    let version_entry = FileVersionV2Input {
+        version: next_version,
+        timestamp: version_timestamp.clone(),
+        content_hash: expected_content_hash.to_json(),
+        previous_version_hash,
+        created_by: Some(key.fingerprint().to_string()),
+        message: Some("Expected signer signature".to_owned()),
+    };
+    envelope.with_file_version(version_entry).map_err(|_| {
+        BridgeError::new(
+            "signature_revision_append_failed",
+            "A new signer revision could not be appended to the V2 envelope.",
+        )
+    })?;
+    let version_chain_hash = MajikSignatureEnvelopeV2::hash_file_version_chain(
+        envelope.file_versions(),
+        Some(hash_algorithm),
+    )
+    .map_err(|_| {
+        BridgeError::new(
+            "signature_envelope_invalid",
+            "The updated signer revision chain could not be hashed.",
+        )
+    })?;
+    let session_context_hash = issuer_json
+        .session_context_hash
         .as_ref()
         .map(MajikHash::from_json)
         .transpose()
         .map_err(|_| {
             BridgeError::new(
                 "signature_envelope_invalid",
-                "The issuer's revision-chain commitment is invalid.",
+                "The issuer's session-context commitment is invalid.",
             )
         })?;
     let sign_options = SignOptionsV2 {
         algorithms: Some(algorithms.clone()),
         hash_algorithm: Some(hash_algorithm),
         content_type: issuer_json.content_type.clone(),
+        timestamp: Some(version_timestamp),
         valid_until: validated_expiry.clone(),
-        version_chain_hash,
+        version_chain_hash: Some(version_chain_hash),
+        session_context_hash,
+        // policy_hash is deliberately absent: only the issuer signature carries it.
         ..Default::default()
     };
     let mut streaming = StreamingHashOptions {
