@@ -478,11 +478,15 @@ impl AccountStore {
             ));
         }
 
-        crate::document::sign_document_detached_with_overwrite(
-            source_path,
-            account,
-            overwrite_sidecar,
-        )
+        if overwrite_sidecar {
+            crate::document::sign_document_detached_with_overwrite(
+                source_path,
+                account,
+                true,
+            )
+        } else {
+            crate::document::sign_document_detached(source_path, account)
+        }
     }
 
     /// Explicitly pins all supported signature public keys from a local account, including when locked.
