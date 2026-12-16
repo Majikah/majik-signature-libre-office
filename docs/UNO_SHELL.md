@@ -30,7 +30,7 @@ Dashboard, account-manager, recovery-confirmation, and trusted-signer control ca
 1. Build/install the extension package in a disposable LibreOffice profile.
 2. Open Writer and locate Majik Signature in the menu bar.
 3. Open the Home panel and verify the warm background, optional icon, wordmark, technical tagline, brand tagline, account selector, and footer.
-4. With multiple local keys, confirm the persisted account is highlighted. With no active selection, confirm the first account is highlighted and selected without unlocking it.
+4. With multiple local keys, confirm the currently active account is highlighted. With no active selection in the current bridge session, confirm the first account is highlighted and selected without unlocking it.
 5. Single-click a different key: the row should highlight and the status text should reflect that account. Double-click it and reopen Home to confirm it is now the active default account. On LibreOffice 7.5+, the selected row should use muted orange with warm cream text; older versions may use their native selection colors.
 6. Highlight a locked, hybrid-ready key and select Sign Document. Confirm the passphrase prompt identifies the selected key. Enter its correct passphrase and verify signing continues without an additional Sign click. Confirm an already-unlocked, ready key proceeds without prompting. Confirm an incomplete key shows a clear readiness explanation.
 7. Open Manage Keys from Home and confirm it opens on the highlighted account. Verify create, restore, import, rename, select, unlock, lock, delete, and Open Key Directory actions.
