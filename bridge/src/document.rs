@@ -2036,8 +2036,28 @@ mod tests {
                     .expect("issuer sidecar path")
                     .to_owned();
 
+                let original_sidecar_bytes = fs::read(&sidecar).expect("read issuer sidecar");
+                let inspection = inspect_detached_sidecar(&sidecar)
+                    .expect("inspect newly created allowlisted envelope");
+                assert_eq!(inspection["pending_signer_count"], 1);
+                assert_eq!(inspection["can_be_sealed"], false);
+
+                let unauthorized_key = ready_key();
+                let unauthorized = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &unauthorized_key,
+                    None,
+                )
+                .expect_err("a key outside the allowlist must not append");
+                assert_eq!(unauthorized.code, "expected_signer_not_authorized");
+                assert_eq!(
+                    fs::read(&sidecar).expect("read unchanged issuer sidecar"),
+                    original_sidecar_bytes
+                );
+
                 let initial = MajikSignatureEnvelopeV2::from_mjksig(
-                    &fs::read(&sidecar).expect("read issuer sidecar"),
+                    &original_sidecar_bytes,
                 )
                 .expect("parse issuer envelope");
                 let initial_info = initial.get_envelope_info();
@@ -2065,6 +2085,11 @@ mod tests {
                     &fs::read(&sidecar).expect("read completed sidecar"),
                 )
                 .expect("parse completed envelope");
+                let completed_inspection = inspect_detached_sidecar(&sidecar)
+                    .expect("inspect completed unsealed envelope");
+                assert_eq!(completed_inspection["pending_signer_count"], 0);
+                assert_eq!(completed_inspection["can_be_sealed"], true);
+
                 let completed_info = completed.get_envelope_info();
                 assert_eq!(completed_info.signature_count, 2);
                 assert!(
