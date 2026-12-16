@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -444,11 +444,13 @@ impl AccountStore {
         Ok(account_summary(account))
     }
 
-    /// Signs a saved local document using the currently selected, unlocked hybrid-ready account.
+    /// Sign a saved local document using the selected unlocked account and explicit contact allowlist.
     pub(crate) fn sign_document_detached(
         &self,
         source_path: &str,
         overwrite_sidecar: bool,
+        expected_contact_ids: &[String],
+        valid_until: Option<&str>,
     ) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
             BridgeError::new(
@@ -478,11 +480,60 @@ impl AccountStore {
             ));
         }
 
-        if overwrite_sidecar {
-            crate::document::sign_document_detached_with_overwrite(source_path, account, true)
-        } else {
-            crate::document::sign_document_detached(source_path, account)
+        if expected_contact_ids.len() > 31 {
+            return Err(BridgeError::new(
+                "expected_signer_limit",
+                "Choose no more than 31 additional contacts. The issuer occupies one of the 32 signer slots.",
+            ));
         }
+
+        let mut seen = BTreeSet::new();
+        let mut expected_signers = Vec::with_capacity(expected_contact_ids.len());
+        for contact_id in expected_contact_ids {
+            let contact_id = contact_id.trim();
+            if contact_id.is_empty() || !seen.insert(contact_id.to_owned()) {
+                return Err(BridgeError::new(
+                    "expected_signer_selection_invalid",
+                    "Expected signer contacts must be selected once each.",
+                ));
+            }
+            self.contacts.validate_not_self(contact_id, &self.accounts)?;
+            let signer = self.contacts.expected_signer(contact_id)?;
+            let has_ed25519 = signer.keys.iter().any(|key| key.id == "classic:ed25519");
+            let has_ml_dsa_87 = signer.keys.iter().any(|key| key.id == "pq:ml-dsa-87");
+            if !has_ed25519 || !has_ml_dsa_87 {
+                return Err(BridgeError::new(
+                    "expected_signer_profile_missing",
+                    "Every expected signer must have both Ed25519 and ML-DSA-87 public keys for the default hybrid signing profile.",
+                ));
+            }
+            expected_signers.push(signer);
+        }
+
+        crate::document::sign_document_detached_with_options(
+            source_path,
+            account,
+            overwrite_sidecar,
+            &expected_signers,
+            valid_until,
+        )
+    }
+
+    /// Seal a detached signature using the selected account's issuer identity.
+    pub(crate) fn seal_document_detached(&self, sidecar_path: &str) -> Result<Value, BridgeError> {
+        let fingerprint = self.selected.as_deref().ok_or_else(|| {
+            BridgeError::new(
+                "no_account_selected",
+                "Select the Majik Key account that issued this signature before sealing.",
+            )
+        })?;
+        let account = self.accounts.get(fingerprint).ok_or_else(|| {
+            BridgeError::new(
+                "account_not_found",
+                "The selected Majik Key account could not be found.",
+            )
+        })?;
+        crate::document::seal_document_detached(sidecar_path, account.fingerprint())
     }
 
     /// Import a Majik Contact or contact-card JSON record as an independent trusted signer.
