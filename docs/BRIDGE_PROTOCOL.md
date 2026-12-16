@@ -38,7 +38,9 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
 | account_remove | fingerprint | Removes the local encrypted account file. |
-| sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
+| sign_document_detached | source_path, optional overwrite_sidecar, expected_contact_ids, valid_until, existing_sidecar_path | Creates a new detached V2 envelope using the selected unlocked default-hybrid issuer and optional Majik Contact allowlist/expiry, or appends the selected key to an existing adjacent unsealed envelope when existing_sidecar_path is supplied. Append requires the exact original document bytes and an outstanding allowlisted signer; only the sidecar is replaced atomically. |
+| inspect_document_detached | sidecar_path | Reads and validates a detached envelope and returns the issuer, signed/pending expected signer state, seal state, and technical envelope information without modifying the sidecar. |
+| seal_document_detached | sidecar_path | Seals only a completed, unsealed envelope when the selected local account is the original issuer. Creates a separate non-overwriting Sealed_ sidecar and preserves the original. |
 | contact_list | — | Lists locally stored Majik Contact identities without exposing their public-key bytes. |
 | contact_import | data_base64 | Validates and imports a Majik Contact record/contact-card JSON or a MajikBytes PNG contact card (integrity-checked PNG, Base64 gzip invite, bounded decompression, then strict card validation). Rejects local-account fingerprints and signing public keys. |
 | contact_export | id | Exports the normalized Majik Contact record as JSON. |
