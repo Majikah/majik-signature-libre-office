@@ -735,7 +735,7 @@ fn capabilities() -> Value {
         "max_trusted_contacts": 256,
         "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
-        "supported_document_modules": ["writer"],
+        "supported_document_modules": ["writer", "calc", "impress", "draw"],
         "account_storage": "encrypted_account_json_in_user_data_directory",
         "secrets_transport": "stdin_jsonl_only"
     })
