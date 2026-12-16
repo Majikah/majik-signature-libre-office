@@ -242,10 +242,6 @@ def unlock_account_for_signing(context, frame, client, fingerprint, label=None):
         "account.sign_unlock.complete fingerprint={!r} can_sign=True".format(fingerprint)
     )
     return True
-    log_diagnostic(
-        "account.sign_unlock.complete fingerprint={!r} can_sign=True".format(fingerprint)
-    )
-    return True
 
 
 def _show_key_success(context, frame, client, title, message):
