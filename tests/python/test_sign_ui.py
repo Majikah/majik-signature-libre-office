@@ -50,6 +50,19 @@ class SignWizardConfigurationTests(unittest.TestCase):
             "2026-02-28T04:00:00.000Z",
         )
 
+    def test_calendar_month_and_year_presets_match_desktop_date_rollover(self):
+        august_end = datetime(2026, 8, 31, 12, 0, tzinfo=timezone(timedelta(hours=8)))
+        self.assertEqual(
+            expiration_to_utc(True, "6mo", now=august_end),
+            "2027-03-03T04:00:00.000Z",
+        )
+
+        leap_day = datetime(2024, 2, 29, 12, 0, tzinfo=timezone(timedelta(hours=8)))
+        self.assertEqual(
+            expiration_to_utc(True, "1y", now=leap_day),
+            "2025-03-01T04:00:00.000Z",
+        )
+
     def test_custom_expiration_requires_local_datetime_and_future_time(self):
         now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
         with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
