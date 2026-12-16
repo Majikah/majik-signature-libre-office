@@ -279,6 +279,8 @@ def sign_active_writer_document(
     output_directory=None,
     existing_output_path=None,
     overwrite_sidecar=False,
+    expected_contact_ids=None,
+    valid_until=None,
 ):
     """Save the active Writer document, then ask the Rust bridge for detached signing.
 
@@ -390,6 +392,8 @@ def sign_active_writer_document(
             "sign_document_detached",
             source_path=signed_output_path,
             overwrite_sidecar=bool(overwrite_sidecar),
+            expected_contact_ids=list(expected_contact_ids or []),
+            valid_until=valid_until,
         )
     except Exception:
         # Keep the Signed_ copy for inspection/retry; never delete user document data
@@ -405,6 +409,38 @@ def sign_active_writer_document(
     result["copy_bytes"] = copied_bytes
     result["output_reused_existing"] = existing_output_path is not None
     return result
+
+
+def seal_detached_writer_sidecar(client, sidecar_path):
+    """Ask the local Rust bridge to seal a detached Writer signature into a new sidecar."""
+    if not isinstance(sidecar_path, str) or not os.path.isabs(sidecar_path):
+        raise DocumentActionError(
+            "invalid_signature_sidecar_path",
+            "The detached signature sidecar must be an absolute local file path.",
+        )
+    try:
+        metadata = os.lstat(sidecar_path)
+    except OSError:
+        raise DocumentActionError(
+            "signature_sidecar_missing",
+            "The detached signature sidecar could not be found.",
+        )
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise DocumentActionError(
+            "signature_sidecar_not_regular",
+            "Only a regular local detached signature sidecar can be sealed.",
+        )
+    try:
+        result = client.request("seal_document_detached", sidecar_path=sidecar_path)
+    except BridgeError:
+        raise
+    if not isinstance(result, dict) or result.get("sealed") is not True:
+        raise DocumentActionError(
+            "sealing_failed",
+            "The Rust bridge did not confirm that the detached signature was sealed.",
+        )
+    return result
+
 
 def can_verify_active_writer_document(frame):
     """Return whether the active frame appears to be a saved, unchanged local Writer document."""
