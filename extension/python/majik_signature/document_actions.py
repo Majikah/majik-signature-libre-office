@@ -11,9 +11,10 @@ from .uno_helpers import window_peer_from_frame
 class DocumentActionError(RuntimeError):
     """Safe user-facing failure raised by the Writer document adapter."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, details=None):
         self.code = code
         self.message = message
+        self.details = details or {}
         super().__init__(message)
 
 
@@ -56,13 +57,25 @@ def _remove_partial_copy_if_owned(destination_path, destination_identity):
         pass
 
 
-def create_signed_output_copy(source_path):
+def create_signed_output_copy(source_path, destination_directory=None):
     """Copy a saved Writer document byte-for-byte to a new Signed_ path without overwriting.
 
     The copy is created with exclusive file creation, streamed in bounded chunks, flushed,
     and checked against the source file's identity and metadata before it is accepted.
     """
-    directory = os.path.dirname(source_path)
+    directory = destination_directory or os.path.dirname(source_path)
+    try:
+        directory_metadata = os.lstat(directory)
+    except OSError:
+        raise DocumentActionError(
+            "output_directory_unavailable",
+            "The selected output folder could not be found or accessed.",
+        )
+    if stat.S_ISLNK(directory_metadata.st_mode) or not stat.S_ISDIR(directory_metadata.st_mode):
+        raise DocumentActionError(
+            "output_directory_invalid",
+            "Choose a real local folder, not a symbolic link or special filesystem entry.",
+        )
     destination_path = os.path.join(
         directory, "Signed_" + os.path.basename(source_path)
     )
@@ -101,9 +114,15 @@ def create_signed_output_copy(source_path):
             try:
                 destination_fd = os.open(destination_path, destination_flags, 0o600)
             except FileExistsError:
+                sidecar_path = destination_path + ".mjksig"
                 raise DocumentActionError(
                     "signed_output_exists",
-                    "A Signed_ copy already exists. Rename or move that file before signing again; existing files are never overwritten.",
+                    "A Signed_ copy already exists. Choose whether to replace only its detached .mjksig sidecar or create a new Signed_ copy in another folder.",
+                    {
+                        "signed_output_path": destination_path,
+                        "sidecar_path": sidecar_path,
+                        "sidecar_exists": os.path.lexists(sidecar_path),
+                    },
                 )
 
             try:
@@ -156,7 +175,111 @@ def create_signed_output_copy(source_path):
         )
 
 
-def sign_active_writer_document(frame, client):
+def _validate_existing_signed_output(path):
+    """Validate an existing Signed_ document before explicitly re-signing its sidecar."""
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise DocumentActionError(
+            "signed_output_path_invalid",
+            "The existing Signed_ document path is invalid.",
+        )
+    try:
+        metadata = os.lstat(path)
+    except OSError:
+        raise DocumentActionError(
+            "signed_output_not_found",
+            "The existing Signed_ document could not be found. Choose another output folder and try again.",
+        )
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise DocumentActionError(
+            "signed_output_not_regular",
+            "The existing Signed_ output is not a regular local file and cannot be signed.",
+        )
+    if metadata.st_size > 100 * 1024 * 1024 * 1024:
+        raise DocumentActionError(
+            "document_too_large",
+            "The existing Signed_ document exceeds the 100 GiB signing limit.",
+        )
+    sidecar_path = path + ".mjksig"
+    try:
+        sidecar_metadata = os.lstat(sidecar_path)
+    except FileNotFoundError:
+        sidecar_metadata = None
+    except OSError:
+        raise DocumentActionError(
+            "signature_sidecar_unavailable",
+            "The existing .mjksig sidecar could not be inspected safely.",
+        )
+    if sidecar_metadata is not None and (
+        stat.S_ISLNK(sidecar_metadata.st_mode)
+        or not stat.S_ISREG(sidecar_metadata.st_mode)
+    ):
+        raise DocumentActionError(
+            "signature_sidecar_not_regular",
+            "The existing .mjksig path is not a regular file and cannot be replaced safely.",
+        )
+    return metadata
+
+
+def choose_output_directory(context, initial_directory=None):
+    """Open LibreOffice's folder picker and return a validated local output directory."""
+    if context is None:
+        return None
+    import uno
+
+    picker = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.ui.dialogs.FolderPicker", context
+    )
+    try:
+        picker.setTitle("Choose a different folder for the Signed_ document")
+        if initial_directory:
+            try:
+                picker.setDisplayDirectory(uno.systemPathToFileUrl(initial_directory))
+            except Exception:
+                pass
+        if picker.execute() != 1:
+            return None
+        selected_url = picker.getDirectory()
+        if not selected_url:
+            return None
+        try:
+            directory = uno.fileUrlToSystemPath(selected_url)
+        except Exception:
+            raise DocumentActionError(
+                "output_directory_invalid",
+                "LibreOffice could not resolve the selected output folder to a local path.",
+            )
+        if not os.path.isabs(directory):
+            raise DocumentActionError(
+                "output_directory_invalid",
+                "The selected output folder must be a local absolute path.",
+            )
+        try:
+            metadata = os.lstat(directory)
+        except OSError:
+            raise DocumentActionError(
+                "output_directory_unavailable",
+                "The selected output folder could not be found or accessed.",
+            )
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+            raise DocumentActionError(
+                "output_directory_invalid",
+                "Choose a real local folder, not a symbolic link or special filesystem entry.",
+            )
+        return directory
+    finally:
+        try:
+            picker.dispose()
+        except Exception:
+            pass
+
+
+def sign_active_writer_document(
+    frame,
+    client,
+    output_directory=None,
+    existing_output_path=None,
+    overwrite_sidecar=False,
+):
     """Save the active Writer document, then ask the Rust bridge for detached signing.
 
     Python performs document and URL validation only. The Rust bridge independently opens
@@ -251,10 +374,22 @@ def sign_active_writer_document(frame, client):
 
     # Sign a separate byte-for-byte copy so the active Writer document and its
     # existing file path are never the artifact being cryptographically committed.
-    signed_output_path, copied_bytes = create_signed_output_copy(source_path)
+    # The explicit reuse path signs the existing Signed_ document as-is and is
+    # only enabled after the user chooses to replace that document's .mjksig file.
+    if existing_output_path is not None:
+        existing_metadata = _validate_existing_signed_output(existing_output_path)
+        signed_output_path = existing_output_path
+        copied_bytes = existing_metadata.st_size
+    else:
+        signed_output_path, copied_bytes = create_signed_output_copy(
+            source_path,
+            destination_directory=output_directory,
+        )
     try:
         result = client.request(
-            "sign_document_detached", source_path=signed_output_path
+            "sign_document_detached",
+            source_path=signed_output_path,
+            overwrite_sidecar=bool(overwrite_sidecar),
         )
     except Exception:
         # Keep the Signed_ copy for inspection/retry; never delete user document data
@@ -268,6 +403,7 @@ def sign_active_writer_document(frame, client):
     result["source_path"] = source_path
     result["signed_output_path"] = signed_output_path
     result["copy_bytes"] = copied_bytes
+    result["output_reused_existing"] = existing_output_path is not None
     return result
 
 def can_verify_active_writer_document(frame):
