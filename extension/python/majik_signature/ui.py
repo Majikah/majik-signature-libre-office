@@ -597,7 +597,7 @@ def open_error(
 
 def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_document_callback=None, verify_document_callback=None, manage_trust_callback=None, about_callback=None):
     """Show the initial Majik Signature command center."""
-    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=194)
+    dialog, model, toolkit, parent = _create_dialog(context, frame, "Majik Signature", width=206, height=218)
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
     if has_logo:
         _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel", 58, 12, 136, 15,
@@ -609,15 +609,22 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
             "MAJIK SIGNATURE", TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True))
         _add_control(model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel", 12, 27, 180, 12,
             "Sign. Verify. Trust the Chain.", TextColor=INK)
+
+    resolved_status = (
+        status_text
+        or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
+    )
     _add_control(model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel", 12, 47, 180, 37,
-        status_text or "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management.",
-        BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True)
+        "", BackgroundColor=WARM_SURFACE)
+    _add_control(model, "status_text", "com.sun.star.awt.UnoControlFixedTextModel", 18, 52, 168, 27,
+        resolved_status, TextColor=MUTED_INK, MultiLine=True, VerticalAlign=1)
+
     actions = (
-        ("manage_keys", "Manage Keys", 12, 94, 84, 19, True),
-        ("sign_document", "Sign Document", 104, 94, 88, 19, sign_document_callback is not None),
-        ("verify_document", "Verify Document", 12, 119, 88, 19, verify_document_callback is not None),
-        ("about", "About", 104, 119, 88, 19, True),
-        ("manage_trust", "Manage Trusted Signers", 12, 145, 180, 19, manage_trust_callback is not None),
+        ("sign_document", "Sign Document", 12, 94, 88, 19, sign_document_callback is not None),
+        ("verify_document", "Verify Document", 104, 94, 88, 19, verify_document_callback is not None),
+        ("manage_keys", "Manage Keys", 12, 119, 180, 19, True),
+        ("manage_trust", "Manage Trusted Signers", 12, 144, 180, 19, manage_trust_callback is not None),
+        ("about", "About", 12, 169, 180, 19, True),
     )
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda: open_information(
@@ -636,7 +643,7 @@ def open_home(context, frame, status_text=None, manage_keys_callback=None, sign_
         _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel", x, y, width, height, label,
             Enabled=enabled, BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
             TextColor=WHITE if enabled else MUTED_INK)
-    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 171, 180, 10,
+    _add_control(model, "footer", "com.sun.star.awt.UnoControlFixedTextModel", 12, 195, 180, 10,
         "MAJIKAH  ·  LOCAL-FIRST  ·  PRE-ALPHA", TextColor=MUTED_INK)
     try:
         _activate_dialog(dialog, model, toolkit, parent)
