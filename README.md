@@ -1,6 +1,6 @@
 # Majik Signature for LibreOffice
 
-**Sign. Verify. Trust the Chain. Just like Majik.**
+**Sign. Verify. Trust the Chain. Just like Majik**
 
 Bring local-first Majik Signature signing and verification into LibreOffice Writer.
 
