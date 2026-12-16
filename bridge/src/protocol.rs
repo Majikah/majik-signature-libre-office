@@ -90,6 +90,8 @@ pub(crate) enum Operation {
     },
     SignDocumentDetached {
         source_path: String,
+        #[serde(default)]
+        overwrite_sidecar: bool,
     },
     VerifyDocumentDetached {
         source_path: String,
@@ -289,9 +291,10 @@ pub(crate) fn dispatch(
                 store.untrust_signer(&signer_id)?;
                 Ok(json!({ "removed": true, "signer_id": signer_id }))
             }
-            Operation::SignDocumentDetached { source_path } => {
-                store.sign_document_detached(&source_path)
-            }
+            Operation::SignDocumentDetached {
+                source_path,
+                overwrite_sidecar,
+            } => store.sign_document_detached(&source_path, overwrite_sidecar),
             Operation::VerifyDocumentDetached {
                 source_path,
                 sidecar_path,

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import traceback
+from urllib.parse import urlsplit
 
 
 def frame_from_initialization_arguments(arguments):
@@ -134,6 +135,39 @@ def open_file(file_path):
         close_fds=True,
     )
     return file_path
+
+
+def open_url(url):
+    """Open the approved Majikah HTTPS product URL with the default browser."""
+    parsed = urlsplit(str(url))
+    if (
+        parsed.scheme.lower() != "https"
+        or parsed.hostname is None
+        or parsed.hostname.lower() != "majikah.solutions"
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ValueError("Only trusted Majikah HTTPS links can be opened")
+
+    if os.name == "nt":
+        startfile = getattr(os, "startfile", None)
+        if not callable(startfile):
+            raise OSError("Windows URL opener is unavailable")
+        startfile(str(url))
+        return str(url)
+
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    executable = shutil.which(opener)
+    if not executable:
+        raise OSError("{} is not available on this system".format(opener))
+    subprocess.Popen(
+        [executable, str(url)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+    )
+    return str(url)
 
 
 def diagnostic_log_text(max_bytes=1024 * 1024):
