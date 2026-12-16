@@ -11,7 +11,13 @@ _PYTHON_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PYTHON_ROOT not in sys.path:
     sys.path.insert(0, _PYTHON_ROOT)
 
-from majik_signature.ui import open_error, open_home, open_information, open_information_action
+from majik_signature.ui import (
+    about_message,
+    open_error,
+    open_home,
+    open_information,
+    open_information_action,
+)
 from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
@@ -23,7 +29,10 @@ from majik_signature.uno_helpers import (
     stable_error_code,
 )
 from majik_signature.bridge_client import BridgeError, get_bridge_client
-from majik_signature.account_ui import open_account_manager
+from majik_signature.account_ui import (
+    open_account_manager,
+    unlock_account_for_signing,
+)
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
 from majik_signature.document_actions import (
     DocumentActionError,
@@ -171,51 +180,104 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             log_diagnostic("command.diagnostic_probe.executed")
             return
         if command in ("Home", "Open"):
-            status = "RUST BRIDGE  ·  NOT CONNECTED\nInstall the platform-matched extension package to enable local key management."
-            can_sign_document = False
+            status = (
+                "LOCAL KEY SERVICE  ·  NOT CONNECTED\n"
+                "Install the platform-matched extension package to enable local signing."
+            )
+            accounts = []
+            selected = None
+            client = None
             can_verify_document = False
             can_manage_trust = False
+            can_sign_document = False
             try:
                 client = get_bridge_client(self._context)
                 listing = client.request("account_list")
-                can_verify_document = can_verify_active_writer_document(self._frame)
-                can_manage_trust = True
                 accounts = listing.get("accounts") or []
                 selected = listing.get("selected_fingerprint")
-                active = next((item for item in accounts if item.get("fingerprint") == selected), None)
+                can_verify_document = can_verify_active_writer_document(self._frame)
+                can_manage_trust = True
+
+                active = next(
+                    (item for item in accounts if item.get("fingerprint") == selected),
+                    None,
+                )
+                if accounts and active is None:
+                    # The bridge starts with no active selection after a fresh process.
+                    # Default to the first local account without unlocking it.
+                    active = accounts[0]
+                    selected = active.get("fingerprint")
+                    if selected:
+                        client.request("account_select", fingerprint=selected)
+                        log_diagnostic(
+                            "home.account.default_selected fingerprint={!r} locked={}".format(
+                                selected, bool(active.get("locked"))
+                            )
+                        )
+
                 if not accounts:
-                    status = "NO KEY ACCOUNT  ·  CREATE OR IMPORT\nThe local Rust bridge is connected and ready for account setup."
-                elif active is None:
-                    status = "{} LOCAL ACCOUNTS  ·  SELECT ONE".format(len(accounts))
-                elif active.get("locked"):
-                    status = "KEY ACCOUNT  ·  LOCKED\nUnlock the selected account before signing can be enabled."
-                elif active.get("can_sign_with_default_hybrid_profile"):
-                    status = "HYBRID PROFILE  ·  READY\nThe selected account has the required private keys."
+                    status = (
+                        "NO SIGNING ACCOUNT  ·  CREATE OR IMPORT\n"
+                        "The local key service is ready. Add a Majik Key to begin signing."
+                    )
+                elif active and active.get("locked"):
+                    status = (
+                        "SELECTED KEY  ·  LOCKED\n"
+                        "Choose Sign Document to unlock this key when you need it."
+                    )
                     can_sign_document = True
-                else:
+                elif active and active.get("can_sign_with_default_hybrid_profile"):
+                    status = (
+                        "SELECTED KEY  ·  READY TO SIGN\n"
+                        "Your private signing keys are available on this device."
+                    )
+                    can_sign_document = True
+                elif active:
                     missing = ", ".join(active.get("missing_hybrid_signing_keys") or [])
-                    status = "KEY ACCOUNT  ·  INCOMPLETE\nMissing required keys: {}".format(missing or "unknown")
+                    status = (
+                        "SELECTED KEY  ·  SETUP NEEDED\n"
+                        "Required signing keys: {}"
+                    ).format(missing or "not available")
             except BridgeError as error:
-                status = "RUST BRIDGE  ·  UNAVAILABLE\n{}".format(error.message)
+                status = "LOCAL KEY SERVICE  ·  UNAVAILABLE\n{}".format(error.message)
                 bridge_error = error
             else:
                 bridge_error = None
+
+            def select_home_account(fingerprint):
+                if client is None:
+                    raise BridgeError(
+                        "bridge_not_available",
+                        "The local key service is not connected.",
+                    )
+                return client.request("account_select", fingerprint=fingerprint)
+
             open_home(
                 self._context,
                 self._frame,
                 status_text=status,
                 manage_keys_callback=self._dashboard_child(self._open_account_manager),
-                sign_document_callback=self._dashboard_child(self._sign_active_document) if can_sign_document else None,
-                verify_document_callback=self._dashboard_child(self._verify_active_document) if can_verify_document else None,
-                manage_trust_callback=self._dashboard_child(self._manage_trusted_signers) if can_manage_trust else None,
+                sign_document_callback=(
+                    self._dashboard_child(self._sign_active_document)
+                    if can_sign_document else None
+                ),
+                verify_document_callback=(
+                    self._dashboard_child(self._verify_active_document)
+                    if can_verify_document else None
+                ),
+                manage_trust_callback=(
+                    self._dashboard_child(self._manage_trusted_signers)
+                    if can_manage_trust else None
+                ),
                 about_callback=self._dashboard_child(lambda: open_information(
-                    self._context, self._frame, "About Majik Signature",
-                    "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-                    "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0"
+                    self._context, self._frame, "About Majik Signature", about_message()
                 )),
+                accounts=accounts,
+                selected_fingerprint=selected,
+                account_select_callback=select_home_account if client is not None else None,
             )
             if bridge_error is not None:
-                self._show_bridge_error("Rust bridge unavailable", bridge_error, command)
+                self._show_bridge_error("Local key service unavailable", bridge_error, command)
         elif command == "ManageKeys":
             self._open_account_manager()
         elif command == "ManageTrust":
@@ -225,17 +287,17 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         elif command == "VerifyDocument":
             self._verify_active_document()
         elif command == "About":
-            open_information(self._context, self._frame, "About Majik Signature",
-                "Majik Signature for LibreOffice\n\nLocal-first document signing and verification, "
-                "powered by Majikah's Rust SDKs.\n\nPre-alpha · Apache-2.0")
+            open_information(
+                self._context, self._frame, "About Majik Signature", about_message()
+            )
         else:
             raise ValueError("Unsupported Majik Signature menu command: {}".format(command))
 
     def _dashboard_child(self, callback):
         """Run a dashboard child action, then restore the command center after it closes."""
-        def run():
+        def run(*args, **kwargs):
             try:
-                callback()
+                callback(*args, **kwargs)
             finally:
                 # Queue the next dashboard only after the current dialog's listener
                 # has returned and its owning modal has completed endExecute().
@@ -245,9 +307,11 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 )
         return run
 
-    def _open_account_manager(self):
+    def _open_account_manager(self, selected_fingerprint=None):
         try:
             client = get_bridge_client(self._context)
+            if selected_fingerprint:
+                client.request("account_select", fingerprint=selected_fingerprint)
             open_account_manager(self._context, self._frame, client)
         except BridgeError as error:
             self._show_bridge_error("Rust bridge unavailable", error, "ManageKeys")
@@ -260,10 +324,60 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except BridgeError as error:
             self._show_bridge_error("Trusted signers unavailable", error, "ManageTrust")
 
-    def _sign_active_document(self):
-        """Save and sign the active Writer document through the local Rust bridge."""
+    def _sign_active_document(self, selected_fingerprint=None):
+        """Unlock the selected key when needed, then sign the active Writer document."""
         try:
             client = get_bridge_client(self._context)
+            listing = client.request("account_list")
+            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
+            account = next(
+                (
+                    item for item in (listing.get("accounts") or [])
+                    if item.get("fingerprint") == fingerprint
+                ),
+                None,
+            )
+            if not fingerprint or account is None:
+                open_information(
+                    self._context,
+                    self._frame,
+                    "Select a Majik Key",
+                    "Create or import a Majik Key, then select it in the home panel before signing.",
+                )
+                return
+
+            client.request("account_select", fingerprint=fingerprint)
+            readiness = client.request(
+                "account_readiness", fingerprint=fingerprint
+            ).get("account", {})
+            if readiness.get("locked"):
+                unlocked = unlock_account_for_signing(
+                    self._context,
+                    self._frame,
+                    client,
+                    fingerprint,
+                    account.get("label"),
+                )
+                if not unlocked:
+                    return
+                readiness = client.request(
+                    "account_readiness", fingerprint=fingerprint
+                ).get("account", {})
+
+            if not readiness.get("can_sign_with_default_hybrid_profile"):
+                missing = ", ".join(
+                    readiness.get("missing_hybrid_signing_keys") or []
+                )
+                open_information(
+                    self._context,
+                    self._frame,
+                    "Majik Key not ready",
+                    "The selected key does not yet have all the required hybrid signing keys. "
+                    "Open Manage Keys to review the account.\n\n{}"
+                    .format(missing or "Required key material is unavailable."),
+                )
+                return
+
             result = sign_active_writer_document(self._frame, client)
             output_path = result.get("signed_output_path") or "the Signed_ output copy"
             sidecar = result.get("sidecar_path") or "the adjacent .mjksig sidecar"
