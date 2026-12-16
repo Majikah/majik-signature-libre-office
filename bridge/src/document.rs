@@ -2112,30 +2112,37 @@ mod tests {
 
     #[test]
     fn issuer_cannot_seal_while_expected_signers_are_pending() {
-        let directory = tempfile::tempdir().expect("test directory");
-        let document = directory.path().join("pending-report.txt");
-        fs::write(&document, b"pending signer fixture").expect("write document");
-        let issuer = ready_key();
-        let expected_key = ready_key();
-        let expected = MajikSignature::expected_signer_from_key(&expected_key)
-            .expect("derive expected signer descriptor");
-        let result = sign_document_detached_with_options(
-            document.to_str().expect("UTF-8 document path"),
-            &issuer,
-            false,
-            &[expected],
-            None,
-            None,
-        )
-        .expect("sign with pending expected signer");
-        let error = seal_document_detached(
-            result["sidecar_path"].as_str().expect("sidecar path"),
-            issuer.fingerprint(),
-        )
-        .expect_err("sealing must wait until all expected signers complete");
-        assert_eq!(error.code, "seal_signers_pending");
+        std::thread::Builder::new()
+            .name("writer-pending-seal-test".to_owned())
+            .stack_size(48 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("pending-report.txt");
+                fs::write(&document, b"pending signer fixture").expect("write document");
+                let issuer = ready_key();
+                let expected_key = ready_key();
+                let expected = MajikSignature::expected_signer_from_key(&expected_key)
+                    .expect("derive expected signer descriptor");
+                let result = sign_document_detached_with_options(
+                    document.to_str().expect("UTF-8 document path"),
+                    &issuer,
+                    false,
+                    &[expected],
+                    None,
+                    None,
+                )
+                .expect("sign with pending expected signer");
+                let error = seal_document_detached(
+                    result["sidecar_path"].as_str().expect("sidecar path"),
+                    issuer.fingerprint(),
+                )
+                .expect_err("sealing must wait until all expected signers complete");
+                assert_eq!(error.code, "seal_signers_pending");
+            })
+            .expect("spawn high-stack pending-seal test")
+            .join()
+            .expect("pending-seal test should finish");
     }
-
     #[test]
     fn detached_signing_never_overwrites_an_existing_sidecar() {
         let directory = tempfile::tempdir().expect("test directory");
