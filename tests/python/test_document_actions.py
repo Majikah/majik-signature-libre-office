@@ -11,7 +11,10 @@ from majik_signature.bridge_client import BridgeError
 from majik_signature.document_actions import (
     DocumentActionError,
     _same_file_identity,
+    _validate_existing_signed_output,
     can_verify_active_writer_document,
+    create_signed_output_copy,
+
     sign_active_writer_document,
     verify_active_writer_document,
 )
@@ -150,6 +153,7 @@ class DocumentActionsTests(unittest.TestCase):
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["source_path"], str(self.root / "Signed_report.odt"))
+        self.assertFalse(parameters["overwrite_sidecar"])
 
     def test_creates_and_signs_byte_identical_signed_output_copy(self):
         original_bytes = self.document_path.read_bytes()
@@ -164,6 +168,7 @@ class DocumentActionsTests(unittest.TestCase):
         operation, parameters = self.client.calls[0]
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["source_path"], str(signed_path))
+        self.assertFalse(parameters["overwrite_sidecar"])
 
     def test_refuses_to_overwrite_existing_signed_output_copy(self):
         signed_path = self.root / "Signed_report.odt"
@@ -174,8 +179,84 @@ class DocumentActionsTests(unittest.TestCase):
             self.call(document)
 
         self.assertEqual(caught.exception.code, "signed_output_exists")
+        self.assertEqual(caught.exception.details["signed_output_path"], str(signed_path))
+        self.assertEqual(
+            caught.exception.details["sidecar_path"],
+            str(signed_path) + ".mjksig",
+        )
+        self.assertFalse(caught.exception.details["sidecar_exists"])
         self.assertEqual(signed_path.read_bytes(), b"keep this existing file")
         self.assertEqual(self.client.calls, [])
+
+    def test_existing_signed_output_can_be_reused_only_for_explicit_sidecar_replacement(self):
+        signed_path = self.root / "Signed_report.odt"
+        original_signed_bytes = b"the existing Signed_ document remains unchanged"
+        signed_path.write_bytes(original_signed_bytes)
+        document = FakeDocument(self.document_path)
+
+        result = sign_active_writer_document(
+            FakeFrame(document),
+            self.client,
+            existing_output_path=str(signed_path),
+            overwrite_sidecar=True,
+        )
+
+        self.assertTrue(result["output_reused_existing"])
+        self.assertEqual(result["signed_output_path"], str(signed_path))
+        self.assertEqual(signed_path.read_bytes(), original_signed_bytes)
+        self.assertEqual(document.store_calls, 1)
+        self.assertEqual(
+            self.client.calls,
+            [(
+                "sign_document_detached",
+                {"source_path": str(signed_path), "overwrite_sidecar": True},
+            )],
+        )
+
+    def test_creates_signed_copy_in_a_user_chosen_existing_directory(self):
+        output_directory = self.root / "alternate"
+        output_directory.mkdir()
+        original_bytes = self.document_path.read_bytes()
+        result = sign_active_writer_document(
+            FakeFrame(FakeDocument(self.document_path)),
+            self.client,
+            output_directory=str(output_directory),
+        )
+
+        signed_path = output_directory / "Signed_report.odt"
+        self.assertTrue(signed_path.is_file())
+        self.assertEqual(signed_path.read_bytes(), original_bytes)
+        self.assertEqual(result["signed_output_path"], str(signed_path))
+        self.assertFalse(result["output_reused_existing"])
+        self.assertEqual(
+            self.client.calls[0],
+            ("sign_document_detached", {
+                "source_path": str(signed_path),
+                "overwrite_sidecar": False,
+            }),
+        )
+
+    def test_validates_existing_signed_output_is_not_a_symlink(self):
+        signed_path = self.root / "Signed_report.odt"
+        try:
+            signed_path.symlink_to(self.document_path)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links are unavailable")
+        with self.assertRaises(DocumentActionError) as caught:
+            _validate_existing_signed_output(str(signed_path))
+        self.assertEqual(caught.exception.code, "signed_output_not_regular")
+
+    def test_refuses_to_create_signed_copy_in_a_symlinked_output_directory(self):
+        real_directory = self.root / "real"
+        real_directory.mkdir()
+        alias = self.root / "alias"
+        try:
+            alias.symlink_to(real_directory, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links are unavailable")
+        with self.assertRaises(DocumentActionError) as caught:
+            create_signed_output_copy(str(self.document_path), str(alias))
+        self.assertEqual(caught.exception.code, "output_directory_invalid")
 
     def test_rejects_unsaved_writer_before_storing_or_signing(self):
         document = FakeDocument(self.document_path, located=False)
