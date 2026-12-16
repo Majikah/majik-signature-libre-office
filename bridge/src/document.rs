@@ -366,7 +366,7 @@ fn append_signature_to_detached_sidecar(
             )
         })?
         .map(|hash| hash.to_json());
-    let version_timestamp = OffsetDateTime::now_utc().format(&Rfc3339).map_err(|_| {
+    let version_timestamp = canonical_timestamp_now().map_err(|_| {
         BridgeError::new(
             "document_signing_failed",
             "A canonical UTC timestamp could not be created for the expected signer.",
@@ -549,6 +549,25 @@ fn append_signature_to_detached_sidecar(
             "envelope": technical_envelope
         }
     }))
+}
+
+/// Match Majik Signature's canonical JavaScript-style UTC timestamp representation.
+fn canonical_timestamp_now() -> Result<String, BridgeError> {
+    let format = time::format_description::parse(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",
+    )
+    .map_err(|_| {
+        BridgeError::new(
+            "timestamp_format_invalid",
+            "The canonical timestamp format could not be initialized.",
+        )
+    })?;
+    OffsetDateTime::now_utc().format(&format).map_err(|_| {
+        BridgeError::new(
+            "timestamp_format_invalid",
+            "The canonical UTC timestamp could not be formatted.",
+        )
+    })
 }
 
 /// Validate an optional RFC 3339 expiry before handing it to the signing SDK.
@@ -758,7 +777,7 @@ pub(crate) fn seal_document_detached(
         ));
     }
 
-    let timestamp = OffsetDateTime::now_utc().format(&Rfc3339).map_err(|_| {
+    let timestamp = canonical_timestamp_now().map_err(|_| {
         BridgeError::new(
             "seal_timestamp_failed",
             "A canonical UTC timestamp could not be created for the seal.",
