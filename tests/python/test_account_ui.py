@@ -85,7 +85,7 @@ class SignUnlockTests(unittest.TestCase):
                 "majik_signature.account_ui._form",
                 return_value={"passphrase": "correct horse"},
             ),
-            unittest.mock.patch("majik_signature.account_ui._show") as show,
+            mock.patch("majik_signature.account_ui._show") as show,
         ):
             result = unlock_account_for_signing(
                 object(), None, client, "fingerprint-2", "Work Key"
