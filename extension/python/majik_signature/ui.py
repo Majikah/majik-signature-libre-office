@@ -724,7 +724,7 @@ def open_home(
 
     _add_control(
         model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  DOUBLE-CLICK TO SET DEFAULT",
+        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  DOUBLE-CLICK TO ACTIVATE",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
 
@@ -738,7 +738,7 @@ def open_home(
     list_model.setPropertyValue("LineCount", 3)
     list_model.setPropertyValue(
         "HelpText",
-        "Single-click to highlight an account. Double-click to set it as the default account. Sign uses the highlighted account.",
+        "Single-click to highlight an account. Double-click to make it the active account for this LibreOffice session. Sign uses the highlighted account.",
     )
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
