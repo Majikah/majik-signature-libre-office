@@ -2,76 +2,90 @@
 
 ## Package layout
 
-The package builder assembles the extension source tree at the OXT archive root and adds exactly one platform-native Rust bridge executable:
+The package builder assembles the extension source tree at the OXT archive root and adds exactly one platform-matched Rust bridge executable:
 
-    META-INF/manifest.xml
-    description.xml
-    Addons.xcu
-    ProtocolHandler.xcu
-    python/majik_signature/component.py
-    python/majik_signature/ui.py
-    python/majik_signature/account_ui.py
-    python/majik_signature/bridge_client.py
-    bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]
+```text
+META-INF/manifest.xml
+description.xml
+Addons.xcu
+ProtocolHandler.xcu
+python/majik_signature/
+bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]
+```
 
-The package builder checks the extension identifier, required manifest registrations, every manifest target, absence of symlinks and Python caches, archive member paths, duplicate entries, checksums, and Unix executable permissions. It writes the manifest first and uses a fixed ZIP timestamp sourced from SOURCE_DATE_EPOCH.
+The standard-library packager checks the extension identifier, required manifest registrations, every manifest target, symlinks and Python caches, archive member paths, duplicate entries, native executable format/architecture, checksums, and Unix executable permissions. It writes the manifest and uses a fixed ZIP timestamp sourced from `SOURCE_DATE_EPOCH`.
 
-The Python UNO component inserts the python/ directory into sys.path before importing the majik_signature package. Keep the package files next to the component under python/majik_signature/; do not flatten or rename this directory.
+The Python UNO component inserts the package's `python/` directory into `sys.path` before importing `majik_signature`. Keep the package modules together under `python/majik_signature/`.
 
-## Supported build targets in this phase
+## Packager targets versus validated build targets
 
-| OXT target | GitHub runner | Rust executable target |
-| --- | --- | --- |
-| linux-x86_64 | ubuntu-24.04 | x86_64-unknown-linux-gnu |
-| windows-x86_64 | windows-latest | x86_64-pc-windows-msvc |
-| macos-aarch64 | macos-26 | aarch64-apple-darwin |
+The packager recognizes these target identifiers:
 
-The matching Rust helper is copied to the path used by bridge_client.resolve_bridge_command. The package does not include helpers for other platforms or architectures, and the Python resolver fails clearly rather than searching PATH.
+| OXT target identifier | Rust executable target |
+| --- | --- |
+| linux-x86_64 | x86_64-unknown-linux-gnu |
+| windows-x86_64 | x86_64-pc-windows-msvc |
+| macos-aarch64 | aarch64-apple-darwin |
 
-GitHub's currently documented hosted runner labels identify macos-26 as Apple Silicon/arm64, which matches the Rust target used here. Runner labels and architectures should be revalidated when the matrix is updated. See the GitHub-hosted runner reference: https://docs.github.com/en/actions/reference/runners/github-hosted-runners.
+Recognition by the package builder means it can validate and assemble an OXT when the correct bridge binary is supplied. It does **not** mean that each artifact is currently built by CI or has been installed and interactively validated.
+
+The repository currently has a Windows x86-64 local build script: `scripts/build-windows.ps1`. No current GitHub Actions workflow builds a full three-platform OXT matrix. The active CI workflows run the Rust and Python/UNO shell checks on Windows and Ubuntu.
 
 ## Build the Windows package locally
 
-Windows x86-64 developers can build the native OXT on their own machine with scripts/build-windows.ps1. The script installs/selects the stable Rust components and MSVC target, reuses an existing bridge/Cargo.lock or generates one when absent, runs the Rust and Python checks, validates the extension XML, and invokes the same OXT packager used by CI.
+Windows x86-64 developers can build the native OXT with `scripts/build-windows.ps1`.
 
-Read [Building on Windows](./BUILDING_ON_WINDOWS.md) for the full prerequisites and step-by-step instructions. In particular, the MSVC Rust target requires Visual Studio C++ build tools and a Windows SDK; use Developer PowerShell for Visual Studio when possible.
+The script:
 
-The output is a Windows-specific OXT containing the x86_64-pc-windows-msvc bridge. It is not a cross-platform package and must not be installed on Linux or macOS.
+1. Checks that it is running on Windows.
+2. selects/installs the stable Rust components and MSVC target;
+3. uses the committed `bridge/Cargo.lock` and locked Cargo commands;
+4. runs Rust formatting, tests, Clippy, and a release build;
+5. compiles Python sources and runs `tests/python`;
+6. validates extension XML;
+7. builds and validates the Windows OXT; and
+8. writes a SHA-256 sidecar.
+
+Read [Building on Windows](./BUILDING_ON_WINDOWS.md) for prerequisites and step-by-step instructions. The MSVC target requires Visual Studio C++ build tools and a Windows SDK.
 
 ## Reproducibility
 
-The workflow resolves the bridge dependency graph once, uploads the resulting bridge/Cargo.lock, and downloads that same lockfile into each target build. All platform builds use --locked, so the three artifacts in one workflow run share one dependency resolution.
+`bridge/Cargo.lock` is committed. Application builds should use `--locked` and must not silently regenerate the dependency graph.
 
-At present the lockfile is a short-lived CI artifact and is not committed. Before a tagged release, commit the reviewed Cargo.lock to the repository and require cargo build --locked without generating or updating it. The OXT archive timestamp is fixed through SOURCE_DATE_EPOCH; SHA-256 sidecars are emitted per package.
+The OXT packager supports `SOURCE_DATE_EPOCH` to set a stable archive timestamp and emits a SHA-256 checksum sidecar for each generated package. A reproducible release still requires a clean-checkout build, reviewed dependency graph, matching target toolchain, and recorded package checksums/provenance.
 
-The final package name includes the extension version and target, for example:
+Example package names use the extension version and target:
 
-    majik-signature-libreoffice-0.1.0-linux-x86_64.oxt
-    majik-signature-libreoffice-0.1.0-windows-x86_64.oxt
-    majik-signature-libreoffice-0.1.0-macos-aarch64.oxt
+```text
+majik-signature-libreoffice-<version>-linux-x86_64.oxt
+majik-signature-libreoffice-<version>-windows-x86_64.oxt
+majik-signature-libreoffice-<version>-macos-aarch64.oxt
+```
 
-## Automated validation
+## Automated validation today
 
-The three-platform OXT matrix runs only on pushes to `main` (normally the result of merging a pull request). It does not run for pull-request events, other branches, or manual dispatches. Pull requests still receive the separate Rust bridge CI and UNO shell checks, avoiding duplicate native OXT builds on every proposed change.
+The current workflows are:
 
-Every target build runs Rust formatting, tests, Clippy, release compilation, Python syntax compilation, OXT construction, and archive validation.
+- `.github/workflows/bridge-ci.yml`: Rust formatting, unit tests, Clippy, and release binary compilation on Ubuntu and Windows.
+- `.github/workflows/python-shell-ci.yml`: Python source compilation, unit tests under `tests/python`, and extension XML parsing on Ubuntu and Windows.
 
-The Linux x86-64 job also installs LibreOffice Writer and the Python UNO runtime, then:
+The Python workflow compiles the files under `tests/integration/` but does not run them. There is no active OXT build matrix or installed-LibreOffice CI job in the current workflow set. The package builder itself has unit tests under `tests/python/test_package_oxt.py`.
 
-1. Installs the OXT into a fresh user profile using unopkg.
-2. Confirms the extension is listed under its reverse-DNS identifier.
-3. Starts a headless LibreOffice instance with a local UNO socket.
-4. Opens a temporary Writer document and asks its frame to resolve the org.majikah.majiksignature:Home dispatch URL.
-5. Removes the extension during cleanup.
+Two installed-LibreOffice scripts are present:
 
-unopkg is LibreOffice's extension deployment tool and supports add/list/remove operations. The smoke test validates package installation and UNO protocol-handler registration, but does not click through modal dialogs or validate the bridge executable from inside the UI. See the LibreOffice SDK tools reference: https://api.libreoffice.org/docs/tools.html.
+- `tests/integration/test_extension_dispatch.py` checks extension registration and UI-thread dispatch using a running UNO session.
+- `tests/integration/test_writer_signing.py` exercises the installed OXT, document adapter, and local bridge in a headless Writer session with disposable test data.
 
-## Remaining manual release gates
+These scripts are not considered passing CI evidence until a workflow installs the OXT, starts LibreOffice, runs them, and records their result.
 
-- Test first-run and update installation in GUI LibreOffice on Windows and macOS.
-- Verify the menu appears after restarting LibreOffice and opens the real dashboard.
-- Exercise Create Key, phrase restoration, supported imports, account selection, unlock, and lock from the installed package.
-- Verify the native bridge launches and that closing LibreOffice locks the bridge session.
-- Record tested LibreOffice versions and architectures before declaring support.
-- Review redistribution requirements for each Rust dependency and include required notices.
-- Commit Cargo.lock and verify the package build can run from a clean checkout with no lockfile generation step.
+## Manual release gates
+
+- [ ] Build OXT artifacts from clean checkouts for every target claimed in release metadata.
+- [ ] Install/update/disable/enable/uninstall the package using Extension Manager or `unopkg` on clean profiles.
+- [ ] Exercise Home, account manager, trusted contacts, signing, sealing, and verification in interactive LibreOffice.
+- [ ] Record exact LibreOffice version, OS/architecture, package version, and checksum for every tested environment.
+- [ ] Manually test Writer and Calc, then Impress and Draw before claiming those modules as release-validated.
+- [ ] Validate high-DPI, taskbar-aware dialog sizing, file pickers, keyboard accessibility, and tooltips.
+- [ ] Verify helper executable permissions, manifest media type, and target architecture.
+- [ ] Review third-party redistribution requirements and publish notices.
+- [ ] Add OXT build and installed-LibreOffice integration jobs to CI.
