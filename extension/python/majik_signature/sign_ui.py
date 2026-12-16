@@ -307,7 +307,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     )
 
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("expiry_preset").selectItemPos(3, True)
+    dialog.getControl("expiry_preset").selectItemPos(0, True)
     dialog.getControl("expiry_preset").setVisible(False)
     dialog.getControl("custom_expiry_label").setVisible(False)
     dialog.getControl("custom_expiry").setVisible(False)
