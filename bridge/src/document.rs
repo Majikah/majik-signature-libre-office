@@ -19,10 +19,9 @@ use majik_signature::{
         HashAlgorithmId, MajikHash,
     },
     protocol::v2::{
-        find_signature_revision_index, ExpectedSignerV2, MajikSignatureEnvelopeV2,
-        MajikSignatureRecordV2,
+        find_signature_revision_index, types::SignOptionsV2, ExpectedSignerV2,
+        MajikSignatureEnvelopeV2, MajikSignatureRecordV2,
     },
-    protocol::v2::types::SignOptionsV2,
     BatchSignModeV2, BatchSignOptionsV2, BatchSignResultV2, BatchStreamingOptionsV2,
     MajikSignature, StreamingBatchFileInputV2,
 };
