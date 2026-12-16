@@ -22,6 +22,7 @@ use majik_signature::{
         find_signature_revision_index, ExpectedSignerV2, MajikSignatureEnvelopeV2,
         MajikSignatureRecordV2,
     },
+    protocol::v2::types::SignOptionsV2,
     BatchSignModeV2, BatchSignOptionsV2, BatchSignResultV2, BatchStreamingOptionsV2,
     MajikSignature, StreamingBatchFileInputV2,
 };
@@ -63,7 +64,22 @@ pub(crate) fn sign_document_detached_with_options(
     overwrite_sidecar: bool,
     expected_signers: &[ExpectedSignerV2],
     valid_until: Option<&str>,
+    existing_sidecar_path: Option<&str>,
 ) -> Result<Value, BridgeError> {
+    if let Some(sidecar) = existing_sidecar_path {
+        if !expected_signers.is_empty() {
+            return Err(BridgeError::new(
+                "expected_signers_already_set",
+                "Expected signers are fixed by the issuer's existing envelope and cannot be changed when appending a signature.",
+            ));
+        }
+        return append_signature_to_detached_sidecar(
+            source_path,
+            sidecar,
+            key,
+            valid_until,
+        );
+    }
     let path = resolve_source_path(source_path)?;
     let mut source = open_source_file(&path)?;
     let before = source
@@ -218,6 +234,245 @@ pub(crate) fn sign_document_detached_with_options(
         "pending_signer_count": pending_count,
         "can_seal": can_seal,
         "is_sealed": envelope_info.is_sealed,
+        "source_modified": false,
+        "technical": {
+            "protocol_version": envelope.version(),
+            "envelope_info": technical_info,
+            "envelope": technical_envelope
+        }
+    }))
+}
+
+/// Append an expected signer to an existing detached V2 envelope without buffering the document.
+fn append_signature_to_detached_sidecar(
+    source_path: &str,
+    sidecar_path: &str,
+    key: &MajikKey,
+    valid_until: Option<&str>,
+) -> Result<Value, BridgeError> {
+    let document_path = resolve_source_path(source_path)?;
+    let sidecar = resolve_sidecar_path(sidecar_path)?;
+    let expected_adjacent = sidecar_path_for(&document_path)?;
+    if sidecar != expected_adjacent {
+        return Err(BridgeError::new(
+            "signature_sidecar_mismatch",
+            "Continue signing requires the .mjksig sidecar adjacent to the current Writer document.",
+        ));
+    }
+
+    let mut document = open_source_file(&document_path)?;
+    let document_before = document
+        .metadata()
+        .map_err(|_| document_error("document_metadata_failed"))?;
+    validate_regular_file(&document_before)?;
+    if document_before.len() > MAX_DOCUMENT_BYTES {
+        return Err(BridgeError::new(
+            "document_too_large",
+            "The document exceeds the 100 GiB signing limit.",
+        ));
+    }
+
+    let mut sidecar_file = open_source_file(&sidecar)?;
+    let sidecar_before = sidecar_file
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    if sidecar_before.len() == 0 || sidecar_before.len() > MAX_SIGNATURE_SIDECAR_BYTES {
+        return Err(BridgeError::new(
+            "signature_sidecar_size_invalid",
+            "The existing signature sidecar is empty or exceeds the 16 MiB limit.",
+        ));
+    }
+    let mut sidecar_bytes = Vec::with_capacity(sidecar_before.len() as usize);
+    (&mut sidecar_file)
+        .take(MAX_SIGNATURE_SIDECAR_BYTES + 1)
+        .read_to_end(&mut sidecar_bytes)
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    if sidecar_bytes.len() as u64 != sidecar_before.len() {
+        return Err(BridgeError::new(
+            "signature_sidecar_changed",
+            "The existing signature sidecar changed while it was being read.",
+        ));
+    }
+
+    let mut envelope = MajikSignatureEnvelopeV2::from_mjksig(&sidecar_bytes).map_err(|_| {
+        BridgeError::new(
+            "signature_sidecar_invalid",
+            "The existing detached sidecar is not a supported Majik Signature V2 envelope.",
+        )
+    })?;
+    if envelope.is_sealed() {
+        return Err(BridgeError::new(
+            "signature_already_sealed",
+            "This envelope is already sealed and cannot receive additional signatures.",
+        ));
+    }
+    let algorithms = envelope.allowed_signing_algorithms();
+    if algorithms.is_empty() {
+        return Err(BridgeError::new(
+            "signature_policy_invalid",
+            "The existing envelope does not permit a supported signature algorithm.",
+        ));
+    }
+    let expected = MajikSignature::expected_signer_from_key_with_algorithms(key, &algorithms)
+        .map_err(|_| {
+            BridgeError::new(
+                "expected_signer_mismatch",
+                "The selected Majik Key cannot satisfy the existing envelope's signer profile.",
+            )
+        })?;
+    envelope.assert_can_sign(&expected).map_err(|_| {
+        BridgeError::new(
+            "expected_signer_not_authorized",
+            "The selected Majik Key is not an outstanding expected signer for this envelope, or has already signed.",
+        )
+    })?;
+
+    let issuer_record = envelope.signatures().first().ok_or_else(|| {
+        BridgeError::new(
+            "signature_issuer_missing",
+            "The existing envelope has no issuer signature.",
+        )
+    })?;
+    let hash_algorithm = issuer_record.content_hash().map(|hash| hash.alg()).map_err(|_| {
+        BridgeError::new(
+            "signature_envelope_invalid",
+            "The issuer's content hash is not valid.",
+        )
+    })?;
+    let issuer_json = issuer_record.to_json();
+    let expected_content_hash = issuer_record.content_hash().map_err(|_| {
+        BridgeError::new(
+            "signature_envelope_invalid",
+            "The issuer's content hash could not be read.",
+        )
+    })?;
+    let validated_expiry = valid_until.map(validate_valid_until).transpose()?;
+    let version_chain_hash = issuer_json
+        .version_chain_hash
+        .as_ref()
+        .map(MajikHash::from_json)
+        .transpose()
+        .map_err(|_| {
+            BridgeError::new(
+                "signature_envelope_invalid",
+                "The issuer's revision-chain commitment is invalid.",
+            )
+        })?;
+    let sign_options = SignOptionsV2 {
+        algorithms: Some(algorithms.clone()),
+        hash_algorithm: Some(hash_algorithm),
+        content_type: issuer_json.content_type.clone(),
+        valid_until: validated_expiry,
+        version_chain_hash,
+        ..Default::default()
+    };
+    let mut streaming = StreamingHashOptions {
+        chunk_size: HASH_CHUNK_BYTES,
+        max_bytes: Some(MAX_DOCUMENT_BYTES),
+        total_bytes: Some(document_before.len()),
+        cancellation: None,
+        on_progress: None,
+    };
+    let signature = MajikSignatureRecordV2::sign_reader_with_options(
+        &mut document,
+        key,
+        Some(&sign_options),
+        &mut streaming,
+    )
+    .map_err(|_| {
+        BridgeError::new(
+            "document_signing_failed",
+            "The selected expected signer could not sign the current Writer document.",
+        )
+    })?;
+    if !signature
+        .content_hash()
+        .map(|hash| hash.equals(&expected_content_hash))
+        .unwrap_or(false)
+    {
+        return Err(BridgeError::new(
+            "document_content_mismatch",
+            "The Writer document does not match the content originally signed by the issuer. Restore the exact signed document before adding another signer.",
+        ));
+    }
+    envelope = envelope.with_signature(&signature).map_err(|_| {
+        BridgeError::new(
+            "expected_signer_not_authorized",
+            "The signature could not be appended under the existing envelope policy.",
+        )
+    })?;
+
+    let document_after = document
+        .metadata()
+        .map_err(|_| document_error("document_metadata_failed"))?;
+    let current_document = open_source_file(&document_path)?;
+    let document_after_path = current_document
+        .metadata()
+        .map_err(|_| document_error("document_metadata_failed"))?;
+    let sidecar_after = sidecar_file
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    let current_sidecar = open_source_file(&sidecar)?;
+    let sidecar_after_path = current_sidecar
+        .metadata()
+        .map_err(|_| document_error("signature_sidecar_read_failed"))?;
+    if !same_file_identity(&document_before, &document_after)
+        || !same_file_identity(&document_before, &document_after_path)
+        || !same_file_state(&document_before, &document_after)
+        || !same_file_state(&document_before, &document_after_path)
+        || !same_file_identity(&sidecar_before, &sidecar_after)
+        || !same_file_identity(&sidecar_before, &sidecar_after_path)
+        || !same_file_state(&sidecar_before, &sidecar_after)
+        || !same_file_state(&sidecar_before, &sidecar_after_path)
+    {
+        return Err(BridgeError::new(
+            "document_or_sidecar_changed",
+            "The Writer document or signature sidecar changed while the new signer was being added. No replacement was written.",
+        ));
+    }
+
+    let mut output = envelope.to_mjksig().map_err(|_| {
+        BridgeError::new(
+            "document_signing_failed",
+            "The updated envelope could not be encoded as a detached MJKSIG sidecar.",
+        )
+    })?;
+    write_sidecar_replace(&sidecar, &output)?;
+    output.zeroize();
+
+    let updated_info = envelope.get_envelope_info();
+    let signatories = updated_info.signatories.as_ref();
+    let pending_count = signatories.map(|items| items.pending.len()).unwrap_or(0);
+    let signed_count = signatories.map(|items| items.signed.len()).unwrap_or(updated_info.signature_count);
+    let expected_count = signatories.map(|items| items.all.len()).unwrap_or(updated_info.signature_count);
+    let signer_timestamp = envelope
+        .signatures()
+        .iter()
+        .find(|record| record.signer_id() == key.fingerprint())
+        .map(|record| record.timestamp().to_string());
+    let technical_envelope = serde_json::to_value(envelope.to_json()).map_err(|_| {
+        BridgeError::new("document_signing_failed", "The updated envelope could not be summarized.")
+    })?;
+    let technical_info = serde_json::to_value(&updated_info).map_err(|_| {
+        BridgeError::new("document_signing_failed", "The updated signer state could not be summarized.")
+    })?;
+
+    Ok(json!({
+        "signed": true,
+        "appended": true,
+        "format": "application/vnd.majikah.mjksig",
+        "sidecar_path": sidecar.to_string_lossy().as_ref(),
+        "bytes_processed": document_before.len(),
+        "sidecar_bytes": fs::metadata(&sidecar).map(|item| item.len()).unwrap_or(0),
+        "signer_id": key.fingerprint().to_string(),
+        "algorithms": algorithms,
+        "signature_timestamp": signer_timestamp,
+        "valid_until": validated_expiry,
+        "expected_signer_count": expected_count,
+        "signed_signer_count": signed_count,
+        "pending_signer_count": pending_count,
+        "can_seal": pending_count == 0 && updated_info.issuer.as_ref().is_some_and(|issuer| issuer.signer_id == key.fingerprint()),
+        "is_sealed": updated_info.is_sealed,
         "source_modified": false,
         "technical": {
             "protocol_version": envelope.version(),
