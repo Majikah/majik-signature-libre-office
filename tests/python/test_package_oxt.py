@@ -124,8 +124,8 @@ class PackageOxtTests(unittest.TestCase):
         descriptor_path = self.extension / "description.xml"
         descriptor = descriptor_path.read_text(encoding="utf-8")
         descriptor = descriptor.replace(
-            "</display-name>",
-            '</display-name><icon><default xlink:href="assets/icon.png"/></icon>',
+            "</description>",
+            '<icon><default xlink:href="assets/icon.png"/></icon></description>',
         )
         descriptor_path.write_text(descriptor, encoding="utf-8")
 
@@ -148,8 +148,8 @@ class PackageOxtTests(unittest.TestCase):
         descriptor_path = self.extension / "description.xml"
         descriptor = descriptor_path.read_text(encoding="utf-8")
         descriptor = descriptor.replace(
-            "</display-name>",
-            '</display-name><icon><default xlink:href="assets/missing.png"/></icon>',
+            "</description>",
+            '<icon><default xlink:href="assets/missing.png"/></icon></description>',
         )
         descriptor_path.write_text(descriptor, encoding="utf-8")
         with self.assertRaisesRegex(PackageError, "missing extension icon"):
