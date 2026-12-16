@@ -79,7 +79,7 @@ class TrustedSignerUiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "contact.jpg"
             path.write_bytes(b"not a contact")
-            with self.assertRaisesRegex(ValueError, r"\\.json"):
+            with self.assertRaisesRegex(ValueError, r"\.json"):
                 _read_contact_import_file(str(path))
 
 if __name__ == "__main__":
