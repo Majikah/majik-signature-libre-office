@@ -29,16 +29,16 @@ class HomeAccountSelectorTests(unittest.TestCase):
             },
         ]
 
-    def test_persisted_account_is_highlighted(self):
+    def test_active_account_is_highlighted(self):
         self.assertEqual(
             _home_selected_index(self.accounts, "business-fingerprint"),
             1,
         )
 
-    def test_first_account_is_highlighted_without_a_persisted_selection(self):
+    def test_first_account_is_highlighted_without_an_active_selection(self):
         self.assertEqual(_home_selected_index(self.accounts, None), 0)
 
-    def test_first_account_is_fallback_when_persisted_selection_is_missing(self):
+    def test_first_account_is_fallback_when_active_selection_is_missing(self):
         self.assertEqual(_home_selected_index(self.accounts, "missing"), 0)
 
     def test_empty_account_list_has_no_selection(self):
