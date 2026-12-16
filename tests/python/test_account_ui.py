@@ -99,8 +99,7 @@ class SignUnlockTests(unittest.TestCase):
                 {"fingerprint": "fingerprint-2", "passphrase": "correct horse"},
             )],
         )
-        show.assert_called_once()
-        self.assertEqual(show.call_args.args[2], "Majik Key unlocked")
+        show.assert_not_called()
 
     def test_cancelled_unlock_does_not_call_the_bridge(self):
         client = self.FakeClient({})
