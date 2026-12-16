@@ -210,6 +210,39 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(parameters["source_path"], str(signed_path))
         self.assertFalse(parameters["overwrite_sidecar"])
 
+    def test_appends_to_adjacent_sidecar_without_creating_nested_signed_copy(self):
+        document = FakeDocument(self.document_path)
+        sidecar = str(self.document_path) + ".mjksig"
+        Path(sidecar).write_bytes(b"existing envelope")
+
+        result = self.call(
+            document,
+            existing_sidecar_path=sidecar,
+            valid_until="2027-01-15T08:30:00.000Z",
+        )
+
+        self.assertEqual(result["signed_output_path"], str(self.document_path))
+        self.assertTrue(result["output_reused_existing"])
+        self.assertEqual(
+            self.client.calls[0],
+            ("sign_document_detached", {
+                "source_path": str(self.document_path),
+                "overwrite_sidecar": False,
+                "expected_contact_ids": [],
+                "valid_until": "2027-01-15T08:30:00.000Z",
+                "existing_sidecar_path": sidecar,
+            }),
+        )
+
+    def test_append_requires_the_adjacent_mjksig_sidecar(self):
+        with self.assertRaises(DocumentActionError) as caught:
+            self.call(
+                FakeDocument(self.document_path),
+                existing_sidecar_path=str(self.root / "another.mjksig"),
+            )
+        self.assertEqual(caught.exception.code, "signature_sidecar_mismatch")
+        self.assertEqual(self.client.calls, [])
+
     def test_refuses_to_overwrite_existing_signed_output_copy(self):
         signed_path = self.root / "Signed_report.odt"
         signed_path.write_bytes(b"keep this existing file")
@@ -248,7 +281,7 @@ class DocumentActionsTests(unittest.TestCase):
             self.client.calls,
             [(
                 "sign_document_detached",
-                {"source_path": str(signed_path), "overwrite_sidecar": True},
+                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None},
             )],
         )
 
