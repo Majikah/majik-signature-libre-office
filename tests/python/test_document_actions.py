@@ -283,6 +283,26 @@ class DocumentActionsTests(unittest.TestCase):
             }),
         )
 
+    def test_expected_signer_can_append_from_a_saved_read_only_document(self):
+        sidecar = self.root / "received" / "issuer-signature.mjksig"
+        sidecar.parent.mkdir()
+        sidecar.write_bytes(b"existing envelope")
+        document = FakeDocument(self.document_path, readonly=True)
+        result = self.call(document, existing_sidecar_path=str(sidecar))
+        self.assertTrue(result["signed"])
+        self.assertEqual(document.store_calls, 0)
+        self.assertEqual(self.client.calls[0][1]["existing_sidecar_path"], str(sidecar))
+
+    def test_expected_signer_must_save_or_discard_edits_before_append(self):
+        sidecar = self.root / "issuer-signature.mjksig"
+        sidecar.write_bytes(b"existing envelope")
+        document = FakeDocument(self.document_path, modified=True)
+        with self.assertRaises(DocumentActionError) as caught:
+            self.call(document, existing_sidecar_path=str(sidecar))
+        self.assertEqual(caught.exception.code, "unsaved_changes")
+        self.assertEqual(document.store_calls, 0)
+        self.assertEqual(self.client.calls, [])
+
     def test_appends_to_an_explicit_non_adjacent_mjksig_sidecar(self):
         document = FakeDocument(self.document_path)
         separate_folder = self.root / "received"
