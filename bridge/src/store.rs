@@ -478,7 +478,11 @@ impl AccountStore {
             ));
         }
 
-        crate::document::sign_document_detached_with_overwrite(source_path, account, overwrite_sidecar)
+        crate::document::sign_document_detached_with_overwrite(
+            source_path,
+            account,
+            overwrite_sidecar,
+        )
     }
 
     /// Explicitly pins all supported signature public keys from a local account, including when locked.
@@ -924,7 +928,11 @@ mod tests {
         assert!(error.message.contains("25 incorrect passphrase attempts"));
 
         assert!(
-            store.accounts.get(&fingerprint).expect("account").is_locked(),
+            store
+                .accounts
+                .get(&fingerprint)
+                .expect("account")
+                .is_locked(),
             "the account remains locked after the attempt limit"
         );
     }
