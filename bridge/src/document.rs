@@ -366,14 +366,12 @@ fn append_signature_to_detached_sidecar(
             )
         })?
         .map(|hash| hash.to_json());
-    let version_timestamp = OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .map_err(|_| {
-            BridgeError::new(
-                "document_signing_failed",
-                "A canonical UTC timestamp could not be created for the expected signer.",
-            )
-        })?;
+    let version_timestamp = OffsetDateTime::now_utc().format(&Rfc3339).map_err(|_| {
+        BridgeError::new(
+            "document_signing_failed",
+            "A canonical UTC timestamp could not be created for the expected signer.",
+        )
+    })?;
     let version_entry = FileVersionV2Input {
         version: next_version,
         timestamp: version_timestamp.clone(),
