@@ -423,8 +423,11 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(self.client.calls, [])
 
     def test_signs_writer_calc_impress_and_draw_documents(self):
+        signed_copy = self.root / "Signed_report.odt"
         for module in ("writer", "calc", "impress", "draw"):
             with self.subTest(module=module):
+                if signed_copy.exists():
+                    signed_copy.unlink()
                 self.client = FakeClient()
                 document = FakeDocument(self.document_path, writer=False, module=module)
                 result = self.call(document)
