@@ -172,8 +172,14 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
     ).format(display_name, display_path, size_line)
     _add_control(
         model, "choose_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 364, 170, choose_text,
+        14, 51, 364, 152 if document_summary.get("has_sidecar") else 170, choose_text,
         TextColor=INK, MultiLine=True, WordBreak=True,
+    )
+    _add_control(
+        model, "continue_existing", "com.sun.star.awt.UnoControlCheckBoxModel",
+        14, 211, 364, 18, "Continue existing .mjksig envelope (append my signature)",
+        State=1 if document_summary.get("has_sidecar") else 0,
+        TextColor=INK,
     )
 
     _add_control(
@@ -221,6 +227,12 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         model, "contacts_empty", "com.sun.star.awt.UnoControlFixedTextModel",
         16, 153, 360, 40,
         "No saved contact has both Ed25519 and ML-DSA-87 keys. Add or import a compatible Majik Contact, or continue without an additional signer allowlist.",
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    )
+    _add_control(
+        model, "continue_info", "com.sun.star.awt.UnoControlFixedTextModel",
+        16, 153, 360, 48,
+        "The existing envelope retains its issuer-defined expected-signer allowlist. The selected local Majik Key must match an outstanding pending signer. Expected signers cannot be changed after the issuer has signed.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
@@ -276,6 +288,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         "action": "cancel",
         "expected_contact_ids": [],
         "valid_until": None,
+        "existing_sidecar_path": None,
     }
 
     def expiry_enabled():
@@ -297,7 +310,15 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
             dialog.getControl("custom_expiry").getText(),
         )
 
+    def continuing_existing():
+        try:
+            return int(dialog.getControl("continue_existing").getState()) == 1
+        except Exception:
+            return False
+
     def chosen_contacts():
+        if continuing_existing():
+            return []
         positions = _selected_positions(dialog.getControl("contacts"))
         selected = []
         for index in positions:
@@ -316,6 +337,7 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
 
     def build_review():
         expiry = chosen_expiry()
+        append_existing = continuing_existing()
         expected_ids = chosen_contacts()
         labels = [
             _contact_label(contact)
@@ -324,8 +346,15 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         ]
         state["expected_contact_ids"] = expected_ids
         state["valid_until"] = expiry
+        state["existing_sidecar_path"] = (
+            document_summary.get("sidecar_path") if append_existing else None
+        )
         expiry_display = expiry or "No expiration"
-        signer_display = "\n".join("  •  " + label for label in labels) or "No additional expected signers (open signer policy)."
+        signer_display = (
+            "Existing allowlist retained. The selected Majik Key must match one of the pending expected signers."
+            if append_existing
+            else ("\n".join("  •  " + label for label in labels) or "No additional expected signers (open signer policy).")
+        )
         review = (
             "SIGNING ACCOUNT\n{}  ·  {}\n\n"
             "SIGNATURE PROFILE\nEd25519 + ML-DSA-87\n\n"
@@ -340,20 +369,28 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         )
         dialog.getControl("review_summary").setText(review)
         dialog.getControl("sign_summary").setText(
-            "READY TO SIGN\n\n"
-            "The saved Writer document will be copied byte-for-byte to a Signed_ output. "
-            "Its detached signature will include the selected expiration and expected-signer policy.\n\n"
-            "The original source document will not be overwritten. The resulting .mjksig sidecar can be sealed after all expected signers have completed."
+            (
+                "READY TO APPEND SIGNATURE\n\n"
+                "The selected local Majik Key will append a signature to the existing V2 envelope. "
+                "The issuer's expected-signer allowlist is retained and the sidecar is replaced atomically. "
+                "The document content must still match the original signed bytes.\n\n"
+            ) if append_existing else (
+                "READY TO SIGN\n\n"
+                "The saved Writer document will be copied byte-for-byte to a Signed_ output. "
+                "Its detached signature will include the selected expiration and expected-signer policy. "
+                "The original source document will not be overwritten.\n\n"
+            )
+            + "The resulting .mjksig sidecar can be sealed after all expected signers have completed."
         )
 
     pages = {
-        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary",)),
+        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing")),
         1: (
             "STEP 2 OF 4  ·  CONFIGURE",
             (
                 "expiry_enabled", "expiry_preset", "custom_expiry_label",
                 "custom_expiry", "expiry_hint", "contact_label",
-                "contacts", "contacts_empty", "manage_contacts", "config_error",
+                "contacts", "contacts_empty", "continue_info", "manage_contacts", "config_error",
             ),
         ),
         2: ("STEP 3 OF 4  ·  REVIEW", ("review_summary",)),
@@ -371,6 +408,14 @@ def open_sign_wizard(context, frame, document_summary, account, contacts):
         dialog.getControl("sign").setVisible(page == 3)
         dialog.getControl("cancel").setVisible(True)
         update_expiry_controls()
+        if page == 1:
+            append_existing = continuing_existing()
+            for name in ("contact_label", "contacts", "contacts_empty", "manage_contacts"):
+                dialog.getControl(name).setVisible(False if append_existing else True)
+            dialog.getControl("contacts").setVisible(not append_existing and bool(contacts))
+            dialog.getControl("contacts_empty").setVisible(not append_existing and not bool(contacts))
+            dialog.getControl("manage_contacts").setVisible(not append_existing)
+            dialog.getControl("continue_info").setVisible(append_existing)
         if page != 1:
             dialog.getControl("config_error").setVisible(False)
 
