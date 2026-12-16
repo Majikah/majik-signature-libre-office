@@ -205,7 +205,10 @@ impl ContactStore {
     /// the Python UI. Base64 searches are case-sensitive, while hex searches are
     /// case-insensitive and accept an optional 0x prefix.
     pub(crate) fn search_public_keys(&self, query: &str) -> Vec<String> {
-        let compact_query = query.chars().filter(|value| !value.is_whitespace()).collect::<String>();
+        let compact_query = query
+            .chars()
+            .filter(|value| !value.is_whitespace())
+            .collect::<String>();
         if compact_query.len() < 8 || compact_query.len() > 4096 {
             return Vec::new();
         }
