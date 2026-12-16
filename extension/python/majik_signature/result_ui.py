@@ -1,6 +1,5 @@
 """Compact signing and verification result cards with expandable technical details."""
 
-import json
 import os
 
 from .ui import (
@@ -19,18 +18,41 @@ from .uno_helpers import log_exception
 
 
 def _text(value, maximum=84):
-    rendered = str(value or "—").replace("\n", " ")
+    rendered = ("—" if value is None else str(value)).replace("\n", " ")
     if len(rendered) > maximum:
         return rendered[: maximum - 1] + "…"
     return rendered
 
 
-def _technical_payload(value):
-    try:
-        rendered = json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
-    except Exception:
-        rendered = str(value)
-    return rendered[:14000]
+def _technical_table_rows(value, prefix="", maximum=16):
+    """Flatten bounded technical metadata into human-readable field/value rows."""
+    rows = []
+
+    def visit(item, path, depth=0):
+        if len(rows) >= maximum:
+            return
+        if isinstance(item, dict):
+            if not item:
+                rows.append((path or "Details", "No fields"))
+                return
+            for key, child in item.items():
+                if len(rows) >= maximum:
+                    break
+                name = str(key).replace("_", " ").strip().title()
+                next_path = "{} · {}".format(path, name) if path else name
+                if isinstance(child, (dict, list)):
+                    visit(child, next_path, depth + 1)
+                else:
+                    rows.append((next_path, _text(child, 96)))
+        elif isinstance(item, (list, tuple)):
+            rows.append((path or "Items", "{} item(s)".format(len(item))))
+        else:
+            rows.append((path or "Value", _text(item, 96)))
+
+    visit(value, prefix)
+    if not rows:
+        rows.append(("Details", "No technical metadata available"))
+    return rows[:maximum]
 
 
 def _live_listener(callback, operation):
@@ -51,86 +73,169 @@ def _live_listener(callback, operation):
     return ActionListener()
 
 
-def _result_dialog(context, frame, title, status, rows, technical, action_label=None):
+def _result_dialog(
+    context, frame, title, status, rows, technical, action_label=None, signer_rows=None
+):
+    """Render concise result fields, optional signer status, and structured technical tables."""
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, title, width=408, height=310
+        context, frame, title, width=620, height=590
     )
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 382, 14, "MAJIK SIGNATURE  ·  WRITER",
+        14, 8, 592, 14, "MAJIK SIGNATURE",
         TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(10, True),
     )
     _add_control(
         model, "status", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 27, 382, 18, status,
+        14, 27, 592, 18, status,
         TextColor=INK, FontDescriptor=_font_descriptor(12, True),
     )
 
-    row_y = 51
     for index, (label, value) in enumerate(rows[:7]):
-        y = row_y + index * 19
+        y = 52 + index * 18
         _add_control(
             model, "field_label_{}".format(index),
             "com.sun.star.awt.UnoControlFixedTextModel",
-            14, y, 108, 15, str(label).upper(),
+            14, y, 130, 15, str(label).upper(),
             TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
         )
         _add_control(
             model, "field_value_{}".format(index),
             "com.sun.star.awt.UnoControlFixedTextModel",
-            124, y, 268, 15, _text(value, 78),
+            150, y, 456, 15, _text(value, 118),
             TextColor=INK, FontDescriptor=_font_descriptor(9, False),
         )
 
-    technical_text = _technical_payload(technical)
+    table_top = 190
+    technical_names = []
+    signer_names = []
+    signer_rows = list(signer_rows or [])
+    if signer_rows:
+        _add_control(
+            model, "signer_table_heading", "com.sun.star.awt.UnoControlFixedTextModel",
+            14, table_top, 592, 15, "SIGNER STATUS",
+            TextColor=INK, FontDescriptor=_font_descriptor(9, True),
+        )
+        signer_names.append("signer_table_heading")
+        header_specs = (
+            ("signer_header", 14, 232, "SIGNER"),
+            ("status_header", 252, 74, "STATUS"),
+            ("signed_at_header", 332, 156, "SIGNED AT · UTC"),
+            ("timestamp_source_header", 496, 110, "TIME SOURCE"),
+        )
+        for name, x, width, label in header_specs:
+            _add_control(
+                model, name, "com.sun.star.awt.UnoControlFixedTextModel",
+                x, table_top + 20, width, 14, label,
+                TextColor=MUTED_INK, FontDescriptor=_font_descriptor(7, True),
+                BackgroundColor=WARM_SURFACE,
+            )
+            signer_names.append(name)
+        for index, item in enumerate(signer_rows[:14]):
+            y = table_top + 38 + index * 18
+            signer, signer_status, signed_at, source = item
+            background = WARM_SURFACE if index % 2 == 0 else 0xFFFFFF
+            values = (
+                ("signer", 14, 232, _text(signer, 38)),
+                ("state", 252, 74, _text(signer_status, 12)),
+                ("time", 332, 156, _text(signed_at, 27)),
+                ("source", 496, 110, _text(source, 18)),
+            )
+            for suffix, x, width, value in values:
+                name = "signer_{}_{}".format(suffix, index)
+                _add_control(
+                    model, name, "com.sun.star.awt.UnoControlFixedTextModel",
+                    x, y, width, 16, value,
+                    TextColor=BRAND_ORANGE if suffix == "state" and signer_status == "PENDING" else INK,
+                    FontDescriptor=_font_descriptor(8, suffix == "state"),
+                    BackgroundColor=background,
+                )
+                signer_names.append(name)
+        if len(signer_rows) > 14:
+            _add_control(
+                model, "signer_table_more", "com.sun.star.awt.UnoControlFixedTextModel",
+                14, table_top + 38 + 14 * 18, 592, 15,
+                "{} additional signer(s) omitted from this view.".format(len(signer_rows) - 14),
+                TextColor=MUTED_INK,
+            )
+            signer_names.append("signer_table_more")
+
+    technical = _technical_table_rows(technical)
     _add_control(
-        model, "technical", "com.sun.star.awt.UnoControlEditModel",
-        14, 188, 378, 82, "",
-        Text=technical_text,
-        TextColor=INK,
-        BackgroundColor=WARM_SURFACE,
-        Border=1,
-        MultiLine=True,
-        ReadOnly=True,
-        HScroll=True,
-        VScroll=True,
-        AutoHScroll=False,
-        AutoVScroll=True,
+        model, "technical_table_heading", "com.sun.star.awt.UnoControlFixedTextModel",
+        14, table_top, 592, 15, "TECHNICAL DETAILS",
+        TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
+    technical_names.append("technical_table_heading")
+    for name, x, width, label in (
+        ("technical_field_header", 14, 232, "FIELD"),
+        ("technical_value_header", 252, 354, "VALUE"),
+    ):
+        _add_control(
+            model, name, "com.sun.star.awt.UnoControlFixedTextModel",
+            x, table_top + 20, width, 14, label,
+            TextColor=MUTED_INK, FontDescriptor=_font_descriptor(7, True),
+            BackgroundColor=WARM_SURFACE,
+        )
+        technical_names.append(name)
+    for index, (label, value) in enumerate(technical):
+        y = table_top + 38 + index * 18
+        background = WARM_SURFACE if index % 2 == 0 else 0xFFFFFF
+        for suffix, x, width, rendered in (
+            ("field", 14, 232, _text(label, 38)),
+            ("value", 252, 354, _text(value, 64)),
+        ):
+            name = "technical_{}_{}".format(suffix, index)
+            _add_control(
+                model, name, "com.sun.star.awt.UnoControlFixedTextModel",
+                x, y, width, 16, rendered,
+                TextColor=INK,
+                FontDescriptor=_font_descriptor(8, suffix == "field"),
+                BackgroundColor=background,
+            )
+            technical_names.append(name)
+
     _add_control(
         model, "show_technical", "com.sun.star.awt.UnoControlButtonModel",
-        12, 278, 150, 19, "Show technical details",
+        14, 548, 160, 22, "Show technical details",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "hide_technical", "com.sun.star.awt.UnoControlButtonModel",
-        12, 278, 150, 19, "Hide technical details",
+        14, 548, 160, 22, "Hide technical details",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     if action_label:
         _add_control(
             model, "action", "com.sun.star.awt.UnoControlButtonModel",
-            190, 278, 118, 19, action_label,
+            392, 548, 112, 22, action_label,
             BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
         )
     _add_control(
         model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        326, 278, 66, 19, "Close", DefaultButton=True,
+        520, 548, 86, 22, "Close", DefaultButton=True,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
 
     _activate_dialog(dialog, model, toolkit, parent)
-    dialog.getControl("technical").setVisible(False)
+    for name in technical_names:
+        dialog.getControl(name).setVisible(False)
     dialog.getControl("hide_technical").setVisible(False)
     state = {"action": "close"}
 
     def show_technical():
-        dialog.getControl("technical").setVisible(True)
+        for name in signer_names:
+            dialog.getControl(name).setVisible(False)
+        for name in technical_names:
+            dialog.getControl(name).setVisible(True)
         dialog.getControl("show_technical").setVisible(False)
         dialog.getControl("hide_technical").setVisible(True)
 
     def hide_technical():
-        dialog.getControl("technical").setVisible(False)
+        for name in technical_names:
+            dialog.getControl(name).setVisible(False)
+        for name in signer_names:
+            dialog.getControl(name).setVisible(True)
         dialog.getControl("show_technical").setVisible(True)
         dialog.getControl("hide_technical").setVisible(False)
 
@@ -153,7 +258,6 @@ def _result_dialog(context, frame, title, status, rows, technical, action_label=
         return state["action"]
     finally:
         dialog.dispose()
-
 
 def open_signing_result(context, frame, result, account, contacts):
     """Show the concise signing summary and optionally offer a post-sign seal action."""
