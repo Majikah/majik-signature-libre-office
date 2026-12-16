@@ -83,6 +83,9 @@ pub(crate) enum Operation {
         fingerprint: String,
     },
     ContactList,
+    ContactSearch {
+        query: String,
+    },
     ContactImport {
         data_base64: SecretString,
     },
@@ -315,6 +318,9 @@ pub(crate) fn dispatch(
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
             }
             Operation::ContactList => Ok(json!({ "contacts": store.contacts_list() })),
+            Operation::ContactSearch { query } => {
+                Ok(json!({ "contact_ids": store.contacts_search_public_keys(&query) }))
+            }
             Operation::ContactImport { data_base64 } => {
                 if data_base64.as_str().len() > (MAX_CONTACT_IMPORT_BYTES * 4 / 3) + 16 {
                     return Err(BridgeError::new(
@@ -725,6 +731,7 @@ fn capabilities() -> Value {
         "writer_detached_verification": true,
         "trusted_contact_store": true,
         "trusted_contact_management": true,
+        "trusted_contact_public_key_search": true,
         "max_trusted_contacts": 256,
         "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
