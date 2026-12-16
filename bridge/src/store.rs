@@ -451,6 +451,7 @@ impl AccountStore {
         overwrite_sidecar: bool,
         expected_contact_ids: &[String],
         valid_until: Option<&str>,
+        existing_sidecar_path: Option<&str>,
     ) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
             BridgeError::new(
@@ -480,6 +481,12 @@ impl AccountStore {
             ));
         }
 
+        if existing_sidecar_path.is_some() && !expected_contact_ids.is_empty() {
+            return Err(BridgeError::new(
+                "expected_signers_already_set",
+                "Expected signers are fixed by the issuer's existing envelope and cannot be changed when appending a signature.",
+            ));
+        }
         if expected_contact_ids.len() > 31 {
             return Err(BridgeError::new(
                 "expected_signer_limit",
@@ -516,6 +523,7 @@ impl AccountStore {
             overwrite_sidecar,
             &expected_signers,
             valid_until,
+            existing_sidecar_path,
         )
     }
 
