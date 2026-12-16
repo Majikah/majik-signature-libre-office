@@ -50,7 +50,7 @@ The bridge should use Rust SDK APIs directly for secure, in-memory key operation
 
 Trusted signers are stored as **Majik Contact** identities, not as copies of local Majik Key accounts. The Rust bridge validates imported contact records and contact-card JSON with the `majik-contact` crate, normalizes them to versioned JSON, and stores those records locally under the extension's private data directory. There is no separate contact file format.
 
-The contact manager accepts a Majik Contact JSON record or exported contact-card JSON. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
+The contact manager accepts a Majik Contact JSON record or exported contact-card JSON or a MajikBytes PNG contact card. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
 
 Each document verification begins with an explicit identity choice:
 
