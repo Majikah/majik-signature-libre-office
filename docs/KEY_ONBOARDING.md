@@ -44,7 +44,7 @@ For a phrase the user already owns, derive the same Majik Key identity with the 
 2. **Reveal:** generate a 12- or 24-word phrase, select the wordlist language, display it privately, and explain that it is the root recovery secret.
 3. **Confirm:** require the user to confirm randomly selected words.
 4. **Create:** derive the account through the Rust Majik Key crate.
-5. **Backup:** offer a separate recovery-backup export and clearly label it as sensitive plaintext recovery material. Do not silently store a plaintext mnemonic on disk.
+5. **Backup (future work):** a separate plaintext recovery-backup export is not implemented. If added, it must be an explicit user action with clear sensitive-plaintext warnings; do not silently store a mnemonic on disk.
 
 The desktop implementation currently creates a backup ZIP with `backup.json`, `backup.png`, and a README. Replicating that full bundle requires compatible PNG encoding in Rust. Until the Rust PNG codec exists, do not imply the Rust bridge can create or decode the PNG portion.
 
