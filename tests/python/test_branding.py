@@ -48,7 +48,7 @@ class BrandingTests(unittest.TestCase):
     def test_brand_and_product_taglines_are_distinct_and_present(self):
         self.assertIn('Sign. Verify. Trust the Chain.', UI_SOURCE)
         self.assertIn('Just like Majik', UI_SOURCE)
-        self.assertIn('"Just like Majik."', UI_SOURCE)
+        self.assertIn('"Just like Majik"', UI_SOURCE)
 
     def test_signing_action_uses_highlighted_account_and_is_available_when_locked(self):
         self.assertIn('sign_document_callback(account.get("fingerprint"))', UI_SOURCE)
