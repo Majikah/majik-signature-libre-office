@@ -64,7 +64,7 @@ Only the identity chosen for the current verification is supplied to the verific
 
 ## Majik Key onboarding
 
-Signing requires a supported Majik Key account with the private key material required by the selected signature profile. Planned onboarding paths:
+Signing requires a supported Majik Key account with the private key material required by the selected signature profile. Current onboarding support and remaining format gaps:
 
 | Source | Current support |
 | --- | --- |
