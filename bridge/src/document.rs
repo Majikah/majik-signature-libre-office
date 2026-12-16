@@ -42,6 +42,14 @@ const MAX_REVISION_ARCHIVE_FILES: usize = 127;
 pub(crate) fn sign_document_detached(
     source_path: &str,
     key: &MajikKey,
+) -> Result<Value, BridgeError> {
+    sign_document_detached_with_overwrite(source_path, key, false)
+}
+
+/// Sign a document and replace its adjacent .mjksig only after explicit user authorization.
+pub(crate) fn sign_document_detached_with_overwrite(
+    source_path: &str,
+    key: &MajikKey,
     overwrite_sidecar: bool,
 ) -> Result<Value, BridgeError> {
     let path = resolve_source_path(source_path)?;
