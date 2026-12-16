@@ -989,7 +989,9 @@ mod tests {
             .public_key;
         let serialized = serde_json::to_vec(&contact.to_json().expect("serialize contact"))
             .expect("encode contact JSON");
-        store.import(&serialized, &BTreeMap::new()).expect("import contact");
+        store
+            .import(&serialized, &BTreeMap::new())
+            .expect("import contact");
 
         let base64 = STANDARD.encode(&public_key);
         let base64_matches = store.search_public_keys(&base64[4..20]);
