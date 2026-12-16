@@ -26,6 +26,37 @@ def verification_mode_ready(mode, accounts, contacts, selected_account_index, se
     return False
 
 
+def verification_mode_visibility(mode, accounts, contacts):
+    """Return the native dialog control visibility for the selected mode."""
+    is_account = mode == "account"
+    is_contact = mode == "contact"
+    is_tofu = mode == "tofu"
+    return {
+        "tofu_note": is_tofu,
+        "account_label": is_account and bool(accounts),
+        "accounts": is_account and bool(accounts),
+        "account_empty": is_account and not accounts,
+        "contact_label": is_contact and bool(contacts),
+        "contacts": is_contact and bool(contacts),
+        "contact_empty": is_contact and not contacts,
+        "manage_keys": is_account and not accounts,
+        "manage_contacts": is_contact and not contacts,
+    }
+
+
+def verification_identity_selection(mode, accounts, contacts, account_index, contact_index):
+    """Resolve one selected identity into the exact bridge request fields."""
+    if mode == "tofu":
+        return {"mode": "tofu"}
+    if mode == "account" and 0 <= account_index < len(accounts):
+        fingerprint = str(accounts[account_index].get("fingerprint") or "").strip()
+        return {"mode": "account", "account_fingerprint": fingerprint} if fingerprint else None
+    if mode == "contact" and 0 <= contact_index < len(contacts):
+        contact_id = str(contacts[contact_index].get("id") or "").strip()
+        return {"mode": "contact", "contact_id": contact_id} if contact_id else None
+    return None
+
+
 def _account_label(account):
     label = str(account.get("label") or "Majik Key")
     fingerprint = str(account.get("fingerprint") or "")
@@ -160,28 +191,18 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
         mode_index = get_index(mode_control)
         mode = ("tofu", "account", "contact")[mode_index] if mode_index in (0, 1, 2) else "tofu"
         state["mode"] = mode
-        is_self = mode == "self"
-        is_contact = mode == "contact"
-        is_tofu = mode == "tofu"
+        visibility = verification_mode_visibility(mode, accounts, contacts)
+        for control_name, visible in visibility.items():
+            dialog.getControl(control_name).setVisible(visible)
 
-        dialog.getControl("tofu_note").setVisible(is_tofu)
-        dialog.getControl("account_label").setVisible(is_self and bool(accounts))
-        account_control.setVisible(is_self and bool(accounts))
-        dialog.getControl("account_empty").setVisible(is_self and not accounts)
-        dialog.getControl("contact_label").setVisible(is_contact and bool(contacts))
-        contact_control.setVisible(is_contact and bool(contacts))
-        dialog.getControl("contact_empty").setVisible(is_contact and not contacts)
-
-        manage_keys_button.setVisible(is_self and not accounts)
-        manage_contacts_button.setVisible(is_contact and not contacts)
-        ready = verification_mode_ready(
+        identity = verification_identity_selection(
             mode,
             accounts,
             contacts,
             get_index(account_control),
             get_index(contact_control),
         )
-        verify_button.setEnable(ready)
+        verify_button.setEnable(identity is not None)
 
     class SelectionListener(unohelper.Base, XItemListener):
         def itemStateChanged(self, event):
@@ -197,22 +218,16 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
     contact_control.addItemListener(listeners[2])
 
     def run_verify():
-        mode = state["mode"]
-        if mode == "self":
-            index = get_index(account_control)
-            if not 0 <= index < len(accounts):
-                return
-            state.update(
-                action="verify",
-                account_fingerprint=str(accounts[index].get("fingerprint") or ""),
-            )
-        elif mode == "contact":
-            index = get_index(contact_control)
-            if not 0 <= index < len(contacts):
-                return
-            state.update(action="verify", contact_id=str(contacts[index].get("id") or ""))
-        else:
-            state.update(action="verify")
+        identity = verification_identity_selection(
+            state["mode"],
+            accounts,
+            contacts,
+            get_index(account_control),
+            get_index(contact_control),
+        )
+        if identity is None:
+            return
+        state.update(action="verify", **identity)
 
     callbacks = {
         "verify": run_verify,
