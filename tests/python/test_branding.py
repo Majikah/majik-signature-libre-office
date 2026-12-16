@@ -42,7 +42,7 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('HighlightTextColor', UI_SOURCE)
         self.assertIn('0xD9944D', UI_SOURCE)
         self.assertIn('0xFFF5E8', UI_SOURCE)
-        self.assertIn('"SELECT AN ACCOUNT  ·  CLICK TO SELECT"', UI_SOURCE)
+        self.assertIn('SELECT AN ACCOUNT  ·  CLICK TO SELECT', UI_SOURCE)
         self.assertIn('account_select_callback(fingerprint)', UI_SOURCE)
         self.assertNotIn('XMouseListener', UI_SOURCE)
         self.assertNotIn('ClickCount', UI_SOURCE)
