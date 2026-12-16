@@ -169,7 +169,10 @@ def open_signing_result(context, frame, result, account, contacts):
     seal_state = (
         "Ready to seal"
         if result.get("can_seal") is True
-        else ("Waiting for {} expected signer(s)".format(pending) if pending else "Sealing unavailable")
+        else (
+            "Waiting for {} expected signer(s)".format(pending)
+            if pending else "Complete · original issuer can seal"
+        )
     )
     rows = [
         ("Document", os.path.basename(result.get("signed_output_path") or result.get("source_path") or "Signed_ document")),
@@ -234,9 +237,8 @@ def open_verification_result(context, frame, title, lead, identity_line, result)
         if signer.get("valid_until")
     ]
     expiry = ", ".join(str(item) for item in expiry_values[:2]) if expiry_values else "No expiration recorded"
-    seal_integrity = result.get("seal_integrity") or {}
-    if result.get("is_sealed") is True:
-        seal_label = "Valid" if seal_integrity.get("valid") is True else "Present · check failed"
+    if result.get("seal_present") is True:
+        seal_label = "Valid" if result.get("seal_integrity_valid") is True else "Present · check failed"
     else:
         seal_label = "Not sealed"
     rows = [
