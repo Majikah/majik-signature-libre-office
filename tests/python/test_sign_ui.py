@@ -10,7 +10,9 @@ if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
 from majik_signature.sign_ui import (
+    EXPIRATION_PRESETS,
     _execute_with_disposal,
+    _replace_list_items,
     _wizard_action_callbacks,
     eligible_expected_signer_contacts,
     expiration_to_utc,
@@ -32,6 +34,34 @@ class SignWizardConfigurationTests(unittest.TestCase):
             expiration_to_utc(True, "7d", now=now),
             "2026-12-23T04:00:00.000Z",
         )
+
+    def test_every_quick_preset_is_available_and_resolves(self):
+        preset_ids = [preset_id for preset_id, _label in EXPIRATION_PRESETS]
+        self.assertEqual(
+            preset_ids,
+            ["24h", "3d", "7d", "14d", "30d", "90d", "6mo", "1y", "3y", "5y", "custom"],
+        )
+        self.assertEqual(len(preset_ids), len(set(preset_ids)))
+        now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+        for preset_id in preset_ids:
+            with self.subTest(preset=preset_id):
+                custom = (
+                    {"year": 2027, "month": 1, "day": 15, "hour": 8, "minute": 30}
+                    if preset_id == "custom" else ""
+                )
+                result = expiration_to_utc(True, preset_id, custom, now=now)
+                self.assertTrue(result.endswith("Z"))
+
+    def test_expiration_control_uses_one_native_dropdown_for_all_presets(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"expiry_preset", "com.sun.star.awt.UnoControlListBoxModel"', source)
+        self.assertIn("Dropdown=True", source)
+        self.assertIn(
+            "_insert_list_items(preset_model, [label for _preset_id, label in EXPIRATION_PRESETS])",
+            source,
+        )
+        self.assertIn('addItemListener(expiry_preset_listener)', source)
+        self.assertNotIn('UnoControlButtonModel",\n            14 + column * 142', source)
 
     def test_calendar_month_preset_clamps_to_last_day_of_target_month(self):
         now = datetime(2026, 1, 31, 12, 0, tzinfo=timezone(timedelta(hours=8)))
@@ -132,6 +162,42 @@ class SignWizardConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "preset"):
             expiration_to_utc(True, "tomorrow", now=datetime.now(timezone.utc))
 
+    def test_expected_signers_deduplicate_by_contact_id_and_fingerprint(self):
+        contacts = [
+            {
+                "id": "alice",
+                "label": "Alice",
+                "fingerprint": "fingerprint-alice",
+                "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+            },
+            {
+                "id": "alice",
+                "label": "Alice duplicate",
+                "fingerprint": "fingerprint-alice-duplicate",
+                "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+            },
+            {
+                "id": "alice-copy",
+                "label": "Alice copy",
+                "fingerprint": "fingerprint-alice",
+                "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+            },
+            {
+                "id": "bob",
+                "label": "Bob",
+                "fingerprint": "fingerprint-bob",
+                "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+            },
+        ]
+        self.assertEqual(
+            [contact["id"] for contact in eligible_expected_signer_contacts(contacts)],
+            ["alice", "bob"],
+        )
+        self.assertEqual(
+            [contact["id"] for contact in search_expected_signer_contacts(contacts, "")],
+            ["alice", "bob"],
+        )
+
     def test_expected_signers_require_both_default_hybrid_public_keys(self):
         contacts = [
             {"id": "alice", "algorithms": ["classic:ed25519", "pq:ml-dsa-87"]},
@@ -144,6 +210,37 @@ class SignWizardConfigurationTests(unittest.TestCase):
             ["alice", "dana"],
         )
 
+
+
+class SignWizardListReplacementTests(unittest.TestCase):
+    def test_refresh_replaces_existing_list_items_instead_of_appending(self):
+        class FakeModel:
+            def __init__(self):
+                self.items = ["stale", "duplicate"]
+
+            def removeAllItems(self):
+                self.items.clear()
+
+            def insertItemText(self, index, value):
+                self.items.insert(index, value)
+
+        class FakeControl:
+            def __init__(self):
+                self.model = FakeModel()
+                self.selected = None
+
+            def getModel(self):
+                return self.model
+
+            def selectItemPos(self, index, select):
+                self.selected = (index, select)
+
+        control = FakeControl()
+        _replace_list_items(control, ["Alice", "Bob"])
+        self.assertEqual(control.model.items, ["Alice", "Bob"])
+        _replace_list_items(control, ["Bob", "Carol"])
+        self.assertEqual(control.model.items, ["Bob", "Carol"])
+        self.assertEqual(control.selected, (-1, True))
 
 
 class SignWizardCallbackTests(unittest.TestCase):
