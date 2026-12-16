@@ -15,6 +15,8 @@ EXTENSION_VERSION = "0.1.10"
 HOME_HIGHLIGHT_COLOR = 0xD9944D
 HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
 DESKTOP_DOWNLOAD_URL = "https://majikah.solutions/products/majik-signature/download"
+DIALOG_MAX_WORK_AREA_RATIO = 0.80
+_DIALOG_LAYOUT_SCALES = {}
 
 import os
 
@@ -51,7 +53,19 @@ def _font_descriptor(height=10, bold=False):
     return descriptor
 
 
+def _scaled_font_descriptor(descriptor, scale):
+    """Scale a fresh UNO FontDescriptor alongside its dialog's control geometry."""
+    if descriptor is None or scale >= 1.0:
+        return descriptor
+    try:
+        descriptor.Height = max(6, int(round(float(descriptor.Height) * scale)))
+    except Exception:
+        pass
+    return descriptor
+
+
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
+    scale = float(_DIALOG_LAYOUT_SCALES.get(id(dialog_model), 1.0))
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
     required_geometry = (
@@ -61,6 +75,10 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
         ("Height", height),
     )
     for property_name, property_value in required_geometry:
+        if scale < 1.0:
+            property_value = int(round(float(property_value) * scale))
+            if property_name in ("Width", "Height"):
+                property_value = max(1, property_value)
         if not _set(control, property_name, property_value):
             raise RuntimeError(
                 "LibreOffice rejected required dialog control geometry property {!r}.".format(
@@ -70,9 +88,15 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
     if label:
         _set(control, "Label", label)
     for key, value in properties.items():
+        if key == "FontDescriptor":
+            value = _scaled_font_descriptor(value, scale)
         _set(control, key, value)
     if "FontDescriptor" not in properties:
-        _set(control, "FontDescriptor", _font_descriptor())
+        _set(
+            control,
+            "FontDescriptor",
+            _scaled_font_descriptor(_font_descriptor(), scale),
+        )
     dialog_model.insertByName(name, control)
     return control
 
@@ -160,6 +184,20 @@ def _appfont_size_to_pixels(toolkit, width, height):
     return pixel_width, pixel_height
 
 
+def dialog_layout_scale(work_area, pixel_width, pixel_height, max_ratio=DIALOG_MAX_WORK_AREA_RATIO):
+    """Return a downscale factor that leaves a margin inside the usable desktop area."""
+    if work_area is None or pixel_width <= 0 or pixel_height <= 0:
+        return 1.0
+    area_width = int(getattr(work_area, "Width", 0) or 0)
+    area_height = int(getattr(work_area, "Height", 0) or 0)
+    if area_width <= 0 or area_height <= 0:
+        return 1.0
+    ratio = min(1.0, max(0.1, float(max_ratio)))
+    max_width = area_width * ratio
+    max_height = area_height * ratio
+    return max(0.1, min(1.0, max_width / float(pixel_width), max_height / float(pixel_height)))
+
+
 def _report_action_error(context, frame, operation, error):
     """Show a user-visible report when a nested UNO control callback fails."""
     code = stable_error_code("ui", "ACTION_CALLBACK")
@@ -226,10 +264,23 @@ def _create_dialog(context, frame, title, width=190, height=142):
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
     _set(dialog_model, "Title", title)
-    # UnoControlDialogModel geometry uses Map AppFont units, not 1/100 mm.
-    if not _set(dialog_model, "Width", width):
+
+    # Dialog-model dimensions use Map AppFont units. Compute the layout scale
+    # from the taskbar-aware desktop work area before creating any controls.
+    layout_scale = 1.0
+    try:
+        work_area = toolkit.getWorkArea()
+        requested_pixels = _appfont_size_to_pixels(toolkit, width, height)
+        layout_scale = dialog_layout_scale(work_area, *requested_pixels)
+    except Exception as error:
+        log_exception("ui.dialog.work_area_scale_unavailable", error)
+    scaled_width = max(1, int(round(width * layout_scale)))
+    scaled_height = max(1, int(round(height * layout_scale)))
+    _DIALOG_LAYOUT_SCALES[id(dialog_model)] = layout_scale
+
+    if not _set(dialog_model, "Width", scaled_width):
         raise RuntimeError("LibreOffice rejected the required dialog width.")
-    if not _set(dialog_model, "Height", height):
+    if not _set(dialog_model, "Height", scaled_height):
         raise RuntimeError("LibreOffice rejected the required dialog height.")
 
     model_width = int(dialog_model.getPropertyValue("Width"))
@@ -249,8 +300,13 @@ def _create_dialog(context, frame, title, width=190, height=142):
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
     log_diagnostic(
-        "ui.create_dialog.services_ready parent_peer={} requested_size={}x{}".format(
-            parent is not None, width, height
+        "ui.create_dialog.services_ready parent_peer={} requested_size={}x{} layout_scale={:.3f} actual_size={}x{}".format(
+            parent is not None,
+            width,
+            height,
+            layout_scale,
+            scaled_width,
+            scaled_height,
         )
     )
     return dialog, dialog_model, toolkit, parent
@@ -345,6 +401,8 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
         )
     )
     _center_dialog(dialog, toolkit, parent)
+    _DIALOG_LAYOUT_SCALES.pop(id(dialog_model), None)
+
 
 def centered_dialog_position(area, window_width, window_height):
     """Return a centered native-window origin for an (x, y, width, height) work area."""
@@ -362,21 +420,20 @@ def centered_dialog_position(area, window_width, window_height):
 
 
 def _center_dialog(dialog, toolkit, parent):
-    """Center dialogs within their owning LibreOffice window or desktop work area."""
+    """Center dialogs within the usable desktop area, excluding reserved taskbar space."""
     bounds = dialog.getPosSize()
     area = None
-    if parent is not None:
+    try:
+        area = toolkit.getWorkArea()
+    except Exception as error:
+        log_exception("ui.dialog.work_area_unavailable", error)
+    if area is None and parent is not None:
         try:
             parent_bounds = parent.getPosSize()
             if parent_bounds.Width > 0 and parent_bounds.Height > 0:
                 area = parent_bounds
         except Exception as error:
             log_exception("ui.dialog.center_parent_unavailable", error)
-    if area is None:
-        try:
-            area = toolkit.getWorkArea()
-        except Exception as error:
-            log_exception("ui.dialog.work_area_unavailable", error)
     if area is None:
         # Preserve verified native bounds when the headless or older toolkit
         # does not expose a usable owner/work area.
