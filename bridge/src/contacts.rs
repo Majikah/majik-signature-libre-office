@@ -384,7 +384,9 @@ fn decode_majikbytes_png(png_bytes: &[u8]) -> Result<Vec<u8>, BridgeError> {
                 return Err(png_invalid_buffer());
             }
             source
-                .as_chunks::<3>().0.iter()
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255])
                 .collect::<Vec<_>>()
         }
@@ -397,7 +399,9 @@ fn decode_majikbytes_png(png_bytes: &[u8]) -> Result<Vec<u8>, BridgeError> {
                 return Err(png_invalid_buffer());
             }
             source
-                .as_chunks::<2>().0.iter()
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .flat_map(|pixel| [pixel[0], pixel[0], pixel[0], pixel[1]])
                 .collect::<Vec<_>>()
         }
