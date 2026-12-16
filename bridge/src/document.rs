@@ -45,7 +45,7 @@ pub(crate) fn sign_document_detached(
     source_path: &str,
     key: &MajikKey,
 ) -> Result<Value, BridgeError> {
-    sign_document_detached_with_options(source_path, key, false, &[], None)
+    sign_document_detached_with_options(source_path, key, false, &[], None, None)
 }
 
 /// Compatibility wrapper for explicit replacement of an existing sidecar.
@@ -54,7 +54,7 @@ pub(crate) fn sign_document_detached_with_overwrite(
     key: &MajikKey,
     overwrite_sidecar: bool,
 ) -> Result<Value, BridgeError> {
-    sign_document_detached_with_options(source_path, key, overwrite_sidecar, &[], None)
+    sign_document_detached_with_options(source_path, key, overwrite_sidecar, &[], None, None)
 }
 
 /// Sign using the selected detached-signature policy and optional expiry.
