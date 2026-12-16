@@ -193,6 +193,61 @@ def _ask_passphrase(context, frame, title, description):
     return first
 
 
+def unlock_account_for_signing(context, frame, client, fingerprint, label=None):
+    """Prompt for an existing account passphrase and unlock only the selected signing key."""
+    account_name = str(label or "Majik Key")
+    values = _form(
+        context,
+        frame,
+        "Unlock Majik Key to Sign",
+        [("passphrase", "Passphrase for {}".format(account_name), True, "")],
+        width=238,
+        instructions=(
+            "This key is locked. Enter its existing passphrase to unlock it for signing. "
+            "Your passphrase is not saved by the extension."
+        ),
+    )
+    if values is None:
+        log_diagnostic(
+            "account.sign_unlock.cancelled fingerprint={!r}".format(fingerprint)
+        )
+        return False
+
+    passphrase = values.get("passphrase", "")
+    try:
+        if not passphrase:
+            _show(
+                context, frame, "Passphrase required",
+                "Enter the passphrase protecting this Majik Key to continue signing.",
+            )
+            return False
+        unlocked = client.request(
+            "account_unlock", fingerprint=fingerprint, passphrase=passphrase
+        ).get("account", {})
+    finally:
+        passphrase = ""
+        values.clear()
+
+    missing = unlocked.get("missing_hybrid_signing_keys") or []
+    if not unlocked.get("can_sign_with_default_hybrid_profile"):
+        detail = ", ".join(missing) if missing else "required hybrid signing keys"
+        _show(
+            context, frame, "Key not ready for signing",
+            "The key was unlocked, but it does not contain all required signing material: {}. "
+            "Open Manage Keys to review the account.".format(detail),
+        )
+        return False
+
+    _show(
+        context, frame, "Majik Key unlocked",
+        "{} is unlocked for this LibreOffice session and ready to sign.".format(account_name),
+    )
+    log_diagnostic(
+        "account.sign_unlock.complete fingerprint={!r} can_sign=True".format(fingerprint)
+    )
+    return True
+
+
 def _show_key_success(context, frame, client, title, message):
     """Show a completed key operation with a direct key-directory action."""
     def open_keys():
