@@ -394,27 +394,34 @@ def sign_active_writer_document(
                 "unsaved_document",
                 "Save this document to a local file before signing.",
             )
-        if document.isReadonly():
+        if existing_sidecar_path is not None:
+            if document.isModified():
+                raise DocumentActionError(
+                    "unsaved_changes",
+                    "This document has unsaved changes. Save or discard them before appending to the issuer's signature sidecar.",
+                )
+        elif document.isReadonly():
             raise DocumentActionError(
                 "read_only_document",
-                "This document is read-only. Save an editable local copy before signing.",
+                "This document is read-only. Save an editable local copy before creating a new signature.",
             )
     except DocumentActionError:
         raise
     except Exception:
         raise DocumentActionError(
             "document_state_unavailable",
-            "LibreOffice could not determine whether the document can be saved.",
+            "LibreOffice could not determine whether the document can be saved or whether it has unsaved changes.",
         )
 
-    try:
-        # Persist pending Writer edits before the Rust bridge reads the file.
-        document.store()
-    except Exception:
-        raise DocumentActionError(
-            "save_failed",
-            "LibreOffice could not save the document. Resolve the save error and retry.",
-        )
+    if existing_sidecar_path is None:
+        try:
+            # Persist pending edits for a new Signed_ copy; append mode must preserve the issuer's exact bytes.
+            document.store()
+        except Exception:
+            raise DocumentActionError(
+                "save_failed",
+                "LibreOffice could not save the document. Resolve the save error and retry.",
+            )
 
     try:
         document_url = document.getURL()
