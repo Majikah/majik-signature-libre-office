@@ -557,14 +557,14 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
     let signed_signers = signed
         .iter()
         .map(|item| json!({
-            "signer_id": item.signer_id,
-            "signed_at": item.signed_at
+            "signer_id": item.signer_id.clone(),
+            "signed_at": item.signed_at.clone()
         }))
         .collect::<Vec<_>>();
     let pending_signers = pending
         .iter()
         .map(|item| json!({
-            "signer_id": item.signer_id
+            "signer_id": item.signer_id.clone()
         }))
         .collect::<Vec<_>>();
     let technical_info = serde_json::to_value(&info).map_err(|_| {
@@ -580,6 +580,7 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
         )
     })?;
     let issuer_signer_id = info.issuer.as_ref().map(|issuer| issuer.signer_id.clone());
+    let has_issuer = issuer_signer_id.is_some();
     Ok(json!({
         "inspected": true,
         "sidecar_path": path.to_string_lossy().as_ref(),
@@ -589,7 +590,7 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
         "signed_signers": signed_signers,
         "pending_signers": pending_signers,
         "pending_signer_count": pending.len(),
-        "can_be_sealed": !info.is_sealed && pending.is_empty() && issuer_signer_id.is_some(),
+        "can_be_sealed": !info.is_sealed && pending.is_empty() && has_issuer,
         "seal_integrity": info.seal_integrity,
         "technical": {
             "protocol_version": envelope.version(),
