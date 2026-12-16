@@ -2101,7 +2101,7 @@ mod tests {
             .spawn(|| {
                 let directory = tempfile::tempdir().expect("test directory");
                 let document = directory.path().join("multi-signer-report.odt");
-                let original = b"multi-signer Writer content must remain identical\\n";
+                let original = b"multi-signer document content must remain identical\\n";
                 fs::write(&document, original).expect("write source document");
 
                 let issuer = ready_key();
@@ -2120,10 +2120,14 @@ mod tests {
                     None,
                 )
                 .expect("issuer creates allowlisted detached envelope");
-                let sidecar = issuer_result["sidecar_path"]
+                let adjacent_sidecar = issuer_result["sidecar_path"]
                     .as_str()
-                    .expect("issuer sidecar path")
-                    .to_owned();
+                    .expect("issuer sidecar path");
+                let received_folder = directory.path().join("received");
+                fs::create_dir_all(&received_folder).expect("create received folder");
+                let sidecar = received_folder.join("issuer-provided.mjksig");
+                fs::rename(adjacent_sidecar, &sidecar).expect("move issuer sidecar to received folder");
+                let sidecar = sidecar.to_string_lossy().into_owned();
 
                 let original_sidecar_bytes = fs::read(&sidecar).expect("read issuer sidecar");
                 let inspection = inspect_detached_sidecar(&sidecar)
