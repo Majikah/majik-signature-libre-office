@@ -96,6 +96,19 @@ class SignWizardConfigurationTests(unittest.TestCase):
         results = search_expected_signer_contacts(contacts, "Alcie", selected_ids=["bob"])
         self.assertEqual([item["id"] for item in results], ["alice"])
 
+    def test_fingerprint_search_preserves_case_sensitive_base64_identity(self):
+        contacts = [
+            {"id": "alice", "label": "Alice", "fingerprint": "AbCdEfGh12345678"},
+        ]
+        self.assertEqual(
+            [item["id"] for item in search_expected_signer_contacts(contacts, "AbCdEfGh")],
+            ["alice"],
+        )
+        self.assertEqual(
+            search_expected_signer_contacts(contacts, "abcdefgh"),
+            [],
+        )
+
     def test_contact_search_matches_fingerprint_substrings_and_public_key_hits(self):
         contacts = [
             {"id": "alice", "label": "Alice", "fingerprint": "abc123456789"},
