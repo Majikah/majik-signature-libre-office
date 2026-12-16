@@ -344,6 +344,43 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
             bounds.Width, bounds.Height, model_width, model_height
         )
     )
+    _center_dialog(dialog, toolkit, parent)
+
+def centered_dialog_position(area, window_width, window_height):
+    """Return a centered native-window origin for an (x, y, width, height) work area."""
+    if area is None:
+        return 0, 0
+    area_x = int(getattr(area, "X", 0))
+    area_y = int(getattr(area, "Y", 0))
+    area_width = int(getattr(area, "Width", 0))
+    area_height = int(getattr(area, "Height", 0))
+    if area_width <= 0 or area_height <= 0:
+        return area_x, area_y
+    x = area_x + max(0, (area_width - int(window_width)) // 2)
+    y = area_y + max(0, (area_height - int(window_height)) // 2)
+    return x, y
+
+
+def _center_dialog(dialog, toolkit, parent):
+    """Center dialogs within their owning LibreOffice window or desktop work area."""
+    bounds = dialog.getPosSize()
+    area = None
+    if parent is not None:
+        try:
+            parent_bounds = parent.getPosSize()
+            if parent_bounds.Width > 0 and parent_bounds.Height > 0:
+                area = parent_bounds
+        except Exception as error:
+            log_exception("ui.dialog.center_parent_unavailable", error)
+    if area is None:
+        try:
+            area = toolkit.getWorkArea()
+        except Exception as error:
+            log_exception("ui.dialog.work_area_unavailable", error)
+    x, y = centered_dialog_position(area, bounds.Width, bounds.Height)
+    dialog.setPosSize(x, y, 0, 0, 3)
+    log_diagnostic("ui.dialog.centered x={} y={}".format(x, y))
+
 
 def _show(context, frame, title, message):
     """Show a branded information dialog; center the About panel."""
