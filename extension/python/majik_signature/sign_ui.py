@@ -66,6 +66,26 @@ def eligible_expected_signer_contacts(contacts):
     return eligible
 
 
+def normalize_12h_time(hour_value, minute_value, meridiem):
+    """Validate editable 12-hour fields and return normalized 24-hour values."""
+    try:
+        hour = int(str(hour_value).strip())
+        minute = int(str(minute_value).strip())
+    except (TypeError, ValueError):
+        raise ValueError("Enter numeric hours and minutes for the custom expiration time.")
+    period = str(meridiem or "").strip().casefold()
+    if hour < 1 or hour > 12:
+        raise ValueError("Hours must be between 1 and 12.")
+    if minute < 0 or minute > 59:
+        raise ValueError("Minutes must be between 00 and 59.")
+    if period not in ("am", "pm"):
+        raise ValueError("Choose AM or PM for the custom expiration time.")
+    normalized_hour = hour % 12
+    if period == "pm":
+        normalized_hour += 12
+    return normalized_hour, minute
+
+
 def _add_months(value, months):
     # Match JavaScript Date.setMonth()/setFullYear() used by the desktop app:
     # overflow days roll forward into the following month instead of clamping.
@@ -380,11 +400,11 @@ def open_sign_wizard(
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
     contacts = eligible_expected_signer_contacts(contacts)
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Sign Writer document", width=600, height=500
+        context, frame, "Sign document", width=620, height=550
     )
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 576, 15, "MAJIK SIGNATURE  ·  DETACHED WRITER SIGNING",
+        14, 8, 592, 15, "MAJIK SIGNATURE  ·  DETACHED FILE SIGNING",
         TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
     )
     _add_control(
@@ -430,12 +450,12 @@ def open_sign_wizard(
 
     _add_control(
         model, "expiry_enabled", "com.sun.star.awt.UnoControlCheckBoxModel",
-        14, 51, 250, 18, "Set signature expiration", State=0,
+        14, 52, 280, 18, "Set signature expiration", State=0,
         TextColor=INK,
     )
     preset_model = _add_control(
         model, "expiry_preset", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 76, 248, 24, "",
+        14, 78, 272, 22, "",
         Dropdown=True, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
@@ -443,138 +463,159 @@ def open_sign_wizard(
 
     _add_control(
         model, "custom_expiry_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 157, 160, 13, "CUSTOM LOCAL DATE / TIME",
-        TextColor=MUTED_INK,
+        14, 108, 190, 12, "CUSTOM DATE (LOCAL)",
+        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+    )
+    _add_control(
+        model, "custom_time_label", "com.sun.star.awt.UnoControlFixedTextModel",
+        230, 108, 190, 12, "TIME · 12-HOUR FORMAT",
+        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
-        14, 172, 210, 22, "",
+        14, 123, 204, 22, "",
         DateFormat=2, Dropdown=True, StrictFormat=True, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _add_control(
-        model, "custom_expiry_time", "com.sun.star.awt.UnoControlTimeFieldModel",
-        238, 172, 150, 22, "",
-        TimeFormat=0, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
+    hour_model = _add_control(
+        model, "custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel",
+        230, 123, 54, 22, "",
+        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
+    _insert_list_items(hour_model, [str(value) for value in range(1, 13)])
+    minute_model = _add_control(
+        model, "custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel",
+        292, 123, 60, 22, "",
+        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _insert_list_items(minute_model, ["{:02d}".format(value) for value in range(60)])
+    meridiem_model = _add_control(
+        model, "custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel",
+        360, 123, 66, 22, "",
+        Dropdown=True, MultiSelection=False, Border=1,
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _insert_list_items(meridiem_model, ["AM", "PM"])
     _add_control(
         model, "expiry_hint", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 196, 572, 13,
-        "Presets use local time. Custom expiration uses the native calendar and 24-hour time control.",
+        14, 151, 592, 14,
+        "Enter or select hours (1–12) and minutes (00–59), then choose AM or PM. The value is normalized to UTC before signing.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "contact_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 213, 572, 14,
-        "EXPECTED SIGNERS  ·  SELECT ZERO OR MORE SAVED CONTACTS",
+        14, 180, 592, 14,
+        "EXPECTED SIGNERS",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
     _add_control(
         model, "contact_search_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 230, 572, 12, "SEARCH BY NAME, FINGERPRINT OR PUBLIC KEY",
+        14, 198, 592, 12, "FIND CONTACTS BY NAME, FINGERPRINT OR PUBLIC KEY",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "contact_search", "com.sun.star.awt.UnoControlEditModel",
-        14, 243, 572, 20, "",
+        14, 212, 592, 22, "",
         Text="", Border=1, HelpText="Search names, fingerprints, or a fragment of a public key.",
         BackgroundColor=WHITE, TextColor=INK,
     )
     _add_control(
         model, "available_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 266, 276, 12, "AVAILABLE CONTACTS",
+        14, 239, 286, 12, "AVAILABLE CONTACTS",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "selected_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        308, 266, 278, 12, "EXPECTED SIGNERS",
+        320, 239, 286, 12, "SELECTED SIGNERS",
         TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
     )
     _add_control(
         model, "available_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 280, 276, 76, MultiSelection=False, Border=1,
+        14, 253, 286, 96, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "selected_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        308, 280, 278, 76, MultiSelection=False, Border=1,
+        320, 253, 286, 96, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "contacts_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        18, 284, 268, 62,
+        18, 257, 278, 84,
         "No compatible saved contacts match this search. Add or import a contact, or continue with open signing.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "selected_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        312, 284, 270, 62, "No expected signers selected.",
+        324, 257, 278, 84, "No expected signers selected.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "add_expected", "com.sun.star.awt.UnoControlButtonModel",
-        45, 360, 150, 21, "Add to Expected Signer",
+        45, 354, 150, 21, "Add to Expected Signer",
         Enabled=False, BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "remove_expected", "com.sun.star.awt.UnoControlButtonModel",
-        201, 360, 180, 21, "Remove from Expected Signer",
+        201, 354, 180, 21, "Remove from Expected Signer",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "clear_expected", "com.sun.star.awt.UnoControlButtonModel",
-        389, 360, 164, 21, "Clear Expected Signers",
+        389, 354, 205, 21, "Clear Expected Signers",
         Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "manage_contacts", "com.sun.star.awt.UnoControlButtonModel",
-        14, 387, 180, 20, "Add / Import Contacts",
+        14, 382, 180, 20, "Add / Import Contacts",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "signer_policy_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 411, 572, 32,
+        14, 411, 592, 34,
         "OPEN SIGNING: When no expected signers are selected, any compatible Majik Key may sign while the envelope remains unsealed.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "continue_info", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 151, 568, 80, "",
+        16, 181, 588, 150, "",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "config_error", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 445, 572, 16, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
+        14, 462, 592, 24, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "review_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 572, 400, "", TextColor=INK, MultiLine=True, WordBreak=True,
+        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "sign_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 572, 400, "", TextColor=INK, MultiLine=True, WordBreak=True,
+        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
     )
 
     _add_control(
         model, "back", "com.sun.star.awt.UnoControlButtonModel",
-        14, 466, 72, 20, "Back",
+        14, 512, 72, 22, "Back",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     _add_control(
         model, "next", "com.sun.star.awt.UnoControlButtonModel",
-        408, 466, 90, 20, "Continue",
+        426, 512, 90, 22, "Continue",
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
     )
     _add_control(
         model, "sign", "com.sun.star.awt.UnoControlButtonModel",
-        398, 466, 100, 20, "Sign Document",
+        416, 512, 100, 22, "Sign",
         BackgroundColor=BRAND_ORANGE, TextColor=WHITE, DefaultButton=True,
     )
     _add_control(
         model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        514, 466, 72, 20, "Cancel",
+        526, 512, 80, 22, "Cancel",
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
 
@@ -585,14 +626,13 @@ def open_sign_wizard(
     date_value.Year = local_now.year
     date_value.Month = local_now.month
     date_value.Day = local_now.day
-    time_value = uno.createUnoStruct("com.sun.star.util.Time")
-    time_value.IsUTC = False
-    time_value.Hours = local_now.hour
-    time_value.Minutes = local_now.minute
-    time_value.Seconds = local_now.second
-    time_value.NanoSeconds = 0
     dialog.getControl("custom_expiry_date").setDate(date_value)
-    dialog.getControl("custom_expiry_time").setTime(time_value)
+    local_hour_12 = local_now.hour % 12 or 12
+    dialog.getControl("custom_expiry_hour").setText(str(local_hour_12))
+    dialog.getControl("custom_expiry_minute").setText("{:02d}".format(local_now.minute))
+    dialog.getControl("custom_expiry_meridiem").selectItemPos(
+        1 if local_now.hour >= 12 else 0, True
+    )
     default_expiry_index = next(
         index for index, (preset_id, _label) in enumerate(EXPIRATION_PRESETS)
         if preset_id == "7d"
@@ -621,14 +661,18 @@ def open_sign_wizard(
         preset_id = state["expiry_preset"]
         if preset_id == "custom":
             selected_date = dialog.getControl("custom_expiry_date").getDate()
-            selected_time = dialog.getControl("custom_expiry_time").getTime()
+            hour_24, minute = normalize_12h_time(
+                dialog.getControl("custom_expiry_hour").getText(),
+                dialog.getControl("custom_expiry_minute").getText(),
+                dialog.getControl("custom_expiry_meridiem").getSelectedItem(),
+            )
             custom_value = {
                 "year": selected_date.Year,
                 "month": selected_date.Month,
                 "day": selected_date.Day,
-                "hour": selected_time.Hours,
-                "minute": selected_time.Minutes,
-                "second": selected_time.Seconds,
+                "hour": hour_24,
+                "minute": minute,
+                "second": 0,
             }
         else:
             custom_value = ""
@@ -666,7 +710,10 @@ def open_sign_wizard(
         custom = enabled and state["expiry_preset"] == "custom"
         dialog.getControl("custom_expiry_label").setVisible(custom)
         dialog.getControl("custom_expiry_date").setVisible(custom)
-        dialog.getControl("custom_expiry_time").setVisible(custom)
+        dialog.getControl("custom_time_label").setVisible(custom)
+        dialog.getControl("custom_expiry_hour").setVisible(custom)
+        dialog.getControl("custom_expiry_minute").setVisible(custom)
+        dialog.getControl("custom_expiry_meridiem").setVisible(custom)
         dialog.getControl("expiry_hint").setVisible(enabled)
 
     def update_expected_signer_buttons():
@@ -808,8 +855,9 @@ def open_sign_wizard(
         )
 
     configure_controls = (
-        "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_expiry_date",
-        "custom_expiry_time", "expiry_hint", "contact_label",
+        "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_time_label",
+        "custom_expiry_date", "custom_expiry_hour", "custom_expiry_minute",
+        "custom_expiry_meridiem", "expiry_hint", "contact_label",
         "contact_search_label", "contact_search", "available_label",
         "selected_label", "available_contacts", "selected_contacts",
         "contacts_empty", "selected_empty", "add_expected",
