@@ -504,7 +504,8 @@ impl AccountStore {
                     "Expected signer contacts must be selected once each.",
                 ));
             }
-            self.contacts.validate_not_self(contact_id, &self.accounts)?;
+            self.contacts
+                .validate_not_self(contact_id, &self.accounts)?;
             let mut signer = self.contacts.expected_signer(contact_id)?;
             // The envelope policy uses the issuer's default hybrid signing profile.
             // Limit each expected-signer descriptor to precisely those algorithms so
@@ -534,7 +535,10 @@ impl AccountStore {
     }
 
     /// Inspect a detached signature envelope's issuer, signers, and seal readiness.
-    pub(crate) fn inspect_document_detached(&self, sidecar_path: &str) -> Result<Value, BridgeError> {
+    pub(crate) fn inspect_document_detached(
+        &self,
+        sidecar_path: &str,
+    ) -> Result<Value, BridgeError> {
         crate::document::inspect_detached_sidecar(sidecar_path)
     }
 
