@@ -362,7 +362,7 @@ fn append_signature_to_detached_sidecar(
         algorithms: Some(algorithms.clone()),
         hash_algorithm: Some(hash_algorithm),
         content_type: issuer_json.content_type.clone(),
-        valid_until: validated_expiry,
+        valid_until: validated_expiry.clone(),
         version_chain_hash,
         ..Default::default()
     };
@@ -432,7 +432,7 @@ fn append_signature_to_detached_sidecar(
         ));
     }
 
-    let mut output = envelope.to_mjksig().map_err(|_| {
+    let output = envelope.to_mjksig().map_err(|_| {
         BridgeError::new(
             "document_signing_failed",
             "The updated envelope could not be encoded as a detached MJKSIG sidecar.",
