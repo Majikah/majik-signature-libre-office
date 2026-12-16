@@ -2040,13 +2040,16 @@ mod tests {
 
                 let issuer = ready_key();
                 let expected_key = ready_key();
+                let issuer_signer = MajikSignature::expected_signer_from_key(&issuer)
+                    .expect("derive issuer signer descriptor");
                 let expected = MajikSignature::expected_signer_from_key(&expected_key)
                     .expect("derive expected signer descriptor");
+                let allowlist = [issuer_signer, expected];
                 let issuer_result = sign_document_detached_with_options(
                     document.to_str().expect("UTF-8 document path"),
                     &issuer,
                     false,
-                    &[expected],
+                    &allowlist,
                     Some("2027-01-15T12:00:00.000Z"),
                     None,
                 )
@@ -2168,13 +2171,16 @@ mod tests {
                 fs::write(&document, b"pending signer fixture").expect("write document");
                 let issuer = ready_key();
                 let expected_key = ready_key();
+                let issuer_signer = MajikSignature::expected_signer_from_key(&issuer)
+                    .expect("derive issuer signer descriptor");
                 let expected = MajikSignature::expected_signer_from_key(&expected_key)
                     .expect("derive expected signer descriptor");
+                let allowlist = [issuer_signer, expected];
                 let result = sign_document_detached_with_options(
                     document.to_str().expect("UTF-8 document path"),
                     &issuer,
                     false,
-                    &[expected],
+                    &allowlist,
                     None,
                     None,
                 )
