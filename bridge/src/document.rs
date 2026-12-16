@@ -349,12 +349,7 @@ fn append_signature_to_detached_sidecar(
             )
         })?
         .map(|hash| hash.to_json());
-    let version_timestamp = canonical_timestamp_now().map_err(|_| {
-        BridgeError::new(
-            "document_signing_failed",
-            "A canonical UTC timestamp could not be created for the expected signer.",
-        )
-    })?;
+    let version_timestamp = canonical_timestamp_now();
     let version_entry = FileVersionV2Input {
         version: next_version,
         timestamp: version_timestamp.clone(),
@@ -541,22 +536,18 @@ fn append_signature_to_detached_sidecar(
 }
 
 /// Match Majik Signature's canonical JavaScript-style UTC timestamp representation.
-fn canonical_timestamp_now() -> Result<String, BridgeError> {
-    let format = time::format_description::parse_borrowed(
-        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",
+fn canonical_timestamp_now() -> String {
+    let now = OffsetDateTime::now_utc();
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second(),
+        now.millisecond()
     )
-    .map_err(|_| {
-        BridgeError::new(
-            "timestamp_format_invalid",
-            "The canonical timestamp format could not be initialized.",
-        )
-    })?;
-    OffsetDateTime::now_utc().format(&format).map_err(|_| {
-        BridgeError::new(
-            "timestamp_format_invalid",
-            "The canonical UTC timestamp could not be formatted.",
-        )
-    })
 }
 
 /// Validate an optional RFC 3339 expiry before handing it to the signing SDK.
@@ -766,12 +757,7 @@ pub(crate) fn seal_document_detached(
         ));
     }
 
-    let timestamp = canonical_timestamp_now().map_err(|_| {
-        BridgeError::new(
-            "seal_timestamp_failed",
-            "A canonical UTC timestamp could not be created for the seal.",
-        )
-    })?;
+    let timestamp = canonical_timestamp_now();
     let sealed = envelope
         .with_seal(sealed_by, &timestamp, Some(HashAlgorithmId::Sha3_512))
         .map_err(|_| {
@@ -1522,6 +1508,7 @@ fn verify_document_detached_with_history_files(
             "algorithms": algorithms,
             "timestamp": timestamp,
             "content_type": content_type,
+            "valid_until": record.to_json().valid_until,
             "revision_version": revision_index.map(|index| versions[index].version),
             "commitment_only": commitment_only,
             "revision_verification": if commitment_only { "commitment_only" } else if revision_mapping_invalid { "unmatched" } else { "current_content" },
