@@ -42,6 +42,7 @@ const MAX_REVISION_ARCHIVE_FILES: usize = 127;
 pub(crate) fn sign_document_detached(
     source_path: &str,
     key: &MajikKey,
+    overwrite_sidecar: bool,
 ) -> Result<Value, BridgeError> {
     let path = resolve_source_path(source_path)?;
     let mut source = open_source_file(&path)?;
@@ -1316,6 +1317,45 @@ mod tests {
             &MajikKeyCreateOptions::default(),
         )
         .expect("create test Majik Key")
+    }
+
+    #[test]
+    fn sidecar_overwrite_requires_explicit_path_and_replaces_atomically() {
+        let directory = tempfile::tempdir().expect("temporary sidecar directory");
+        let sidecar = directory.path().join("signed.odt.mjksig");
+        fs::write(&sidecar, b"previous sidecar").expect("write existing sidecar");
+
+        let error = write_sidecar_noclobber(&sidecar, b"new sidecar")
+            .expect_err("ordinary writes must not overwrite an existing sidecar");
+        assert_eq!(error.code, "sidecar_exists");
+        assert_eq!(
+            fs::read(&sidecar).expect("read old sidecar"),
+            b"previous sidecar"
+        );
+
+        write_sidecar_replace(&sidecar, b"replacement sidecar")
+            .expect("explicit replacement should succeed");
+        assert_eq!(
+            fs::read(&sidecar).expect("read replacement"),
+            b"replacement sidecar"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_overwrite_rejects_symlink_targets() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().expect("temporary sidecar directory");
+        let target = directory.path().join("real.mjksig");
+        let sidecar = directory.path().join("linked.mjksig");
+        fs::write(&target, b"keep this target").expect("write target");
+        symlink(&target, &sidecar).expect("create sidecar link");
+
+        let error = write_sidecar_replace(&sidecar, b"must not write")
+            .expect_err("sidecar symlinks must be rejected");
+        assert_eq!(error.code, "signature_sidecar_not_regular");
+        assert_eq!(fs::read(&target).expect("read target"), b"keep this target");
     }
 
     #[test]
