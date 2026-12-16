@@ -67,6 +67,8 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertIn('"custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel"', source)
         self.assertIn("ReadOnly=False", source)
         self.assertIn("normalize_12h_time(", source)
+        self.assertIn('range(0, 60, 5)', source)
+        self.assertIn("HelpText", source)
         self.assertNotIn("custom_expiry_time", source)
         self.assertNotIn('UnoControlButtonModel",\n            14 + column * 142', source)
 
@@ -77,12 +79,16 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertEqual(normalize_12h_time("11", "59", "AM"), (11, 59))
         self.assertEqual(normalize_12h_time("7", "5", "pm"), (19, 5))
 
-    def test_custom_12_hour_time_rejects_invalid_values(self):
+    def test_custom_12_hour_time_clamps_values_to_valid_bounds(self):
+        self.assertEqual(normalize_12h_time("13", "00", "PM"), (12, 0))
+        self.assertEqual(normalize_12h_time("99", "99", "AM"), (0, 59))
+        self.assertEqual(normalize_12h_time("0", "-3", "AM"), (1, 0))
+        self.assertEqual(normalize_12h_time("-4", "60", "PM"), (12, 59))
+
+    def test_custom_12_hour_time_still_rejects_non_numeric_fields_and_invalid_periods(self):
         for hour, minute, period in (
-            ("0", "00", "AM"),
-            ("13", "00", "PM"),
-            ("8", "60", "AM"),
             ("x", "15", "PM"),
+            ("8", "x", "PM"),
             ("8", "15", "late"),
         ):
             with self.subTest(hour=hour, minute=minute, period=period):
