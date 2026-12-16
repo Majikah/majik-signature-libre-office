@@ -58,6 +58,12 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('<icon>', descriptor)
         self.assertIn('xlink:href="assets/icon.png"', descriptor)
 
+    def test_startup_splash_does_not_cover_its_content_with_a_background_control(self):
+        startup_ui = (ROOT / "extension/python/majik_signature/startup_ui.py").read_text(encoding="utf-8")
+        self.assertNotIn('"background", "com.sun.star.awt.UnoControlFixedTextModel"', startup_ui)
+        self.assertIn('_add_brand_logo(model, context, "brand_logo"', startup_ui)
+        self.assertIn('"spinner", "com.sun.star.awt.SpinningProgressControlModel"', startup_ui)
+
     def test_shared_dialog_activation_centers_native_windows(self):
         self.assertIn("def centered_dialog_position(", UI_SOURCE)
         self.assertIn("_center_dialog(dialog, toolkit, parent)", UI_SOURCE)
