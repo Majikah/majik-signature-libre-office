@@ -38,8 +38,10 @@ class BrandingTests(unittest.TestCase):
 
     def test_verification_technical_payload_uses_edit_control_text_property(self):
         result_ui = (ROOT / "extension/python/majik_signature/result_ui.py").read_text(encoding="utf-8")
-        self.assertIn('"technical", "com.sun.star.awt.UnoControlEditModel"', result_ui)
-        self.assertIn("Text=technical_text", result_ui)
+        self.assertIn('"technical_table_heading"', result_ui)
+        self.assertIn('"technical_field_header"', result_ui)
+        self.assertIn('"technical_value_header"', result_ui)
+        self.assertIn("def _technical_table_rows(", result_ui)
 
     def test_extension_descriptor_declares_a_localized_description_file(self):
         descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
@@ -79,6 +81,14 @@ class BrandingTests(unittest.TestCase):
         self.assertNotIn('XMouseListener', UI_SOURCE)
         self.assertNotIn('ClickCount', UI_SOURCE)
         self.assertNotIn('DOUBLE-CLICK', UI_SOURCE)
+
+    def test_home_primary_actions_use_sign_verify_seal_in_one_row(self):
+        for label in ('"sign_document", "Sign"', '"verify_document", "Verify"', '"seal_document", "Seal"'):
+            self.assertIn(label, UI_SOURCE)
+        self.assertIn('"manage_keys", "Manage Keys"', UI_SOURCE)
+        self.assertIn('"manage_trust", "Manage Contacts"', UI_SOURCE)
+        self.assertIn('"about", "About"', UI_SOURCE)
+        self.assertIn('def _seal_signature(', (ROOT / "extension/python/majik_signature/component.py").read_text(encoding="utf-8"))
 
     def test_brand_and_product_taglines_are_distinct_and_present(self):
         self.assertIn('Sign. Verify. Trust the Chain.', UI_SOURCE)
