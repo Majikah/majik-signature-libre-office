@@ -2007,6 +2007,136 @@ mod tests {
             .expect("detached signing test thread should finish");
     }
     #[test]
+    fn expected_signer_can_append_streamingly_then_issuer_can_seal_original_envelope() {
+        std::thread::Builder::new()
+            .name("writer-expected-signer-append-test".to_owned())
+            .stack_size(48 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("multi-signer-report.odt");
+                let original = b"multi-signer Writer content must remain identical\\n";
+                fs::write(&document, original).expect("write source document");
+
+                let issuer = ready_key();
+                let expected_key = ready_key();
+                let expected = MajikSignature::expected_signer_from_key(&expected_key)
+                    .expect("derive expected signer descriptor");
+                let issuer_result = sign_document_detached_with_options(
+                    document.to_str().expect("UTF-8 document path"),
+                    &issuer,
+                    false,
+                    &[expected],
+                    Some("2027-01-15T12:00:00.000Z"),
+                    None,
+                )
+                .expect("issuer creates allowlisted detached envelope");
+                let sidecar = issuer_result["sidecar_path"]
+                    .as_str()
+                    .expect("issuer sidecar path")
+                    .to_owned();
+
+                let initial = MajikSignatureEnvelopeV2::from_mjksig(
+                    &fs::read(&sidecar).expect("read issuer sidecar"),
+                )
+                .expect("parse issuer envelope");
+                let initial_info = initial.get_envelope_info();
+                assert_eq!(initial_info.signature_count, 1);
+                assert_eq!(
+                    initial_info.signatories.as_ref().expect("signatories").pending.len(),
+                    1
+                );
+                assert_eq!(issuer_result["can_seal"], false);
+
+                let appended = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &expected_key,
+                    None,
+                )
+                .expect("expected signer appends their signature");
+                assert_eq!(appended["appended"], true);
+                assert_eq!(appended["pending_signer_count"], 0);
+                assert_eq!(appended["signed_signer_count"], 2);
+                assert_eq!(appended["can_seal"], false);
+                assert_eq!(fs::read(&document).expect("read unchanged document"), original);
+
+                let completed = MajikSignatureEnvelopeV2::from_mjksig(
+                    &fs::read(&sidecar).expect("read completed sidecar"),
+                )
+                .expect("parse completed envelope");
+                let completed_info = completed.get_envelope_info();
+                assert_eq!(completed_info.signature_count, 2);
+                assert!(
+                    completed_info
+                        .signatories
+                        .as_ref()
+                        .expect("signatories")
+                        .pending
+                        .is_empty()
+                );
+                assert_eq!(
+                    completed_info.issuer.as_ref().expect("issuer").signer_id,
+                    issuer.fingerprint()
+                );
+
+                let seal_result = seal_document_detached(
+                    &sidecar,
+                    issuer.fingerprint(),
+                )
+                .expect("original issuer seals completed envelope");
+                let sealed_path = seal_result["sealed_sidecar_path"]
+                    .as_str()
+                    .expect("sealed sidecar path");
+                assert_ne!(sealed_path, sidecar);
+                assert_eq!(seal_result["sealed"], true);
+                assert!(Path::new(sealed_path).is_file());
+
+                let sealed = MajikSignatureEnvelopeV2::from_mjksig(
+                    &fs::read(sealed_path).expect("read sealed sidecar"),
+                )
+                .expect("parse sealed envelope");
+                assert!(sealed.is_sealed());
+                assert_eq!(sealed.get_envelope_info().signature_count, 2);
+
+                // The original remains the completed-but-unsealed envelope.
+                let preserved = MajikSignatureEnvelopeV2::from_mjksig(
+                    &fs::read(&sidecar).expect("read preserved original sidecar"),
+                )
+                .expect("parse preserved original");
+                assert!(!preserved.is_sealed());
+            })
+            .expect("spawn high-stack expected signer test")
+            .join()
+            .expect("expected signer append test should finish");
+    }
+
+    #[test]
+    fn issuer_cannot_seal_while_expected_signers_are_pending() {
+        let directory = tempfile::tempdir().expect("test directory");
+        let document = directory.path().join("pending-report.txt");
+        fs::write(&document, b"pending signer fixture").expect("write document");
+        let issuer = ready_key();
+        let expected_key = ready_key();
+        let expected = MajikSignature::expected_signer_from_key(&expected_key)
+            .expect("derive expected signer descriptor");
+        let result = sign_document_detached_with_options(
+            document.to_str().expect("UTF-8 document path"),
+            &issuer,
+            false,
+            &[expected],
+            None,
+            None,
+        )
+        .expect("sign with pending expected signer");
+        let error = seal_document_detached(
+            result["sidecar_path"].as_str().expect("sidecar path"),
+            issuer.fingerprint(),
+        )
+        .expect_err("sealing must wait until all expected signers complete");
+        assert_eq!(error.code, "seal_signers_pending");
+    }
+
+    #[test]
     fn detached_signing_never_overwrites_an_existing_sidecar() {
         let directory = tempfile::tempdir().expect("test directory");
         let document = directory.path().join("report.txt");
