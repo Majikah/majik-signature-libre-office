@@ -14,6 +14,9 @@ path = "src/main.rs"
 [dependencies]
 base64 = "0.23.1"
 directories = "6.0"
+flate2 = "1.1"
+png = "0.18"
+sha3 = "0.10"
 majik-key = "=1.4.0"
 majik-contact = { version = "1.0.0", default-features = false }
 majik-signature = "=2.2.0"
