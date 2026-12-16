@@ -505,7 +505,13 @@ impl AccountStore {
                 ));
             }
             self.contacts.validate_not_self(contact_id, &self.accounts)?;
-            let signer = self.contacts.expected_signer(contact_id)?;
+            let mut signer = self.contacts.expected_signer(contact_id)?;
+            // The envelope policy uses the issuer's default hybrid signing profile.
+            // Limit each expected-signer descriptor to precisely those algorithms so
+            // imported contacts with additional supported keys still match correctly.
+            signer
+                .keys
+                .retain(|key| key.id == "classic:ed25519" || key.id == "pq:ml-dsa-87");
             let has_ed25519 = signer.keys.iter().any(|key| key.id == "classic:ed25519");
             let has_ml_dsa_87 = signer.keys.iter().any(|key| key.id == "pq:ml-dsa-87");
             if !has_ed25519 || !has_ml_dsa_87 {
