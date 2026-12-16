@@ -145,6 +145,44 @@ class DocumentActionsTests(unittest.TestCase):
                 FakeFrame(document), self.client, **options
             )
 
+
+    def test_forwards_expected_signer_contacts_and_expiration(self):
+        expected_ids = ["contact-alice", "contact-bob"]
+        expiry = "2027-01-15T08:30:00.000Z"
+        result = self.call(
+            FakeDocument(self.document_path),
+            expected_contact_ids=expected_ids,
+            valid_until=expiry,
+        )
+        self.assertTrue(result["signed"])
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["expected_contact_ids"], expected_ids)
+        self.assertEqual(parameters["valid_until"], expiry)
+
+    def test_seal_helper_requires_a_regular_absolute_sidecar(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        with self.assertRaises(DocumentActionError) as caught:
+            seal_detached_writer_sidecar(self.client, "relative.mjksig")
+        self.assertEqual(caught.exception.code, "invalid_signature_sidecar_path")
+
+    def test_seal_helper_sends_sidecar_to_bridge_and_requires_success(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        self.client.result = {
+            "sealed": True,
+            "sealed_sidecar_path": str(self.root / "Sealed_Signed_report.odt.mjksig"),
+        }
+        result = seal_detached_writer_sidecar(self.client, str(sidecar))
+        self.assertTrue(result["sealed"])
+        self.assertEqual(
+            self.client.calls,
+            [("seal_document_detached", {"sidecar_path": str(sidecar)})],
+        )
+
     def test_saves_writer_before_requesting_detached_signing(self):
         document = FakeDocument(self.document_path)
         result = self.call(document)
