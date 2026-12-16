@@ -408,12 +408,32 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
 
             sidecar_path = document_path + ".mjksig" if document_path else ""
             has_sidecar = bool(sidecar_path and os.path.isfile(sidecar_path))
+            envelope_inspection = None
+            if has_sidecar:
+                try:
+                    envelope_inspection = client.request(
+                        "inspect_document_detached",
+                        sidecar_path=sidecar_path,
+                    )
+                except BridgeError as inspection_error:
+                    log_diagnostic(
+                        "sign.wizard.envelope_inspection_failed code={}".format(
+                            getattr(inspection_error, "code", "unknown")
+                        )
+                    )
+            can_seal_existing = bool(
+                envelope_inspection
+                and envelope_inspection.get("can_be_sealed") is True
+                and envelope_inspection.get("issuer_signer_id") == fingerprint
+            )
             document_summary = {
                 "title": title,
                 "path": document_path,
                 "size": document_size,
                 "sidecar_path": sidecar_path,
                 "has_sidecar": has_sidecar,
+                "envelope_inspection": envelope_inspection,
+                "can_seal_existing": can_seal_existing,
             }
 
             while True:
@@ -432,6 +452,13 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 if action == "manage_contacts":
                     self._manage_trusted_signers()
                     continue
+                if action == "seal_existing":
+                    sealed = seal_detached_writer_sidecar(
+                        client,
+                        sidecar_path,
+                    )
+                    open_sealing_result(self._context, self._frame, sealed)
+                    return
                 if action != "sign":
                     return
                 break
