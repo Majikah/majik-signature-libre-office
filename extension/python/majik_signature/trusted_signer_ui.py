@@ -101,7 +101,7 @@ def _manager_dialog(context, frame, contacts):
     _add_control(
         model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 26, 318, 25,
-        "Import a Majik Contact JSON record or contact card. Each contact is stored locally as validated JSON.",
+        "Import a Majik Contact JSON record or a MajikBytes PNG contact card. Contacts are validated and stored locally as JSON.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     contact_list = _add_control(
@@ -113,12 +113,12 @@ def _manager_dialog(context, frame, contacts):
     _add_control(
         model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
         16, 82, 310, 42,
-        "No trusted contacts yet. Import a Majik Contact JSON record to verify against a trusted signer.",
+        "No trusted contacts yet. Import a Majik Contact JSON record or a MajikBytes PNG contact card to verify against a trusted signer.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     buttons = (
-        ("import", "Import Contact JSON", 12, 174, 112, True),
+        ("import", "Import Contact JSON / PNG", 12, 174, 112, True),
         ("export", "Export JSON", 130, 174, 72, bool(contacts)),
         ("remove", "Remove", 208, 174, 56, bool(contacts)),
         ("refresh", "Refresh", 270, 174, 60, True),
@@ -177,8 +177,11 @@ def _choose_json_file(context, save=False, default_name=None):
             else "com.sun.star.ui.dialogs.TemplateDescription.FILEOPEN_SIMPLE"
         )
         picker.initialize((uno.getConstantByName(template),))
-        picker.setTitle("Export Majik Contact JSON" if save else "Import Majik Contact JSON")
-        picker.appendFilter("Majik Contact JSON", "*.json")
+        picker.setTitle("Export Majik Contact JSON" if save else "Import Majik Contact JSON or PNG")
+        if save:
+            picker.appendFilter("Majik Contact JSON", "*.json")
+        else:
+            picker.appendFilter("Majik Contact files", "*.json;*.png")
         picker.appendFilter("All files", "*")
         if default_name:
             picker.setDefaultName(default_name)
@@ -201,8 +204,11 @@ def _choose_json_file(context, save=False, default_name=None):
             pass
 
 
-def _read_contact_json(path):
-    """Read bounded contact JSON without following symlinks or accepting path swaps."""
+def _read_contact_import_file(path):
+    """Read bounded JSON or MajikBytes PNG contact card without following symlinks."""
+    extension = os.path.splitext(path)[1].lower()
+    if extension not in (".json", ".png"):
+        raise ValueError("Choose a Majik Contact .json file or a MajikBytes .png contact card.")
     metadata = os.lstat(path)
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
         raise ValueError("Choose a regular local JSON file, not a symbolic link or special file.")
@@ -228,7 +234,14 @@ def _read_contact_json(path):
             or not stat.S_ISREG(current.st_mode)
         ):
             raise ValueError("The contact file changed while it was being read.")
+        if extension == ".png" and not data.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10))):
+            raise ValueError("The selected PNG does not have a valid PNG signature.")
         return data
+
+
+def _read_contact_json(path):
+    """Backward-compatible alias for the bounded contact import reader."""
+    return _read_contact_import_file(path)
 
 
 def _write_new_json(path, data):
@@ -285,7 +298,7 @@ def open_trusted_signer_manager(context, frame, client):
                 if not path:
                     continue
                 try:
-                    payload = base64.b64encode(_read_contact_json(path)).decode("ascii")
+                    payload = base64.b64encode(_read_contact_import_file(path)).decode("ascii")
                     added = client.request("contact_import", data_base64=payload)
                     contact = added.get("contact") or {}
                     open_information(
