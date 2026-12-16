@@ -40,7 +40,7 @@ def _uses_24_hour_clock():
             return False
         time_pattern = locale.nl_langinfo(locale.T_FMT)
         return any(token in time_pattern for token in ("%H", "%k", "%R", "%T"))
-    except (AttributeError, TypeError, ValueError):
+    except Exception:
         return False
 
 
