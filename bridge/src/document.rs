@@ -380,10 +380,13 @@ fn append_signature_to_detached_sidecar(
         created_by: Some(key.fingerprint().to_string()),
         message: Some("Expected signer signature".to_owned()),
     };
-    envelope = envelope.with_file_version(version_entry).map_err(|_| {
+    envelope = envelope.with_file_version(version_entry).map_err(|error| {
         BridgeError::new(
             "signature_revision_append_failed",
-            "A new signer revision could not be appended to the V2 envelope.",
+            format!(
+                "A new signer revision could not be appended to the V2 envelope: {}",
+                error.message()
+            ),
         )
     })?;
     let version_chain_hash = MajikSignatureEnvelopeV2::hash_file_version_chain(
