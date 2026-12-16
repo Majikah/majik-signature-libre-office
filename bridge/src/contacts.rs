@@ -973,6 +973,39 @@ mod tests {
     }
 
     #[test]
+    fn public_key_search_returns_only_matching_contact_ids() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let root = directory.path().join("contacts");
+        let mut store = ContactStore::open(root).expect("open contact store");
+        let contact = sample_contact("alice", "alice-fingerprint");
+        let public_key = contact
+            .get_public_keys()
+            .into_iter()
+            .find(|key| key.id == "classic:ed25519")
+            .expect("Ed25519 public key")
+            .public_key;
+        let serialized = serde_json::to_vec(&contact.to_json().expect("serialize contact"))
+            .expect("encode contact JSON");
+        store.import(&serialized, &BTreeMap::new()).expect("import contact");
+
+        let base64 = STANDARD.encode(&public_key);
+        let base64_matches = store.search_public_keys(&base64[4..20]);
+        assert_eq!(base64_matches, vec!["alice".to_string()]);
+
+        let hexadecimal = public_key
+            .iter()
+            .map(|byte| format!("{:02x}", byte))
+            .collect::<String>();
+        let hex_matches = store.search_public_keys(&hexadecimal[8..24].to_ascii_uppercase());
+        assert_eq!(hex_matches, vec!["alice".to_string()]);
+
+        assert!(store.search_public_keys("short").is_empty());
+        assert!(!serde_json::to_string(&base64_matches)
+            .expect("serialize search results")
+            .contains(&base64));
+    }
+
+    #[test]
     fn exported_majik_contact_card_json_can_be_imported_and_normalized() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let mut store =
