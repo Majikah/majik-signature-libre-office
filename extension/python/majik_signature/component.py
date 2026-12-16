@@ -250,10 +250,10 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             title,
             code,
             error.message,
-            "Subsystem: Writer document adapter\n"
+            "Subsystem: LibreOffice document adapter\n"
             "Operation: {}\n"
             "Validation code: {}\n"
-            "The adapter checks the active Writer document, its save state, and its "
+            "The adapter checks the active LibreOffice document, its save state, and its "
             "local filesystem path before or during the bridge operation.".format(
                 command, error.code
             ),
@@ -763,7 +763,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._show_bridge_error("Cannot seal signature", error, "SealDocument")
 
     def _verify_active_document(self):
-        """Choose one explicit verification identity, then verify the saved Writer document."""
+        """Choose one explicit verification identity, then verify the saved LibreOffice document."""
         try:
             client = get_bridge_client(self._context)
 
