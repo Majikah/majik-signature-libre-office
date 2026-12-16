@@ -2085,7 +2085,7 @@ mod tests {
     }
     #[test]
     fn generated_envelope_timestamps_use_canonical_millisecond_utc_format() {
-        let timestamp = canonical_timestamp_now().expect("format canonical UTC timestamp");
+        let timestamp = canonical_timestamp_now();
         assert_eq!(timestamp.len(), 24);
         assert_eq!(&timestamp[19..20], ".");
         assert_eq!(&timestamp[23..24], "Z");
