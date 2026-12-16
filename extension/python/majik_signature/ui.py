@@ -801,72 +801,58 @@ def open_home(
     manage_keys_callback=None,
     sign_document_callback=None,
     verify_document_callback=None,
+    seal_document_callback=None,
     manage_trust_callback=None,
     about_callback=None,
     accounts=None,
     selected_fingerprint=None,
     account_select_callback=None,
 ):
-    """Show the Majik Signature command center with a quick local-key selector."""
+    """Show the Majik command center with one primary action row and stacked utilities."""
     accounts = list(accounts or [])
-    width, height = 238, 263
+    width, height = 302, 282
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Majik Signature", width=width, height=height
     )
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
-    if has_logo:
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 12, 168, 15, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 30, 168, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
-        )
-        _add_control(
-            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            58, 43, 168, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
-        )
-    else:
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 8, 214, 15, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
-        )
-        _add_control(
-            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 26, 214, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
-        )
-        _add_control(
-            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 39, 214, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
-        )
+    brand_x = 58 if has_logo else 12
+    brand_width = 232 if has_logo else 278
+    _add_control(
+        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 12, brand_width, 15, "MAJIK SIGNATURE",
+        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
+    )
+    _add_control(
+        model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 30, brand_width, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
+    )
+    _add_control(
+        model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
+        brand_x, 43, brand_width, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
+    )
 
     _add_control(
         model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 56, 214, 11, "SELECT AN ACCOUNT  ·  CLICK TO SELECT",
+        12, 58, 278, 11, "SELECT AN ACCOUNT",
         TextColor=INK, FontDescriptor=_font_descriptor(9, True),
     )
 
     list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
     list_model.setPropertyValue("Name", "accounts")
     list_model.setPropertyValue("PositionX", 12)
-    list_model.setPropertyValue("PositionY", 70)
-    list_model.setPropertyValue("Width", 214)
-    list_model.setPropertyValue("Height", 53)
+    list_model.setPropertyValue("PositionY", 72)
+    list_model.setPropertyValue("Width", 278)
+    list_model.setPropertyValue("Height", 44)
     list_model.setPropertyValue("MultiSelection", False)
-    list_model.setPropertyValue("LineCount", 3)
+    list_model.setPropertyValue("LineCount", 2)
     list_model.setPropertyValue(
         "HelpText",
-        "Click an account to select it. Sign and Manage Keys use the selected account.",
+        "Choose the local Majik Key used by Sign and Seal.",
     )
     list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
     list_model.setPropertyValue("TextColor", INK)
     list_model.setPropertyValue("FontDescriptor", _font_descriptor())
     list_model.setPropertyValue("Border", 1)
-    # These optional selected-row colors are supported by LibreOffice 7.5+.
-    # The guarded setter keeps older LibreOffice builds usable with native defaults.
     _set(list_model, "HighlightColor", HOME_HIGHLIGHT_COLOR)
     _set(list_model, "HighlightTextColor", HOME_HIGHLIGHT_TEXT_COLOR)
     _insert_list_items(list_model, (_home_account_label(item) for item in accounts))
@@ -874,24 +860,25 @@ def open_home(
 
     _add_control(
         model, "key_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 72, 214, 42,
-        "No local keys yet. Create or import a Majik Key to sign documents.",
+        12, 73, 278, 40,
+        "No local keys yet. Create or import a Majik Key to enable signing and sealing.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
         model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 129, 214, 31, status_text or (
+        12, 122, 278, 32, status_text or (
             "LOCAL SIGNING  ·  PRIVATE KEYS STAY ON THIS DEVICE"
         ),
         BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
     actions = (
-        ("manage_keys", "Manage Keys", 12, 168, 102, 19, True),
-        ("sign_document", "Sign Document", 120, 168, 106, 19, sign_document_callback is not None),
-        ("verify_document", "Verify Document", 12, 193, 102, 19, verify_document_callback is not None),
-        ("about", "About", 120, 193, 106, 19, True),
-        ("manage_trust", "Manage Trusted Contacts", 12, 218, 214, 19, manage_trust_callback is not None),
+        ("sign_document", "Sign", 12, 165, 88, 24, sign_document_callback is not None),
+        ("verify_document", "Verify", 107, 165, 88, 24, verify_document_callback is not None),
+        ("seal_document", "Seal", 202, 165, 88, 24, seal_document_callback is not None),
+        ("manage_keys", "Manage Keys", 12, 198, 133, 22, True),
+        ("manage_trust", "Manage Contacts", 157, 198, 133, 22, manage_trust_callback is not None),
+        ("about", "About", 101, 229, 100, 22, True),
     )
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda fingerprint=None: open_information(
@@ -905,23 +892,31 @@ def open_home(
         callbacks["sign_document"] = sign_document_callback
     if verify_document_callback is not None:
         callbacks["verify_document"] = verify_document_callback
+    if seal_document_callback is not None:
+        callbacks["seal_document"] = seal_document_callback
     if manage_trust_callback is not None:
         callbacks["manage_trust"] = manage_trust_callback
 
     for name, label, x, y, button_width, button_height, enabled in actions:
+        primary = name in ("sign_document", "verify_document", "seal_document")
+        background = BRAND_ORANGE if name == "sign_document" and enabled else WARM_SURFACE
+        foreground = WHITE if name == "sign_document" and enabled else (
+            INK if enabled else MUTED_INK
+        )
         _add_control(
             model, name, "com.sun.star.awt.UnoControlButtonModel",
             x, y, button_width, button_height, label,
             Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if enabled else WARM_SURFACE,
-            TextColor=WHITE if enabled else MUTED_INK,
+            BackgroundColor=background if enabled or primary else WARM_SURFACE,
+            TextColor=foreground,
+            DefaultButton=name == "sign_document",
         )
 
     _add_control(
         model, "footer", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 244, 214, 11,
+        12, 260, 278, 11,
         "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
-        TextColor=MUTED_INK,
+        TextColor=MUTED_INK, Align=1,
     )
 
     try:
@@ -972,7 +967,6 @@ def open_home(
                     def disposing(self, event):
                         return None
 
-                # Keep the UNO listener proxy alive for as long as the modal dialog is open.
                 account_selection_listener = HomeAccountSelectionListener()
                 account_control.addItemListener(account_selection_listener)
             except Exception as error:
@@ -986,25 +980,34 @@ def open_home(
             account = current_account()
             return account.get("fingerprint") if account else None
 
-        def run_manage_keys():
+        def require_selected_key(action):
             fingerprint = selected_fingerprint_for_action()
-            manager_callback = callbacks["manage_keys"]
-            manager_callback(fingerprint)
-
-        def run_sign():
-            account = current_account()
-            if account is None:
+            if not fingerprint:
                 open_information(
                     context, frame, "Select a Majik Key",
-                    "Create or import a key, then select it here before signing."
+                    "Create or import a local Majik Key, then select it before {}.".format(action),
                 )
-                return
-            sign_document_callback(account.get("fingerprint"))
+                return None
+            return fingerprint
+
+        def run_manage_keys():
+            callbacks["manage_keys"](selected_fingerprint_for_action())
+
+        def run_sign():
+            fingerprint = require_selected_key("signing")
+            if fingerprint:
+                callbacks["sign_document"](fingerprint)
+
+        def run_seal():
+            fingerprint = require_selected_key("sealing")
+            if fingerprint:
+                callbacks["seal_document"](fingerprint)
 
         action_callbacks = {
-            "manage_keys": run_manage_keys,
             "sign_document": run_sign,
             "verify_document": callbacks.get("verify_document"),
+            "seal_document": run_seal,
+            "manage_keys": run_manage_keys,
             "manage_trust": callbacks.get("manage_trust"),
             "about": callbacks["about"],
         }
