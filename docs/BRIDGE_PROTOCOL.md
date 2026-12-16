@@ -40,7 +40,7 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | account_remove | fingerprint | Removes the local encrypted account file. |
 | sign_document_detached | source_path | Signs one absolute local document path using the selected unlocked default-hybrid account and creates a non-overwriting adjacent .mjksig sidecar. |
 | contact_list | — | Lists locally stored Majik Contact identities without exposing their public-key bytes. |
-| contact_import | data_base64 | Validates and imports a Majik Contact record or contact-card JSON. Rejects local-account fingerprints and signing public keys. |
+| contact_import | data_base64 | Validates and imports a Majik Contact record/contact-card JSON or a MajikBytes PNG contact card (integrity-checked PNG, Base64 gzip invite, bounded decompression, then strict card validation). Rejects local-account fingerprints and signing public keys. |
 | contact_export | id | Exports the normalized Majik Contact record as JSON. |
 | contact_remove | id | Removes the trusted contact without changing any local Majik Key account. |
 | verify_document_detached | source_path, optional sidecar_path, verification_mode | Verifies the document using exactly one selected identity source: embedded envelope keys (tofu), one local account (account), or one contact (contact). |
