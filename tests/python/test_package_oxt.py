@@ -30,7 +30,7 @@ class PackageOxtTests(unittest.TestCase):
         self.extension.mkdir()
         _write(
             self.extension / "description.xml",
-            '<description xmlns="{}"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/></description>'.format(DESCRIPTION_NS),
+            '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/><extension-description><src lang="en" xlink:href="description/desc_en.txt"/></extension-description></description>'.format(DESCRIPTION_NS),
         )
         manifest = ET.Element("manifest:manifest", {
             "xmlns:manifest": MANIFEST_NS,
@@ -38,6 +38,7 @@ class PackageOxtTests(unittest.TestCase):
         entries = [
             ("Addons.xcu", "application/vnd.sun.star.configuration-data"),
             ("ProtocolHandler.xcu", "application/vnd.sun.star.configuration-data"),
+            ("description/desc_en.txt", "text/plain"),
             ("python/majik_signature/component.py", "application/vnd.sun.star.uno-component;type=Python"),
         ]
         for path, media_type in entries:
@@ -49,7 +50,7 @@ class PackageOxtTests(unittest.TestCase):
         meta = self.extension / "META-INF" / "manifest.xml"
         meta.parent.mkdir(parents=True, exist_ok=True)
         ET.ElementTree(manifest).write(meta, encoding="utf-8", xml_declaration=True)
-        for name in ("ui.py", "account_ui.py", "bridge_client.py"):
+        for name in ("ui.py", "account_ui.py", "bridge_client.py", "startup_ui.py"):
             _write(self.extension / "python/majik_signature" / name, "# test module\n")
 
         self.bridge = self.root / "majik-signature-office-bridge"
@@ -114,6 +115,47 @@ class PackageOxtTests(unittest.TestCase):
             self.assertEqual(
                 logo_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)),
                 "image/png",
+            )
+
+    def test_extension_manager_icon_is_declared_and_packaged(self):
+        logo = self.root / "assets" / "icon.png"
+        logo.parent.mkdir(parents=True, exist_ok=True)
+        logo.write_bytes(bytes.fromhex("89504e470d0a1a0a") + b"extension-icon")
+
+        descriptor_path = self.extension / "description.xml"
+        descriptor = descriptor_path.read_text(encoding="utf-8")
+        descriptor = descriptor.replace(
+            "</description>",
+            '<icon><default xlink:href="assets/icon.png"/></icon></description>',
+        )
+        descriptor_path.write_text(descriptor, encoding="utf-8")
+
+        package, _, _ = build_package(
+            self.extension, self.bridge, "linux-x86_64", self.package
+        )
+        with zipfile.ZipFile(package) as archive:
+            self.assertIn("assets/icon.png", archive.namelist())
+            parsed = ET.fromstring(archive.read("description.xml"))
+            icon = parsed.find("{%s}icon" % DESCRIPTION_NS)
+            self.assertIsNotNone(icon)
+            self.assertEqual(
+                icon.find("{%s}default" % DESCRIPTION_NS).get(
+                    "{http://www.w3.org/1999/xlink}href"
+                ),
+                "assets/icon.png",
+            )
+
+    def test_rejects_extension_icon_metadata_that_references_missing_asset(self):
+        descriptor_path = self.extension / "description.xml"
+        descriptor = descriptor_path.read_text(encoding="utf-8")
+        descriptor = descriptor.replace(
+            "</description>",
+            '<icon><default xlink:href="assets/missing.png"/></icon></description>',
+        )
+        descriptor_path.write_text(descriptor, encoding="utf-8")
+        with self.assertRaisesRegex(PackageError, "missing extension icon"):
+            build_package(
+                self.extension, self.bridge, "linux-x86_64", self.package
             )
 
     def test_rejects_invalid_repository_level_logo(self):

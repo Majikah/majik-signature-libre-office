@@ -65,3 +65,14 @@ Signing and verification use compact result cards. The default view emphasizes t
 ## Tests
 
 The bridge tests cover initial detached signing, expected-signer allowlist creation, bounded-memory append of an expected signer, refusal to seal while signers are pending, and issuer-only sealing into a separate sealed sidecar. Python tests cover saved Writer state, local file validation, expected-signer/expiry request parameters, append-sidecar validation, expiration presets, and contact eligibility. Interactive LibreOffice testing is still required in addition to CI.
+
+
+## Signing wizard controls
+
+The native Writer signing wizard offers every quick expiration preset in one native dropdown, plus a custom local date/time picker. The selected preset is visibly retained when navigating the wizard. The local value is validated as a future timestamp and converted to UTC RFC 3339 milliseconds before it is forwarded to the bridge.
+
+Expected signers are selected using separate Available Contacts and Expected Signers lists. Search accepts contact names, fingerprints, and public-key fragments. Name search uses deterministic standard-library fuzzy matching after exact, prefix, and substring matches. Fingerprints are matched as identifiers rather than fuzzy text. Public-key fragments are searched inside the Rust contact store; the bridge returns matching contact IDs only and never returns the key bytes to Python. Repeated public-key queries during a list refresh reuse the cached contact-ID result.
+
+The contact set is normalized before display: duplicate stable contact IDs and duplicate signer fingerprints are collapsed. Every list refresh replaces the native list-box contents using the UNO list model's clear-items operation before inserting the current rows; it never appends search results onto stale rows. Selected contacts are excluded from Available Contacts. The user can add or remove individual signers, double-click a row for the same action, or use **Clear Expected Signers** to reset the selected allowlist.
+
+With no expected signers selected, the V2 envelope uses open signing: any compatible Majik Key may append a signature while the envelope remains unsealed. When expected signers are selected, the issuer's allowlist restricts who may append signatures. The signer policy is committed by the first signature and cannot be changed by later participants.

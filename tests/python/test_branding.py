@@ -36,6 +36,38 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('os.path.join(package_root, "assets", "icon.png")', UI_SOURCE)
         self.assertIn('Align=1', UI_SOURCE)
 
+    def test_verification_technical_payload_uses_edit_control_text_property(self):
+        result_ui = (ROOT / "extension/python/majik_signature/result_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"technical", "com.sun.star.awt.UnoControlEditModel"', result_ui)
+        self.assertIn("Text=technical_text", result_ui)
+
+    def test_extension_descriptor_declares_a_localized_description_file(self):
+        descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
+        self.assertIn('xlink:href="description/desc_en.txt"', descriptor)
+        description = ROOT / "extension/description/desc_en.txt"
+        self.assertTrue(description.is_file())
+        content = description.read_text(encoding="utf-8")
+        self.assertIn("Ed25519 with ML-DSA-87", content)
+        self.assertIn("saved local Writer documents", content)
+        manifest = (ROOT / "extension/META-INF/manifest.xml").read_text(encoding="utf-8")
+        self.assertIn('manifest:full-path="description/desc_en.txt"', manifest)
+        self.assertIn('manifest:media-type="text/plain"', manifest)
+
+    def test_extension_descriptor_declares_the_packaged_png_icon(self):
+        descriptor = (ROOT / "extension/description.xml").read_text(encoding="utf-8")
+        self.assertIn('<icon>', descriptor)
+        self.assertIn('xlink:href="assets/icon.png"', descriptor)
+
+    def test_startup_splash_does_not_cover_its_content_with_a_background_control(self):
+        startup_ui = (ROOT / "extension/python/majik_signature/startup_ui.py").read_text(encoding="utf-8")
+        self.assertNotIn('"background", "com.sun.star.awt.UnoControlFixedTextModel"', startup_ui)
+        self.assertIn('_add_brand_logo(model, context, "brand_logo"', startup_ui)
+        self.assertIn('"spinner", "com.sun.star.awt.SpinningProgressControlModel"', startup_ui)
+
+    def test_shared_dialog_activation_centers_native_windows(self):
+        self.assertIn("def centered_dialog_position(", UI_SOURCE)
+        self.assertIn("_center_dialog(dialog, toolkit, parent)", UI_SOURCE)
+
     def test_home_panel_has_a_quick_key_selector_with_soft_orange_highlight(self):
         self.assertIn('model.insertByName("accounts", list_model)', UI_SOURCE)
         self.assertIn('HighlightColor', UI_SOURCE)

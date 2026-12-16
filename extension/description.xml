@@ -3,9 +3,12 @@
   <identifier value="org.majikah.signature.libreoffice"/>
   <version value="0.1.10"/>
   <display-name><name lang="en">Majik Signature for LibreOffice</name></display-name>
+  <icon>
+    <default xlink:href="assets/icon.png"/>
+  </icon>
   <publisher><name xlink:href="https://majikah.solutions" lang="en">Majikah Solutions</name></publisher>
   <dependencies>
     <OpenOffice.org-minimal-version value="2.4" dep:name="OpenOffice.org 2.4 or newer"/>
   </dependencies>
-  <extension-description><src lang="en" xlink:href="https://github.com/Majikah/majik-signature-libre-office"/></extension-description>
+  <extension-description><src lang="en" xlink:href="description/desc_en.txt"/></extension-description>
 </description>

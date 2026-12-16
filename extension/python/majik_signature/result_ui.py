@@ -85,7 +85,8 @@ def _result_dialog(context, frame, title, status, rows, technical, action_label=
     technical_text = _technical_payload(technical)
     _add_control(
         model, "technical", "com.sun.star.awt.UnoControlEditModel",
-        14, 188, 378, 82, technical_text,
+        14, 188, 378, 82, "",
+        Text=technical_text,
         TextColor=INK,
         BackgroundColor=WARM_SURFACE,
         Border=1,

@@ -133,3 +133,8 @@ The supported document extensions and LibreOffice versions will be declared only
 ## License
 
 Apache-2.0. See [LICENSE](./LICENSE). Before catalog submission, confirm the current Extension Center license requirements and metadata workflow; see [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md).
+
+
+### Native UI experience
+
+The extension package declares the Majik PNG logo as its Extension Manager icon. Shared native dialogs are centered within their LibreOffice owner window, and cold Rust bridge initialization is shown in a branded non-blocking startup overlay. The Writer signing wizard provides native expiration controls and searchable available/selected expected-signer panes. Contact search prioritizes exact and substring matches, supports fuzzy name matching, and searches public-key fragments within the Rust bridge without exporting key bytes to the UI.

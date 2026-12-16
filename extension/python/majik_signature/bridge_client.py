@@ -74,6 +74,13 @@ def _platform_bundle_key():
     return "{}-{}".format(os_name, arch), os_name == "windows"
 
 
+def _bridge_process_creation_flags():
+    """Hide the protocol-only bridge console on Windows while retaining stdio pipes."""
+    if platform.system().lower() == "windows":
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return 0
+
+
 def resolve_bridge_command(context):
     """Return the absolute in-package bridge command for this host platform."""
     try:
@@ -143,6 +150,16 @@ class BridgeClient:
         """Return the cached bridge capabilities after the first successful request."""
         return self._capabilities
 
+    @property
+    def is_ready(self):
+        """Whether the initialized bridge process is still alive and reusable."""
+        process = self._process
+        return (
+            self._capabilities is not None
+            and process is not None
+            and process.poll() is None
+        )
+
     def request(self, operation, **parameters):
         """Send one operation and return its result object."""
         if not isinstance(operation, str) or not operation:
@@ -188,6 +205,7 @@ class BridgeClient:
                 shell=False,
                 bufsize=0,
                 close_fds=True,
+                creationflags=_bridge_process_creation_flags(),
             )
         except Exception:
             self._process = None

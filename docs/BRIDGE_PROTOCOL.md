@@ -179,3 +179,20 @@ Uninstalling the LibreOffice extension does not remove this separate user-data d
 - The bridge rejects a contact when its fingerprint or any supported signing public key matches one of the user's locally stored accounts. Verification rechecks this rule if a new account is imported after a contact was saved.
 - The upstream MJKKEY serializer locks the account before export.
 - Removing an encrypted file is not forensic erasure.
+
+
+## Trusted contact public-key search
+
+The optional `contact_search` operation accepts a query string and returns only matching saved contact IDs:
+
+```json
+{"protocol_version":1,"op":"contact_search","query":"AQIDBAUG"}
+```
+
+Response:
+
+```json
+{"protocol_version":1,"request_id":"...","ok":true,"result":{"contact_ids":["contact-id"]}}
+```
+
+The local bridge searches the saved public keys in standard Base64, URL-safe Base64, and hexadecimal form. The query must contain at least eight non-whitespace characters. Public-key bytes are never returned to the UI. The UI combines these ID matches with its local name, contact-ID, and fingerprint ranking.
