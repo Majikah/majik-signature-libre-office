@@ -364,7 +364,7 @@ def _show(context, frame, title, message):
         )
         _add_control(
             model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 77, 252, 12, "Just like Majik.", TextColor=BRAND_ORANGE, Align=1,
+            12, 77, 252, 12, "Just like Majik", TextColor=BRAND_ORANGE, Align=1,
         )
         _add_control(
             model, "message", "com.sun.star.awt.UnoControlEditModel",
@@ -652,9 +652,9 @@ def about_message():
     """Return concise product and company information for the native About panel."""
     return (
         "Majik Signature is a free desktop platform for signing and verifying digital files. "
-        "It helps people check the cryptographic signer identity and detect whether signed "
+        "It helps people verify signatures and detect whether signed "
         "content has changed—from contracts and PDFs to photographs, videos, source code, "
-        "and software releases.\n\n"
+        "and software releases. Signer identity can be compared against a separately trusted key.\n\n"
         "Hybrid digital signatures combine Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing "
         "and verification run locally and can work offline. Your private signing keys stay on "
         "your device, and detached .mjksig signatures preserve the original file bytes.\n\n"
