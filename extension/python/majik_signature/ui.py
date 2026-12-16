@@ -649,29 +649,22 @@ def _home_account_status(account, fallback_status=None):
 
 
 def about_message():
-    """Return the user-facing About copy and release metadata for this extension."""
+    """Return concise product and company information for the native About panel."""
     return (
-        "Free digital signing and verification for documents, media, software, and public URLs.\n\n"
-        "Create cryptographic signatures that help identify who signed content and detect changes. "
-        "Sign contracts, PDFs, Office and OpenDocument files, photos, videos, source code, software "
-        "releases, and other digital work.\n\n"
-        "Hybrid digital signatures pair Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing and "
-        "verification run locally and can work offline. Your private signing keys stay on this "
-        "device. Detached .mjksig signatures keep the original file untouched.\n\n"
-        "Powered by the Majikah SDK.\n\n"
         "Majik Signature is a free desktop platform for signing and verifying digital files. "
-        "It helps people check who signed content and whether it has changed—from contracts "
-        "and PDFs to photographs, videos, source code, and software releases.\n\n"
-        "Hybrid signatures combine Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing and "
-        "verification run locally and can work offline. Private signing keys stay on your "
-        "device, and detached .mjksig signatures preserve the original file bytes.\n\n"
+        "It helps people check the cryptographic signer identity and detect whether signed "
+        "content has changed—from contracts and PDFs to photographs, videos, source code, "
+        "and software releases.\n\n"
+        "Hybrid digital signatures combine Ed25519 with ML-DSA-87 (NIST FIPS 204). Core signing "
+        "and verification run locally and can work offline. Your private signing keys stay on "
+        "your device, and detached .mjksig signatures preserve the original file bytes.\n\n"
         "This LibreOffice extension brings local detached signing and verification to Writer.\n\n"
         "Powered by the Majikah SDK.\n\n"
         "Majikah Solutions OPC is a Philippine software and cryptographic technology company "
         "building privacy-first products, practical security infrastructure, and digital "
         "solutions for individuals, creators, professionals, businesses, and organizations. "
-        "Its ecosystem includes tools for digital signing, private communication, cryptographic "
-        "identity, verifiable ownership, and business workflows.\n\n"
+        "Its ecosystem includes products for digital signing, private communication, "
+        "cryptographic identity, verifiable ownership, and business workflows.\n\n"
         "Majikah Solutions OPC is recognized as a Qualified Startup Business under the Philippine "
         "Innovative Startup Act (Republic Act No. 11337).\n\n"
         "Founded by Zelijah, a self-taught software engineer and two-time startup founder.\n\n"
@@ -679,7 +672,6 @@ def about_message():
         "© 2026 Majikah Solutions OPC. All rights reserved.\n"
         "signature.majikah.solutions"
     ).format(EXTENSION_VERSION)
-
 
 def open_home(
     context,
@@ -897,10 +889,7 @@ def open_home(
         def run_manage_keys():
             fingerprint = selected_fingerprint_for_action()
             manager_callback = callbacks["manage_keys"]
-            try:
-                manager_callback(fingerprint)
-            except TypeError:
-                manager_callback()
+            manager_callback(fingerprint)
 
         def run_sign():
             account = current_account()
