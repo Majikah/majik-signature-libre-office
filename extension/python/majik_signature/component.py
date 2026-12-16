@@ -20,7 +20,7 @@ from majik_signature.ui import (
     choose_signed_output_conflict,
 )
 from majik_signature.ui_thread import post_to_main_thread
-from majik_signature.startup_ui import run_startup_splash
+from majik_signature.startup_ui import start_startup_overlay
 from majik_signature.uno_helpers import (
     frame_from_initialization_arguments,
     log_diagnostic,
@@ -69,6 +69,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
     def __init__(self, context):
         self._context = context
         self._frame = None
+        self._startup_in_progress = False
+        self._startup_command = None
 
     def initialize(self, arguments):
         # ProtocolHandler.XInitialization supplies the XFrame directly as
@@ -105,7 +107,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 log_exception("diagnostic_folder.queue_failure_open_failed", folder_error)
 
     def _dispatch_safely(self, command):
-        """Initialize the local bridge with visible feedback before opening bridge-backed panels."""
+        """Initialize the local bridge asynchronously before opening bridge-backed panels."""
         log_diagnostic("callback.enter command={}".format(command))
         try:
             bridge_commands = {
@@ -115,13 +117,24 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             if command in bridge_commands:
                 client = get_bridge_client(self._context)
                 if not client.is_ready:
+                    if self._startup_in_progress:
+                        log_diagnostic("startup_splash.already_in_progress command={}".format(command))
+                        return
+                    self._startup_in_progress = True
+                    self._startup_command = command
                     log_diagnostic("startup_splash.required command={}".format(command))
-                    run_startup_splash(
-                        self._context,
-                        self._frame,
-                        lambda: client.request("account_list"),
-                    )
-                    log_diagnostic("startup_splash.complete command={}".format(command))
+                    try:
+                        start_startup_overlay(
+                            self._context,
+                            self._frame,
+                            lambda: client.request("account_list"),
+                            self._on_startup_completed,
+                        )
+                    except Exception:
+                        self._startup_in_progress = False
+                        self._startup_command = None
+                        raise
+                    return
             self._dispatch_command(command)
             log_diagnostic("callback.complete command={}".format(command))
         except BridgeError as error:
@@ -130,6 +143,21 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except Exception as error:
             log_diagnostic("callback.failed command={}".format(command))
             self._show_unexpected_error(command, error)
+
+    def _on_startup_completed(self, result, error):
+        """Resume the pending menu command after the splash has been disposed."""
+        command = self._startup_command or "Home"
+        self._startup_in_progress = False
+        self._startup_command = None
+        if error is not None:
+            log_diagnostic("startup_splash.failed command={}".format(command))
+            if isinstance(error, BridgeError):
+                self._show_bridge_error("Local key service unavailable", error, command)
+            else:
+                self._show_unexpected_error(command, error)
+            return
+        log_diagnostic("startup_splash.complete command={}".format(command))
+        self._dispatch_safely(command)
 
     def _show_bridge_error(self, title, error, command):
         """Present a structured local-bridge failure with its stable support code."""
