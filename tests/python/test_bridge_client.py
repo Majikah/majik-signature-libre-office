@@ -34,6 +34,16 @@ class BridgeClientTests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_readiness_tracks_the_live_initialized_process(self):
+        client = self.make_client()
+        self.assertFalse(client.is_ready)
+        try:
+            client.request("account_list")
+            self.assertTrue(client.is_ready)
+        finally:
+            client.close()
+        self.assertFalse(client.is_ready)
+
     def test_translates_structured_remote_errors(self):
         client = self.make_client()
         try:
