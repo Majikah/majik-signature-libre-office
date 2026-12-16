@@ -74,6 +74,13 @@ def _platform_bundle_key():
     return "{}-{}".format(os_name, arch), os_name == "windows"
 
 
+def _bridge_process_creation_flags():
+    """Hide the protocol-only bridge console on Windows while retaining stdio pipes."""
+    if platform.system().lower() == "windows":
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return 0
+
+
 def resolve_bridge_command(context):
     """Return the absolute in-package bridge command for this host platform."""
     try:
@@ -198,6 +205,7 @@ class BridgeClient:
                 shell=False,
                 bufsize=0,
                 close_fds=True,
+                creationflags=_bridge_process_creation_flags(),
             )
         except Exception:
             self._process = None
