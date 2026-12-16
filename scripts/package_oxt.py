@@ -107,7 +107,7 @@ def _validate_source_tree(root):
                      "META-INF/manifest.xml", COMPONENT_PATH,
                      "python/majik_signature/bridge_client.py",
                      "python/majik_signature/account_ui.py",
-                     "python/majik_signature/ui.py"):
+                     "python/majik_signature/ui.py", "python/majik_signature/startup_ui.py"):
         if not (root / required).is_file():
             raise PackageError("Required extension source is missing: {}".format(required))
 
@@ -362,6 +362,23 @@ def validate_package(package_path, target):
             identifier = descriptor.find(DESCRIPTION_NS + "identifier")
             if identifier is None or identifier.get("value") != EXTENSION_ID:
                 raise PackageError("OXT extension identifier is invalid")
+
+            icon = descriptor.find(DESCRIPTION_NS + "icon")
+            if icon is not None:
+                default_icon = icon.find(DESCRIPTION_NS + "default")
+                icon_href = default_icon.get("{http://www.w3.org/1999/xlink}href") if default_icon is not None else None
+                if not icon_href:
+                    raise PackageError("OXT icon metadata must declare a default icon path")
+                icon_path = _safe_relative(icon_href)
+                if icon_path not in names:
+                    raise PackageError("OXT description references a missing extension icon: {}".format(icon_path))
+                if manifest_entries.get(icon_path) not in ("image/png", "image/jpeg"):
+                    raise PackageError("OXT extension icon must be registered as image/png or image/jpeg")
+                if manifest_entries.get(icon_path) == "image/png":
+                    with archive.open(icon_path, "r") as icon_file:
+                        if icon_file.read(len(PNG_SIGNATURE)) != PNG_SIGNATURE:
+                            raise PackageError("OXT extension icon is not a valid PNG payload")
+
             if platform_name != "windows":
                 info = archive.getinfo(expected_binary)
                 mode = (info.external_attr >> 16) & 0o777
