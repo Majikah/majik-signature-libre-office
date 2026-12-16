@@ -76,7 +76,7 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('HighlightTextColor', UI_SOURCE)
         self.assertIn('0xD9944D', UI_SOURCE)
         self.assertIn('0xFFF5E8', UI_SOURCE)
-        self.assertIn('SELECT AN ACCOUNT  ·  CLICK TO SELECT', UI_SOURCE)
+        self.assertIn('"SELECT AN ACCOUNT"', UI_SOURCE)
         self.assertIn('account_select_callback(fingerprint)', UI_SOURCE)
         self.assertNotIn('XMouseListener', UI_SOURCE)
         self.assertNotIn('ClickCount', UI_SOURCE)
@@ -96,7 +96,7 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('"Just like Majik"', UI_SOURCE)
 
     def test_signing_action_uses_highlighted_account_and_is_available_when_locked(self):
-        self.assertIn('sign_document_callback(account.get("fingerprint"))', UI_SOURCE)
+        self.assertIn('callbacks["sign_document"](fingerprint)', UI_SOURCE)
         component = (ROOT / "extension/python/majik_signature/component.py").read_text(encoding="utf-8")
         self.assertIn('can_sign_document = bool(accounts)', component)
         self.assertIn('unlock_account_for_signing(', component)
