@@ -12,6 +12,7 @@ from majik_signature.bridge_client import (
     BridgeClient,
     BridgeRemoteError,
     BridgeUnavailable,
+    _bridge_process_creation_flags,
     resolve_bridge_command,
 )
 
@@ -43,6 +44,20 @@ class BridgeClientTests(unittest.TestCase):
         finally:
             client.close()
         self.assertFalse(client.is_ready)
+
+    def test_windows_bridge_launch_suppresses_console_window(self):
+        with patch(
+            "majik_signature.bridge_client.platform.system",
+            return_value="Windows",
+        ), patch.object(subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+            self.assertEqual(_bridge_process_creation_flags(), 0x08000000)
+
+    def test_non_windows_bridge_launch_keeps_default_creation_flags(self):
+        with patch(
+            "majik_signature.bridge_client.platform.system",
+            return_value="Linux",
+        ):
+            self.assertEqual(_bridge_process_creation_flags(), 0)
 
     def test_translates_structured_remote_errors(self):
         client = self.make_client()
