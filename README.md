@@ -1,18 +1,20 @@
 # Majik Signature for LibreOffice
 
-**Bring Majik Signature signing and verification into LibreOffice Writer, Calc, and Impress.**
+**Sign. Verify. Trust the Chain. Just like Majik.**
+
+Bring local-first Majik Signature signing and verification into LibreOffice Writer.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
 ![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
 
-Majik Signature for LibreOffice is a pre-alpha LibreOffice extension integrating the existing Majik Signature cryptographic ecosystem with Writer, Calc, and Impress.
+Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to Writer through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
 
-The repository scaffold, persistent Rust key-lifecycle bridge, native UNO account manager, and platform-specific OXT packaging pipeline are merged. Writer detached signing and verification are implemented for saved local documents. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
+The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and platform-specific OXT packaging pipeline. Writer detached signing and verification are implemented for saved local documents. Multi-revision sidecars verify the latest document and earlier signed commitments; users can optionally select retained prior files for bounded-memory archive-assisted verification, which matches historical bytes to the signed revision hashes before marking their content verified. When an adjacent sidecar is missing or does not match a structurally sound envelope, users can explicitly select an alternate sidecar for a one-time verification attempt. Cryptographic integrity remains separate from independently pinned signer identity. Calc/Impress workflows, PNG recovery, live progress/cancellation, and interactive desktop validation remain outstanding.
 
 ## Project goals
 
 - Add a dedicated Majik Signature menu and accessible commands to LibreOffice.
-- Provide first-class Majik Key onboarding and account selection before signing is enabled.
+- Provide first-class Majik Key onboarding and a quick Home-panel selector. The first account is highlighted by default without unlocking it; a double-click persists the default account, and Sign uses the currently highlighted account.
 - Create or import supported Majik Keys using recovery phrases and existing backup/account formats.
 - Sign the exact saved bytes of a document using the existing Majik Signature Rust SDK.
 - Make detached `.mjksig` signatures the initial default so source documents remain unchanged.
