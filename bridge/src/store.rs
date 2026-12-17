@@ -19,7 +19,7 @@ use zip::ZipArchive;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::{
-    contacts::ContactStore,
+    contacts::{ContactStore, MAX_CONTACT_JSON_BYTES},
     database::{database_path, lock_connection, open_sqlcipher, SharedConnection},
     BridgeError,
 };
