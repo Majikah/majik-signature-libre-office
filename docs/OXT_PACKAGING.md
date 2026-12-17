@@ -7,13 +7,14 @@ The package builder assembles the extension source tree at the OXT archive root 
 ```text
 META-INF/manifest.xml
 description.xml
+LICENSE
 Addons.xcu
 ProtocolHandler.xcu
 python/majik_signature/
 bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]
 ```
 
-The standard-library packager checks the extension identifier, required manifest registrations, every manifest target, symlinks and Python caches, archive member paths, duplicate entries, native executable format/architecture, checksums, and Unix executable permissions. It writes the manifest and uses a fixed ZIP timestamp sourced from `SOURCE_DATE_EPOCH`.
+The standard-library packager checks the extension identifier, required manifest registrations, every manifest target, symlinks and Python caches, archive member paths, duplicate entries, native executable format/architecture, checksums, and Unix executable permissions. It copies the repository-level Apache-2.0 LICENSE into the OXT and registers it as text/plain. It writes the manifest and uses a fixed ZIP timestamp sourced from SOURCE_DATE_EPOCH.
 
 The Python UNO component inserts the package's `python/` directory into `sys.path` before importing `majik_signature`. Keep the package modules together under `python/majik_signature/`.
 
@@ -29,7 +30,7 @@ The packager recognizes these target identifiers:
 
 Recognition by the package builder means it can validate and assemble an OXT when the correct bridge binary is supplied. It does **not** mean that each artifact is currently built by CI or has been installed and interactively validated.
 
-The repository currently has a Windows x86-64 local build script: `scripts/build-windows.ps1`. No current GitHub Actions workflow builds a full three-platform OXT matrix. The active CI workflows run the Rust and Python/UNO shell checks on Windows and Ubuntu.
+The repository has a Windows x86-64 local build script: scripts/build-windows.ps1. The release-preparation workflow .github/workflows/build-windows-oxt.yml builds and validates a Windows OXT when manually dispatched or when a v* tag is pushed, then uploads the OXT and SHA-256 sidecar as a GitHub Actions artifact. It does not create a GitHub Release. Linux x86-64 and macOS arm64 OXT builds are not part of the initial release workflow.
 
 ## Build the Windows package locally
 
@@ -64,12 +65,13 @@ majik-signature-libreoffice-<version>-macos-aarch64.oxt
 
 ## Automated validation today
 
-The current workflows are:
+The active workflows are:
 
-- `.github/workflows/bridge-ci.yml`: Rust formatting, unit tests, Clippy, and release binary compilation on Ubuntu and Windows.
-- `.github/workflows/python-shell-ci.yml`: Python source compilation, unit tests under `tests/python`, and extension XML parsing on Ubuntu and Windows.
+- .github/workflows/bridge-ci.yml: Rust formatting, unit tests, Clippy, and release binary compilation on Ubuntu and Windows.
+- .github/workflows/python-shell-ci.yml: Python source compilation, unit tests under tests/python, and extension XML parsing on Ubuntu and Windows.
+- .github/workflows/build-windows-oxt.yml: Windows x86-64 package build and archive validation on manual dispatch or v* tag push. The resulting OXT and checksum are uploaded as an Actions artifact; no GitHub Release is created automatically.
 
-The Python workflow compiles the files under `tests/integration/` but does not run them. There is no active OXT build matrix or installed-LibreOffice CI job in the current workflow set. The package builder itself has unit tests under `tests/python/test_package_oxt.py`.
+The Python workflow compiles the files under tests/integration/ but does not run them. There is no Linux/macOS OXT build or installed-LibreOffice CI job in the current workflow set. The package builder itself has unit tests under `tests/python/test_package_oxt.py`.
 
 Two installed-LibreOffice scripts are present:
 
