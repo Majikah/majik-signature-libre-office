@@ -937,5 +937,4 @@ mod tests {
         assert!(boolean.is_err());
         assert!(array.is_err());
     }
-
 }
