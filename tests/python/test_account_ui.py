@@ -70,7 +70,7 @@ class AccountUiTests(unittest.TestCase):
 
     def test_live_text_listener_uppercases_input_as_it_changes(self):
         unohelper = types.ModuleType("unohelper")
-        unohelper.Base = object
+        unohelper.Base = type("UnoBase", (), {})
         com = types.ModuleType("com")
         com.__path__ = []
         sun = types.ModuleType("com.sun")
