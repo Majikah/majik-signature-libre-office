@@ -2820,8 +2820,7 @@ mod tests {
                 assert_eq!(created["can_seal"], false);
 
                 let original_sidecar = fs::read(&sidecar).expect("read initial sidecar");
-                let pending = inspect_detached_sidecar(&sidecar)
-                    .expect("inspect pending envelope");
+                let pending = inspect_detached_sidecar(&sidecar).expect("inspect pending envelope");
                 assert_eq!(pending["pending_signer_count"], 2);
                 assert_eq!(pending["can_be_sealed"], false);
 
@@ -2870,8 +2869,8 @@ mod tests {
                 assert_eq!(second_append["can_seal"], false);
                 assert_eq!(fs::read(&document).expect("read signed document"), original);
 
-                let completed = inspect_detached_sidecar(&sidecar)
-                    .expect("inspect completed envelope");
+                let completed =
+                    inspect_detached_sidecar(&sidecar).expect("inspect completed envelope");
                 assert_eq!(completed["pending_signer_count"], 0);
                 assert_eq!(completed["can_be_sealed"], true);
 
@@ -2910,22 +2909,13 @@ mod tests {
                 assert_eq!(partially_pinned["trust_status"], "partially_trusted");
                 assert_eq!(partially_pinned["trusted_signer_count"], 1);
 
-                let wrong_issuer = seal_document_detached(
-                    &sidecar,
-                    unauthorized.fingerprint(),
-                    None,
-                    false,
-                )
-                .expect_err("only the original issuer may seal");
+                let wrong_issuer =
+                    seal_document_detached(&sidecar, unauthorized.fingerprint(), None, false)
+                        .expect_err("only the original issuer may seal");
                 assert_eq!(wrong_issuer.code, "seal_issuer_required");
 
-                let sealed = seal_document_detached(
-                    &sidecar,
-                    issuer.fingerprint(),
-                    None,
-                    false,
-                )
-                .expect("original issuer seals the completed envelope");
+                let sealed = seal_document_detached(&sidecar, issuer.fingerprint(), None, false)
+                    .expect("original issuer seals the completed envelope");
                 assert_eq!(sealed["sealed"], true);
                 let sealed_path = sealed["sealed_sidecar_path"]
                     .as_str()
@@ -2980,5 +2970,4 @@ mod tests {
             .expect_err("past expiration must be rejected");
         assert_eq!(past.code, "valid_until_past");
     }
-
 }
