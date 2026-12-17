@@ -1,0 +1,62 @@
+[CmdletBinding()]
+param(
+    [string]$BinDirectory = "bin",
+    [string]$OutputDirectory = "dist",
+    [switch]$RequireMacOS
+)
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+$RepositoryRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $RepositoryRoot
+
+$RuntimeInformation = [System.Runtime.InteropServices.RuntimeInformation]
+$HostOS = if ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+    "windows"
+} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
+    "linux"
+} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
+    "macos"
+} else {
+    "unknown"
+}
+
+$PythonCommand = if ($HostOS -eq "windows") { "python" } else { "python3" }
+if (-not (Get-Command $PythonCommand -ErrorAction SilentlyContinue)) {
+    throw "Python 3.11+ is required. Could not find '$PythonCommand' on PATH."
+}
+
+$BinPath = if ([System.IO.Path]::IsPathRooted($BinDirectory)) {
+    [System.IO.Path]::GetFullPath($BinDirectory)
+} else {
+    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $BinDirectory))
+}
+$OutputPath = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) {
+    [System.IO.Path]::GetFullPath($OutputDirectory)
+} else {
+    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $OutputDirectory))
+}
+
+$Arguments = @(
+    "scripts/package_universal_oxt.py",
+    "--extension-root", "extension",
+    "--bin-directory", $BinPath,
+    "--output", $OutputPath
+)
+if ($RequireMacOS) {
+    $Arguments += "--require-macos"
+}
+
+Write-Host "Host OS: $HostOS" -ForegroundColor Green
+Write-Host "Bridge input directory: $BinPath" -ForegroundColor Green
+Write-Host "OXT output directory: $OutputPath" -ForegroundColor Green
+Write-Host "The packager detects the target binaries independently of the host OS." -ForegroundColor Green
+
+& $PythonCommand @Arguments
+if ($LASTEXITCODE -ne 0) {
+    throw "Universal OXT packaging failed with exit code $LASTEXITCODE."
+}
+
+Write-Host ""
+Write-Host "Universal OXT packaging completed." -ForegroundColor Green
