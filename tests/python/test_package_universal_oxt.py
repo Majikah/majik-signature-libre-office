@@ -7,7 +7,8 @@ import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 
-from package_universal_oxt import PackageError, build_universal_package
+from package_oxt import PackageError
+from package_universal_oxt import build_universal_package
 
 
 MANIFEST_NS = "http://openoffice.org/2001/manifest"
