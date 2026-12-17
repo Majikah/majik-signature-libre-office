@@ -9,11 +9,8 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{Cursor, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
-
-#[cfg(test)]
-use std::path::PathBuf;
 
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
