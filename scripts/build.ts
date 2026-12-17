@@ -15,14 +15,18 @@ const scripts: Record<string, string> = {
   "final-oxt": "build-final-oxt.ps1",
 };
 
-if (action === "sbom") {
+if (action === "sbom" || action === "python-test") {
   const candidates = process.platform === "win32" ? ["python"] : ["python3", "python"];
+  const pythonArguments =
+    action === "sbom"
+      ? ["scripts/generate_sbom.py", ...forwardedArguments]
+      : ["-m", "unittest", "discover", "-s", "tests/python", "-v", ...forwardedArguments];
   let lastError: Error | undefined;
 
   for (const executable of candidates) {
     const result = spawnSync(
       executable,
-      ["scripts/generate_sbom.py", ...forwardedArguments],
+      pythonArguments,
       { cwd: repositoryRoot, stdio: "inherit", env: process.env },
     );
     if (!result.error) {
@@ -52,7 +56,7 @@ const scriptName = selectedAction ? scripts[selectedAction] : undefined;
 
 if (!scriptName) {
   console.error(
-    "Usage: npm run build:windows | build:linux | build:macos | build:current | build:final-oxt | release:sbom",
+    "Usage: npm run build:windows | build:linux | build:macos | build:current | build:final-oxt | release:sbom | test:python",
   );
   process.exit(2);
 }

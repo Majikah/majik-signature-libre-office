@@ -46,7 +46,7 @@ Available scripts:
 - npm run build:macos
 - npm run build:current
 - npm run build:final-oxt
-- npm run test:python
+- npm run test:python (automatically selects python/python3)
 - npm run release:finalize (release workflow only; requires protected signing secrets)
 
 ## Release automation

@@ -101,7 +101,7 @@ npm run typecheck         # Type-check TypeScript build tooling
 npm run test:python       # Run Python packaging/unit tests
 ~~~
 
-The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT.
+The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT. The Python test npm command automatically selects python or python3.
 ## Important security and trust notes
 
 - A passing cryptographic integrity check does **not** automatically identify the real-world person who controls a signing key.
