@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+#[cfg(test)]
+use zip::ZipArchive;
 
 use crate::{
     contacts::ContactStore,
@@ -34,7 +36,6 @@ const DATABASE_KEY_DOMAIN: &[u8] = b"majikah-signature-libreoffice-sqlcipher-v1"
 /// Owns locked-at-rest Majik Key binary snapshots and in-memory account objects for one bridge
 /// process. Account blobs and contacts share one SQLCipher connection.
 pub(crate) struct AccountStore {
-    database_path: PathBuf,
     connection: SharedConnection,
     accounts: BTreeMap<String, MajikKey>,
     selected: Option<String>,
@@ -90,7 +91,6 @@ impl AccountStore {
         let accounts = Self::load_accounts(&connection)?;
 
         Ok(Self {
-            database_path: database_path.to_path_buf(),
             connection,
             accounts,
             selected: None,
@@ -452,11 +452,6 @@ impl AccountStore {
                 summary
             })
             .collect()
-    }
-
-    /// Returns the directory containing the encrypted SQLCipher database.
-    pub(crate) fn storage_directory(&self) -> &Path {
-        self.database_path.parent().unwrap_or(&self.database_path)
     }
 
     pub(crate) fn selected_fingerprint(&self) -> Option<&str> {
@@ -1359,7 +1354,7 @@ mod tests {
         let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         assert!(store.list().is_empty());
         assert!(store.selected_fingerprint().is_none());
-        assert!(store.database_path.exists());
+        assert!(directory.path().join("test-majik-signature.sqlite3").exists());
     }
 
     #[test]
