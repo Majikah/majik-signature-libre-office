@@ -25,7 +25,6 @@ from .ui import (
     _insert_list_items,
     _show,
     open_error,
-    open_information_action,
 )
 from .uno_helpers import log_diagnostic, log_exception, stable_error_code
 
@@ -334,21 +333,9 @@ def unlock_account_for_signing(context, frame, client, fingerprint, label=None):
     return True
 
 
-def _show_key_success(context, frame, client, title, message):
-    """Show a completed key operation with a direct key-directory action."""
-    def open_keys():
-        listing = client.request("account_list")
-        directory = listing.get("storage_directory")
-        if not directory:
-            raise BridgeError(
-                "storage_unavailable",
-                "The Rust bridge did not return the local key directory.",
-            )
-        open_directory(directory)
-
-    open_information_action(
-        context, frame, title, message, "Open Key Directory", open_keys
-    )
+def _show_key_success(context, frame, title, message):
+    """Show a completed key operation after encrypted database persistence."""
+    _show(context, frame, title, message)
 
 
 def _create_account(context, frame, client):
@@ -414,8 +401,8 @@ def _create_account(context, frame, client):
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
         _show_key_success(
-            context, frame, client, "Majik Key created",
-            "Your encrypted local key has been created. The recovery phrase is not stored by this extension.",
+            context, frame, "Majik Key created",
+            "Your encrypted key was saved to the local SQLCipher database. The recovery phrase is not stored by this extension.",
         )
         return True
     finally:
@@ -466,8 +453,8 @@ def _restore_phrase(context, frame, client):
         if fingerprint:
             client.request("account_select", fingerprint=fingerprint)
         _show_key_success(
-            context, frame, client, "Majik Key restored",
-            "The phrase was validated and a new encrypted local key was created.",
+            context, frame, "Majik Key restored",
+            "The phrase was validated and a new encrypted local key was saved to the SQLCipher database.",
         )
         return True
     finally:
@@ -564,8 +551,8 @@ def _import_account(context, frame, client):
             client.request("account_select", fingerprint=fingerprint)
             log_diagnostic("bridge.account_select.complete")
         _show_key_success(
-            context, frame, client, "Majik Key imported",
-            "The key was imported. Existing encrypted accounts remain locked until you enter their existing passphrase.",
+            context, frame, "Majik Key imported",
+            "The key was imported into the encrypted local database. Existing encrypted accounts remain locked until you enter their existing passphrase.",
         )
         return True
     finally:
