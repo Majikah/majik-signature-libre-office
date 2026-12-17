@@ -354,7 +354,20 @@ def _scaled_font_descriptor(descriptor, scale, font_scale=1.0, dialog_font_scale
     return scaled_descriptor
 
 
+MAX_TEXT_INPUT_LENGTH = 4096
+
+
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
+    # Bound every editable UNO text control, including secret fields and search inputs.
+    # Preserve stricter per-control limits while refusing unreasonably large overrides.
+    if service == "com.sun.star.awt.UnoControlEditModel":
+        requested_limit = properties.get("MaxTextLen", MAX_TEXT_INPUT_LENGTH)
+        try:
+            requested_limit = int(requested_limit)
+        except (TypeError, ValueError):
+            requested_limit = MAX_TEXT_INPUT_LENGTH
+        properties["MaxTextLen"] = max(1, min(requested_limit, MAX_TEXT_INPUT_LENGTH))
+
     scale = float(_DIALOG_LAYOUT_SCALES.get(id(dialog_model), 1.0))
     theme = _DIALOG_THEMES.get(id(dialog_model), _default_dialog_theme())
     dialog_font_scale = _DIALOG_FONT_SCALES.get(id(dialog_model), 1.0)

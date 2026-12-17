@@ -16,6 +16,7 @@ import uuid
 
 PROTOCOL_VERSION = 1
 MAX_RESPONSE_BYTES = 44 * 1024 * 1024
+MAX_REQUEST_BYTES = 44 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 60.0
 _EXTENSION_ID = "org.majikah.signature.libreoffice"
 _PROCESS_LOCK = threading.Lock()
@@ -247,6 +248,13 @@ class BridgeClient:
         # Python's JSON encoder may still create short-lived immutable copies.
         encoded = bytearray(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         encoded.append(10)
+        if len(encoded) > MAX_REQUEST_BYTES:
+            self._wipe(encoded)
+            payload.clear()
+            raise BridgeProtocolError(
+                "request_too_large",
+                "The request exceeds the local bridge input safety limit.",
+            )
         try:
             process.stdin.write(memoryview(encoded))
             process.stdin.flush()
