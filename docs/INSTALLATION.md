@@ -110,7 +110,7 @@ Copy the Windows and Linux target folders into one checkout's `bin/` directory, 
 
 The final packager can run on Windows, Linux, or macOS. It detects the host to select Python and detects the actual bridge binaries under `bin/` to determine which platforms to include. Windows x64 and Linux x64 are required; Mac arm64 is included automatically when its bridge is present.
 
-The result is one `dist/majik-signature-libreoffice-<version>-universal.oxt` plus a SHA-256 sidecar. See [Build the Final Universal OXT](./BUILDING_FINAL_OXT.md) and [OXT Packaging](./OXT_PACKAGING.md).
+The result is one `release-staging/<version>/majik-signature-libreoffice-<version>-universal.oxt`, its SHA-256 sidecar, and the staged CHANGELOG.md. The changelog is also embedded inside the OXT. See [Build the Final Universal OXT](./BUILDING_FINAL_OXT.md) and [OXT Packaging](./OXT_PACKAGING.md).
 
 A successful archive build does not replace interactive testing inside LibreOffice. Install the exact final OXT in clean profiles on both Windows and Linux and exercise signing, sealing, verification, Extension Manager update, disable/enable, and uninstall.
 

@@ -28,8 +28,6 @@ The OXT is a ZIP-based extension container. This project bundles native Rust exe
 - [ ] Generate SBOM.spdx.json and SBOM_REPORT.md in the same versioned folder.
 - [ ] Run npm run release:dry-run and inspect release-manifest.json, SHA256SUMS.txt, and MAJIK-SIGNATURE.mjksmap.
 
-###
-
 - [ ] Build the Windows x64 bridge on a native Windows x64 host.
 - [ ] Build the Linux x64 bridge on a native Linux x64 host.
 - [ ] Place both binaries in bin/<target>/ in the release checkout.
