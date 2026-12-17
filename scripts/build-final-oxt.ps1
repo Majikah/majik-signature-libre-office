@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$BinDirectory = "bin",
-    [string]$OutputDirectory = "dist",
+    [string]$OutputDirectory = "release-staging",
     [switch]$RequireMacOS
 )
 
@@ -53,7 +53,7 @@ if ($RequireMacOS) {
 
 Write-Host "Host OS: $HostOS" -ForegroundColor Green
 Write-Host "Bridge input directory: $BinPath" -ForegroundColor Green
-Write-Host "OXT output directory: $OutputPath" -ForegroundColor Green
+Write-Host "Release staging root: $OutputPath" -ForegroundColor Green
 Write-Host "The packager detects the target binaries independently of the host OS." -ForegroundColor Green
 
 & $PythonCommand @Arguments

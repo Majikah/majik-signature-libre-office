@@ -1,4 +1,4 @@
-"""Tests for the multi-platform universal OXT packager."""
+"""Tests for the multi-platform universal OXT packager and staging layout."""
 
 import hashlib
 from pathlib import Path
@@ -54,6 +54,8 @@ class UniversalOxtTests(unittest.TestCase):
         self.extension = self.root / "extension"
         self.extension.mkdir()
         write_file(self.root / "LICENSE", "Apache License, Version 2.0\nTest license\n")
+        self.changelog_text = "# Changelog\n\n## 1.0.0 — Initial release\n\n- Universal OXT packaging.\n"
+        write_file(self.root / "CHANGELOG.md", self.changelog_text)
         write_file(
             self.extension / "description.xml",
             '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink">'
@@ -93,24 +95,36 @@ class UniversalOxtTests(unittest.TestCase):
         self.linux_bridge = self.bin / "linux-x86_64" / "majik-signature-office-bridge"
         fake_pe(self.windows_bridge)
         fake_elf(self.linux_bridge)
-        self.output = self.root / "dist"
+        self.output = self.root / "release-staging"
+        self.version_directory = self.output / "1.0.0"
+        self.package_path = self.version_directory / "majik-signature-libreoffice-1.0.0-universal.oxt"
 
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_builds_one_oxt_with_windows_and_linux_bridges(self):
-        package, checksum, digest, targets = build_universal_package(
-            self.extension, self.bin, self.output
-        )
+    def test_builds_one_oxt_and_stages_versioned_release_assets(self):
+        package, checksum, digest, targets = build_universal_package(self.extension, self.bin, self.output)
         self.assertEqual(targets, ["windows-x86_64", "linux-x86_64"])
+        self.assertEqual(package, self.package_path)
         self.assertTrue(package.is_file())
         self.assertTrue(checksum.is_file())
         self.assertEqual(digest, hashlib.sha256(package.read_bytes()).hexdigest())
+        self.assertEqual((self.version_directory / "CHANGELOG.md").read_text(encoding="utf-8"), self.changelog_text)
 
         with zipfile.ZipFile(package) as archive:
             names = archive.namelist()
+            self.assertIn("CHANGELOG.md", names)
             self.assertIn("bridge/bin/windows-x86_64/majik-signature-office-bridge.exe", names)
             self.assertIn("bridge/bin/linux-x86_64/majik-signature-office-bridge", names)
+            manifest = ET.fromstring(archive.read("META-INF/manifest.xml"))
+            changelog_entries = [
+                entry for entry in manifest.findall("{{{}}}file-entry".format(MANIFEST_NS))
+                if entry.get("{{{}}}full-path".format(MANIFEST_NS)) == "CHANGELOG.md"
+            ]
+            self.assertEqual(len(changelog_entries), 1)
+            self.assertEqual(changelog_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)), "text/markdown")
+            self.assertEqual(archive.read("CHANGELOG.md").decode("utf-8"), self.changelog_text)
+
             descriptor = ET.fromstring(archive.read("description.xml"))
             platforms = descriptor.findall("{{{}}}platform".format(DESCRIPTION_NS))
             self.assertEqual(len(platforms), 1)
@@ -119,17 +133,13 @@ class UniversalOxtTests(unittest.TestCase):
     def test_includes_macos_when_its_binary_is_present(self):
         mac_binary = self.bin / "macos-aarch64" / "majik-signature-office-bridge"
         fake_macho_arm64(mac_binary)
-
         package, _, _, targets = build_universal_package(self.extension, self.bin, self.output)
         self.assertEqual(targets, ["windows-x86_64", "linux-x86_64", "macos-aarch64"])
         with zipfile.ZipFile(package) as archive:
             self.assertIn("bridge/bin/macos-aarch64/majik-signature-office-bridge", archive.namelist())
             descriptor = ET.fromstring(archive.read("description.xml"))
             platforms = descriptor.findall("{{{}}}platform".format(DESCRIPTION_NS))
-            self.assertEqual(
-                platforms[0].get("value"),
-                "windows_x86_64,linux_x86_64,macosx_aarch64",
-            )
+            self.assertEqual(platforms[0].get("value"), "windows_x86_64,linux_x86_64,macosx_aarch64")
 
     def test_requires_windows_and_linux_binaries(self):
         self.linux_bridge.unlink()
@@ -140,6 +150,16 @@ class UniversalOxtTests(unittest.TestCase):
     def test_rejects_a_target_folder_with_a_missing_binary(self):
         self.linux_bridge.unlink()
         with self.assertRaisesRegex(PackageError, "expected bridge binary is missing"):
+            build_universal_package(self.extension, self.bin, self.output)
+
+    def test_requires_root_changelog(self):
+        (self.root / "CHANGELOG.md").unlink()
+        with self.assertRaisesRegex(PackageError, "CHANGELOG.md is required"):
+            build_universal_package(self.extension, self.bin, self.output)
+
+    def test_requires_version_heading_in_changelog(self):
+        write_file(self.root / "CHANGELOG.md", "# Changelog\n\n## 0.9.0\n")
+        with self.assertRaisesRegex(PackageError, "version heading"):
             build_universal_package(self.extension, self.bin, self.output)
 
     def test_can_require_macos_for_a_future_release(self):

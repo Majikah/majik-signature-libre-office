@@ -24,6 +24,10 @@ node_modules/
 # Native bridge staging binaries (built separately per platform)
 /bin/
 
+# Local release signing key and generated release packages
+/_key/
+/release-staging/
+
 # Build artifacts
 dist/
 build/

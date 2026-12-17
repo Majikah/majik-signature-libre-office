@@ -12,7 +12,8 @@
     "build:final-oxt": "tsx scripts/build.ts final-oxt",
     "test:python": "tsx scripts/build.ts python-test",
     "release:finalize": "tsx scripts/finalize-release.ts",
-    "release:sbom": "tsx scripts/build.ts sbom"
+    "release:sbom": "tsx scripts/build.ts sbom",
+    "release:dry-run": "tsx scripts/finalize-release.ts --dry-run"
   },
   "engines": {
     "node": ">=22"

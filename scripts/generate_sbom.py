@@ -95,9 +95,10 @@ def main():
     parser.add_argument("--output-directory", default="dist")
     args = parser.parse_args()
 
-    output_directory = Path(args.output_directory)
-    output_directory.mkdir(parents=True, exist_ok=True)
     version = descriptor_version()
+    output_root = Path(args.output_directory)
+    output_directory = output_root if output_root.name == version else output_root / version
+    output_directory.mkdir(parents=True, exist_ok=True)
     commit = os.environ.get("GITHUB_SHA")
     if not commit:
         commit = subprocess.run(

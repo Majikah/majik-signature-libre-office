@@ -84,6 +84,8 @@ See the complete [How to Use Guide](./docs/USER_GUIDE.md) for key onboarding, tr
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — publication preparation and release checklist.
 - [Release readiness](./docs/RELEASE_READINESS.md) — first-release scope, evidence, blockers, and final release sequence.
 - [Changelog](./CHANGELOG.md) — user-facing changes for version 1.0.0.
+- [Release guide](./RELEASE_GUIDE.MD) — binary builds, universal packaging, local key signing, dry-run, and publication procedure.
+- [LibreOffice extension description](./LIBREOFFICE_EXTENSION_README.md) — short and long product descriptions for distribution listings.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
 
