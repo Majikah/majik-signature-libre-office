@@ -46,7 +46,7 @@ The native account manager and Rust bridge currently support:
 - Restore directly from a user-provided phrase.
 - Import mnemonic recovery JSON and JSON-only recovery ZIP files.
 - Import encrypted account JSON and portable `.mjkkey` files, preserving the existing encrypted account identity and passphrase.
-- List, select, rename, unlock, lock, export encrypted account formats, and remove accounts.
+- List, select, rename, unlock, lock, export an individual encrypted MJKKEY account, export all data/keys-only/contacts-only ZIP backups, and remove accounts.
 - Enforce the default Ed25519 + ML-DSA-87 signing-key readiness check.
 
 Recovery backups create a new encrypted local vault and require a new passphrase. Existing encrypted account JSON and MJKKEY preserve the account and are imported locked; they require the existing passphrase to unlock.
@@ -70,6 +70,7 @@ The bridge opens and keys the database in Rust before any schema or application 
 
 The database key follows the machine-identifier approach used by Majik Signature Desktop: SHA-256 over an application-specific domain string followed by the operating-system machine ID. LibreOffice uses the distinct domain `majikah-signature-libreoffice-sqlcipher-v1`. This is deterministic machine binding, not a strong secret—the machine ID can generally be obtained by a local attacker. A machine-ID change can also make the database inaccessible. The bridge fails closed when the ID is unavailable or the database cannot be opened; it does not fall back to plaintext SQLite or a key stored beside the database.
 
+The manager exposes portable exports because accounts and contacts no longer exist as independently browsable files. Users can export all records, keys only, or contacts only as a ZIP, and can export an individual key as a locked `.mjkkey` or an individual contact as JSON. ZIP key entries retain their account passphrase encryption; the ZIP container itself is not encrypted and includes public contact JSON, so the user must protect the resulting archive.
 On first open, the bridge migrates legacy encrypted account JSON, standalone MJKKEY files, and contact JSON files. Each record is validated and committed to SQLCipher before its source file is removed. The migration is repeatable after interruption: already-committed rows are checked before stale source files are cleaned up. Existing account import/export formats remain supported; the database is the only ongoing local persistence target.
 
 
