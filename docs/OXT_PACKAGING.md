@@ -90,4 +90,5 @@ These scripts are not considered passing CI evidence until a workflow installs t
 - [ ] Validate high-DPI, taskbar-aware dialog sizing, file pickers, keyboard accessibility, and tooltips.
 - [ ] Verify helper executable permissions, manifest media type, and target architecture.
 - [ ] Review third-party redistribution requirements and publish notices.
-- [ ] Add OXT build and installed-LibreOffice integration jobs to CI.
+- [ ] Add Linux/macOS OXT build jobs only when those platforms are included in a future release.
+- [ ] Add installed-LibreOffice integration jobs and run them before claiming CI integration evidence.
