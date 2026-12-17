@@ -5,6 +5,10 @@ on:
     paths:
       - "bridge/**"
       - "docs/BRIDGE_PROTOCOL.md"
+      - "docs/ARCHITECTURE.md"
+      - "docs/BRIDGE_INTEGRATION.md"
+      - "docs/KEY_ONBOARDING.md"
+      - "SECURITY.md"
       - "docs/BUILDING_ON_WINDOWS.md"
       - "scripts/build-windows.ps1"
       - "scripts/build-linux.ps1"
@@ -40,11 +44,11 @@ concurrency:
 
 jobs:
   test:
-    name: Bridge checks (${{ matrix.os }})
+    name: Bridge checks (SQLCipher - ${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
