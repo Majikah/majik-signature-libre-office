@@ -218,6 +218,9 @@ mod tests {
                     [],
                 )
                 .expect("write sentinel");
+            guard
+                .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .expect("checkpoint encrypted WAL");
         }
         drop(connection);
 
