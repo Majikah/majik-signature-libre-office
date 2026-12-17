@@ -12,10 +12,10 @@ use majik_key::{KeyId, MajikKey};
 use rusqlite::params;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
-use zeroize::Zeroizing;
 #[cfg(test)]
 use std::path::PathBuf;
+use tempfile::NamedTempFile;
+use zeroize::Zeroizing;
 #[cfg(test)]
 use zip::ZipArchive;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
