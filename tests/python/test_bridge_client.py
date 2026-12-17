@@ -35,6 +35,18 @@ class BridgeClientTests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_data_export_request_sends_scope_and_destination_through_jsonl(self):
+        client = self.make_client()
+        try:
+            result = client.request(
+                "data_export",
+                scope="contacts",
+                output_path="/tmp/majik-contacts.zip",
+            )
+            self.assertEqual(result["operation"], "data_export")
+        finally:
+            client.close()
+
     def test_readiness_tracks_the_live_initialized_process(self):
         client = self.make_client()
         self.assertFalse(client.is_ready)
