@@ -77,24 +77,28 @@ class SecurityRegressionTests(unittest.TestCase):
 
     def test_all_edit_controls_receive_a_bounded_maximum_text_length(self):
         model = _DialogModel()
-        _add_control(
-            model,
-            "passphrase",
-            "com.sun.star.awt.UnoControlEditModel",
-            0, 0, 100, 20,
-            MaxTextLen=MAX_TEXT_INPUT_LENGTH * 100,
-        )
+        # _add_control normally creates a UNO FontDescriptor; this unit test only
+        # exercises text limits, so keep LibreOffice's runtime-only module out of scope.
+        with patch("majik_signature.ui._font_descriptor", return_value=None):
+            _add_control(
+                model,
+                "passphrase",
+                "com.sun.star.awt.UnoControlEditModel",
+                0, 0, 100, 20,
+                MaxTextLen=MAX_TEXT_INPUT_LENGTH * 100,
+            )
         self.assertEqual(model.control.properties["MaxTextLen"], MAX_TEXT_INPUT_LENGTH)
 
     def test_stricter_per_control_text_limit_is_preserved(self):
         model = _DialogModel()
-        _add_control(
-            model,
-            "recovery_word",
-            "com.sun.star.awt.UnoControlEditModel",
-            0, 0, 100, 20,
-            MaxTextLen=32,
-        )
+        with patch("majik_signature.ui._font_descriptor", return_value=None):
+            _add_control(
+                model,
+                "recovery_word",
+                "com.sun.star.awt.UnoControlEditModel",
+                0, 0, 100, 20,
+                MaxTextLen=32,
+            )
         self.assertEqual(model.control.properties["MaxTextLen"], 32)
 
     def test_diagnostic_logging_never_persists_sensitive_exception_text(self):
