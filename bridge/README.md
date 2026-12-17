@@ -10,7 +10,8 @@ The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/ver
 - Create a new encrypted local account from a user-supplied or generated phrase.
 - Import mnemonic recovery JSON and ZIP archives containing JSON but no PNG.
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
-- List, select, unlock, lock, export, and remove local accounts.
+- List, select, unlock, lock, export a selected account as a locked `.mjkkey`, and remove local accounts.
+- Export all data, keys only, or contacts only as a portable ZIP backup; export one trusted contact as portable JSON.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
 - Sign the exact saved bytes of a supported local Writer, Calc, Impress, or Draw document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
 - Append each outstanding expected signer to the existing detached V2 envelope using bounded-memory reader hashing; verify the document still matches the issuer's original signed bytes before atomically replacing the sidecar.
@@ -74,6 +75,7 @@ Other operations:
     {"protocol_version":1,"op":"account_unlock","fingerprint":"<fingerprint>","passphrase":"<existing passphrase>"}
     {"protocol_version":1,"op":"account_lock","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"account_export","fingerprint":"<fingerprint>","format":"mjkkey"}
+    {"protocol_version":1,"op":"data_export","scope":"all","output_path":"/absolute/local/path/majik-signature-backup.zip"}
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/Signed_report.odt","existing_sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
@@ -140,8 +142,9 @@ Verification takes one explicit mode: "tofu" uses only the envelope's embedded k
 - Never put secrets in argv, environment variables, UNO preferences, logs, or temporary files.
 - POSIX database directories are set to 0700 and database files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
 - Removing an account deletes its database row but does not promise forensic erasure from WAL files, snapshots, backups, filesystem journals, or SSD wear-leveling.
+- Standalone `.mjkkey` and ZIP exports are created without overwriting an existing file. MJKKEY account blobs remain protected by their existing passphrase. ZIP archives themselves are not password-encrypted; contacts export as public JSON records.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded account import, 16 MiB decoded contact JSON import, 32 MiB MJKKEY vault files; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded account import, 16 MiB decoded contact JSON import, 32 MiB MJKKEY vault files, 512 records and 256 MiB uncompressed data per bulk ZIP export; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout
