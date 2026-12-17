@@ -35,6 +35,7 @@ from majik_signature.uno_helpers import (
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import (
     open_account_manager,
+    select_account_for_document_action,
     unlock_account_for_signing,
 )
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
@@ -410,6 +411,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 accounts=accounts,
                 selected_fingerprint=selected,
                 account_select_callback=select_home_account if client is not None else None,
+                account_setup_available=client is not None,
             )
             if bridge_error is not None:
                 self._show_bridge_error("Local key service unavailable", bridge_error, command)
@@ -488,25 +490,12 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         """Save a new document with explicit consent, then run the four-stage signing wizard."""
         try:
             client = get_bridge_client(self._context)
-            listing = client.request("account_list")
-            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
-            account = next(
-                (
-                    item for item in (listing.get("accounts") or [])
-                    if item.get("fingerprint") == fingerprint
-                ),
-                None,
+            fingerprint, account = select_account_for_document_action(
+                self._context, self._frame, client, selected_fingerprint
             )
             if not fingerprint or account is None:
-                open_information(
-                    self._context,
-                    self._frame,
-                    "Select a Majik Key",
-                    "Create or import a Majik Key, then select it in the home panel before signing.",
-                )
                 return
 
-            client.request("account_select", fingerprint=fingerprint)
             readiness = client.request(
                 "account_readiness", fingerprint=fingerprint
             ).get("account", {})
@@ -812,17 +801,11 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         """Seal the adjacent or explicitly selected .mjksig using the original issuer account."""
         try:
             client = get_bridge_client(self._context)
-            listing = client.request("account_list")
-            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
-            if not fingerprint:
-                open_information(
-                    self._context,
-                    self._frame,
-                    "Select the issuer account",
-                    "Choose the Majik Key account that originally created this signature before sealing.",
-                )
+            fingerprint, account = select_account_for_document_action(
+                self._context, self._frame, client, selected_fingerprint
+            )
+            if not fingerprint or account is None:
                 return
-            client.request("account_select", fingerprint=fingerprint)
 
             current_path = None
             try:

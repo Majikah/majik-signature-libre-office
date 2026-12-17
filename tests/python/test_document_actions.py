@@ -255,6 +255,23 @@ class DocumentActionsTests(unittest.TestCase):
                 can_seal_active_writer_document(FakeFrame(document), self.client)
             )
 
+        # Without a local issuer account, an eligible sidecar still enables the
+        # menu command so dispatch can open onboarding and the user can restore it.
+        self.client.responses["account_list"] = {
+            "selected_fingerprint": None,
+            "accounts": [],
+        }
+        self.client.responses["inspect_document_detached"] = {
+            "can_be_sealed": True,
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+        }
+        with patch.dict(sys.modules, {"uno": self.uno}):
+            self.assertTrue(
+                can_seal_active_writer_document(FakeFrame(document), self.client)
+            )
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
