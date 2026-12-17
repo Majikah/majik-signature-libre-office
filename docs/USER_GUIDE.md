@@ -14,7 +14,7 @@ The main actions are:
 - **Verify** — verify a document and its signature evidence.
 - **Seal** — seal a completed envelope as its original issuer.
 - **Open Majik Signature** — open the Home panel.
-- **Manage Keys** — create, import, select, unlock, lock, export, rename, or remove a local Majik Key account.
+- **Manage Keys** — create, import, select, unlock, lock, export an individual key or a data backup, rename, or remove a local Majik Key account.
 - **About** — view extension information.
 
 The separate Majik Signature menu can also provide Home, key management, and About shortcuts in the LibreOffice modules where that menu is registered.
@@ -71,9 +71,17 @@ The extension does not silently downgrade the default signing profile when a key
 
 ### Account backup and recovery
 
-Keep your recovery phrase and encrypted account export separate from the computer and from the documents you sign. The encrypted .mjkkey or encrypted account JSON preserves an encrypted account; it is not a replacement for the original recovery phrase in every recovery scenario.
+Keep your recovery phrase and encrypted account export separate from the computer and from the documents you sign. The SQLCipher database is machine-bound; use the portable export options when you need a copy for another device. The encrypted .mjkkey or encrypted account JSON preserves an encrypted account; it is not a replacement for the original recovery phrase in every recovery scenario.
 
-The account manager exports encrypted account formats. It does not currently export a plaintext mnemonic recovery phrase or the full desktop backup ZIP containing a Majik Key PNG. Do not assume that an exported account file contains a copy of your mnemonic.
+Use the account manager's export actions:
+
+1. Choose **Export Key** to save the selected account as a standalone `.mjkkey` binary file.
+2. Choose **Export Data** to create a ZIP containing **All data**, **Keys only**, or **Contacts only**.
+3. The ZIP contains individual MJKKEY files, normalized contact JSON files, and a `manifest.json`. Extract the ZIP to access and import the individual records.
+
+Every exported MJKKEY keeps its existing account passphrase protection. Exporting keys locks those accounts in the current LibreOffice session; unlock them again with their existing passphrases when needed. Contacts-only export does not change key lock state.
+
+The ZIP itself is not password-encrypted. It contains public contact information such as contact labels, fingerprints, and public verification keys, so store it securely. The export does not include a plaintext recovery phrase or the full desktop recovery ZIP/PNG format. Keep the original recovery phrase separately.
 
 ## 3. Add trusted signer contacts
 
@@ -86,10 +94,11 @@ The contact manager supports:
 - Importing a Majik Contact JSON record.
 - Importing a Majik Contact PNG card in the MajikBytes contact-card format.
 - Searching saved contacts by label, fingerprint, or public-key identifier.
-- Exporting a contact as JSON.
+- Exporting one selected contact as JSON.
+- Including all contacts in the Manager panel's **Export Data** ZIP.
 - Removing a saved contact.
 
-Contacts are validated and stored locally as public-only records. The extension rejects a contact that matches one of your local Majik Key accounts. This prevents a local account from being copied into the trusted-contact list as if it were an independent signer.
+Contacts are validated and stored as public-only records in the same SQLCipher-encrypted database as local accounts. You can export one selected contact as JSON from the trusted-contact manager, or include all contacts in **Manage Keys → Export Data**. The extension rejects a contact that matches one of your local Majik Key accounts. This prevents a local account from being copied into the trusted-contact list as if it were an independent signer.
 
 For the default expected-signer workflow, a contact must contain both classic:ed25519 and pq:ml-dsa-87 signing keys.
 
