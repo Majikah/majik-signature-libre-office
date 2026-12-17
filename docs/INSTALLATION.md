@@ -1,0 +1,133 @@
+# Installation Guide
+
+This guide explains how to install, update, remove, and check Majik Signature for LibreOffice.
+
+## 1. Before you install
+
+You need:
+
+- A desktop installation of LibreOffice.
+- A Majik Signature for LibreOffice package with the .oxt extension.
+- An OXT package containing the native Rust bridge built for your operating system and processor architecture.
+
+Do not install an OXT built for a different platform. The OXT contains a native bridge executable, so a Windows package is not interchangeable with Linux or macOS packages.
+
+The repository's package tooling recognizes Linux x86-64, Windows x86-64, and macOS arm64 targets. The maintained local build script currently builds **Windows x86-64**. Recognition by the package builder is not proof that a release package exists or has been tested for every target. Consult the release-specific compatibility information before choosing a package.
+
+## 2. Obtain the OXT package
+
+Use the OXT supplied by the project maintainer or the relevant project release distribution. The source repository is:
+
+[Majik Signature for LibreOffice](https://github.com/Majikah-Dev-Test/majik-signature-libre-office)
+
+A source checkout is not itself an installable extension. The package must first be built with the matching native bridge and validated by the package builder.
+
+If you are building from source on Windows x86-64, follow [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md). It documents the required Rust, Visual Studio C++ build tools, Windows SDK, and Python setup.
+
+## 3. Install through LibreOffice Extension Manager
+
+1. Save the OXT file somewhere you can locate, such as your Downloads folder.
+2. Close open documents and save any work in LibreOffice.
+3. Open LibreOffice.
+4. Open **Tools → Extensions**. Depending on your LibreOffice version and menu layout, the entry may be shown as **Extensions → Manage Extensions**.
+5. In Extension Manager, choose **Add**.
+6. Browse to the downloaded .oxt file and select it.
+7. Review the installation prompt. Choose the current-user installation unless you specifically need a system-wide installation and have the required administrator permissions.
+8. Accept the prompts and wait for installation to finish.
+9. Restart LibreOffice if requested. For a clean first installation, close all LibreOffice windows and reopen the application.
+
+Extension Manager may request confirmation before installing an extension. Install only a package obtained from a source you trust.
+
+## 4. Confirm the extension is installed
+
+Open a supported local document, preferably a Writer or Calc file, and check for:
+
+**File → Digital Signatures → Majik Signature**
+
+The submenu should contain:
+
+- Sign
+- Verify
+- Seal
+- Open Majik Signature
+- Manage Keys
+- About
+
+The separate **Majik Signature** menu may also be available in the modules where its menu registration is enabled.
+
+Choose **About** to confirm the installed extension identity and version. Choose **Open Majik Signature** or **Manage Keys** to open the extension's local interface.
+
+## 5. First launch
+
+On first launch, LibreOffice may briefly initialize the local Rust bridge. When the Home panel is available:
+
+1. Open **Manage Keys**.
+2. Create a Majik Key or import a supported existing key/recovery file.
+3. Review the account label and fingerprint.
+4. Select the account you intend to use for signing.
+5. Keep your recovery phrase and passphrase in a secure location separate from the computer.
+
+A key can be selected while locked. The extension will request its existing passphrase when an operation needs access to the private signing keys.
+
+For the complete key setup and signing workflow, see the [How to Use Guide](./USER_GUIDE.md).
+
+## 6. Update the extension
+
+1. Obtain the new OXT for the same operating system and architecture.
+2. Close all LibreOffice windows.
+3. Open Extension Manager.
+4. Select the installed Majik Signature extension.
+5. Use **Check for Updates** when a trusted update source is configured, or remove the previous version and add the new OXT supplied by the project.
+6. Restart LibreOffice.
+7. Open **About** and confirm the installed version.
+
+Do not delete the extension's local data directory when updating unless you intentionally want to remove its locally stored account and contact data. Keep a separately secured account backup before making major changes.
+
+## 7. Remove the extension
+
+1. Close all LibreOffice windows and save your work.
+2. Open Extension Manager.
+3. Select Majik Signature for LibreOffice.
+4. Choose **Remove**.
+5. Confirm the removal and restart LibreOffice if requested.
+
+Removing the OXT removes the LibreOffice integration. It should not be treated as a secure-erasure procedure for files or backups that you previously created. Separately manage local account data only when you understand the consequences and have retained any recovery material you need.
+
+## 8. Build a Windows package from source
+
+The repository includes a Windows x86-64 build script. From a clean checkout, open **Developer PowerShell for Visual Studio 2022** and run:
+
+    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+    .\scripts\build-windows.ps1
+
+The default output directory is **dist**. The script clears that selected output directory at the beginning of each run, so do not point it at a folder containing files you need to keep.
+
+A successful run performs Rust formatting, tests and Clippy, builds the release bridge, runs the Python unit tests, validates extension XML, packages the OXT, validates the archive, and writes a SHA-256 checksum sidecar.
+
+A successful build does not replace interactive testing inside LibreOffice. See [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md) for the full prerequisites, output verification, and validation limits.
+
+## Troubleshooting
+
+### The Majik Signature menu does not appear
+
+Close every LibreOffice window and reopen it. Confirm that Extension Manager lists the extension as enabled. If it is missing or disabled, install the correct OXT again. Check the LibreOffice version's extension compatibility and the package's platform.
+
+### LibreOffice reports that the extension is incompatible
+
+The package may target a different operating system, processor architecture, or LibreOffice environment. Obtain a matching OXT and review the compatibility information supplied with that release. Do not try to work around the problem by copying a bridge binary from another platform into the package.
+
+### The extension appears, but the bridge cannot start
+
+The OXT may be incomplete or may contain the wrong native executable. Reinstall a verified platform-matched package. If you built it yourself, review the package-builder output and checksum and follow the troubleshooting section in [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md).
+
+### The extension is installed but a document action is unavailable
+
+Confirm that the active file is a saved local document in a supported LibreOffice module. Remote/cloud URLs and unsaved edits during verification are not supported. Writer and Calc are the modules with recorded installed interactive sign/verify validation; check release notes for other modules.
+
+### Extension Manager is still showing the previous version
+
+Close all LibreOffice processes, remove the old development installation, install the intended OXT, and reopen LibreOffice. Verify the version in the About panel.
+
+## Platform and release caveat
+
+At the time of this documentation update, Windows x86-64 has a repository-maintained local OXT build script. Linux x86-64 and macOS arm64 are recognized package targets, but a matching build and installed interactive validation must be completed before a release should claim support for those targets.
