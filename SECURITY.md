@@ -26,6 +26,16 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 - Bound ZIP parsing and decompression; reject duplicate/conflicting entries and JSON/PNG identity mismatches.
 - Do not claim Rust PNG support until a compatible MajikByte PngCodec has passed TypeScript/Rust interoperability tests.
 
+## Local encrypted database
+
+- The bridge must open SQLCipher and apply the key before running any schema query. A wrong key or corrupt database must fail closed; never fall back to plaintext SQLite.
+- Account rows contain canonical passphrase-encrypted MJKKEY binary data. Do not persist `MajikKeyJSON`, plaintext mnemonics, passphrases, or decrypted private-key material in database columns.
+- Contacts are public-only, but their metadata and public-key records must still remain inside the encrypted database.
+- The database key is currently derived from the OS machine identifier using SHA-256 and an application-specific domain string. A machine identifier is not a secret and this derivation is not equivalent to a random key protected by the OS credential store. Do not describe it as protection against a local attacker who can read the machine ID.
+- The machine-bound key makes the database dependent on the OS-provided machine identifier. If it changes, the database may become inaccessible; do not silently replace the key or create a new empty database over the existing one.
+- Keep the database and WAL in the user-local application-data directory with restrictive filesystem permissions. Deleting a row or enabling secure-delete does not promise forensic erasure from snapshots, backups, filesystem journals, or SSD wear-leveling.
+- Keep legacy migration restart-safe: validate source records, commit and read back the encrypted database row, then remove the source. Never delete source data before successful database verification.
+
 ## Cryptographic trust
 
 - Use the upstream Majik Signature and Majik Key Rust crates for cryptographic operations.
