@@ -2872,7 +2872,8 @@ mod tests {
                 .expect_err("the same expected signer must not sign twice");
                 assert_eq!(duplicate.code, "expected_signer_not_authorized");
                 assert_eq!(
-                    fs::read(&sidecar).expect("sidecar remains unchanged after duplicate rejection"),
+                    fs::read(&sidecar)
+                        .expect("sidecar remains unchanged after duplicate rejection"),
                     sidecar_after_first_append
                 );
 
