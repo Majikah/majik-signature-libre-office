@@ -642,7 +642,7 @@ def _choose_export_path(context, title, filter_label, pattern, default_name, ext
         path = uno.fileUrlToSystemPath(urls[0])
         if not os.path.isabs(path):
             raise ValueError("Choose an absolute local file path for the export.")
-        if not path.lower().endswith(extension):
+        if not path.lower().endswith(extension.lower()):
             path += extension
         return path
     finally:
@@ -654,7 +654,7 @@ def _choose_export_path(context, title, filter_label, pattern, default_name, ext
 
 def _write_new_binary(path, data, extension=".mjkkey"):
     """Create a binary export exclusively, with private permissions and no overwrite."""
-    if not path.lower().endswith(extension):
+    if not path.lower().endswith(extension.lower()):
         path += extension
     parent = os.path.dirname(os.path.abspath(path))
     parent_stat = os.lstat(parent)
@@ -688,8 +688,8 @@ def _export_scope_dialog(context, frame):
     )
     add_description(
         model, "details",
-        "MJKKEY entries remain protected by each account's existing passphrase. "
-        "Contact records are public identity data. The ZIP itself is not password-encrypted.",
+        "Exporting keys locks those accounts in LibreOffice. MJKKEY entries remain protected by each account's existing passphrase. "
+        "Contacts are public identity data. The ZIP itself is not password-encrypted.",
         12, 32, 346, 42, color=INK,
     )
     buttons = (
@@ -800,13 +800,17 @@ def _export_data_archive(context, frame, client):
         frame,
         "Majik Signature data exported",
         "The {} backup was saved to:\n{}\n\n"
-        "Keys exported: {}\nContacts exported: {}\n\n"
-        "Any exported MJKKEY account must be unlocked with its existing passphrase."
+        "Keys exported: {}\nContacts exported: {}\n\n{}"
         .format(
             scope,
             result.get("path") or path,
             result.get("accounts_exported", 0),
             result.get("contacts_exported", 0),
+            (
+                "Exported accounts are now locked in LibreOffice. Unlock them with their existing passphrases."
+                if result.get("accounts_exported", 0)
+                else "No local key accounts were changed."
+            ),
         ),
     )
     return True
