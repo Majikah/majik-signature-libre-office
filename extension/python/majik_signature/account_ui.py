@@ -29,6 +29,11 @@ from .ui import (
 from .uno_helpers import log_diagnostic, log_exception, open_directory, stable_error_code
 
 
+from .ui_components import (
+    add_button, add_description, add_heading, add_searchable_list, add_title,
+)
+
+
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
 
 
@@ -59,14 +64,12 @@ def _form(context, frame, title, fields, width=216, instructions=None):
     height = 72 + rows * 25 + (15 if instructions else 0)
     dialog, model, toolkit, parent = _create_dialog(context, frame, title, width=width, height=height)
     if instructions:
-        _add_control(model, "instructions", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 10, width - 24, 20, instructions, TextColor=MUTED_INK, MultiLine=True)
+        add_description(model, "instructions", instructions, 12, 10, width - 24, 20)
     first_y = 36 if instructions else 16
     for index, field in enumerate(fields):
         key, label, secret, initial = field
         y = first_y + index * 25
-        _add_control(model, "label_" + key, "com.sun.star.awt.UnoControlFixedTextModel",
-            12, y, width - 24, 10, label, TextColor=INK)
+        add_heading(model, "label_" + key, label, 12, y, width - 24, 10)
         props = {"Text": initial or "", "Border": 1}
         if secret:
             props["EchoChar"] = 9679
@@ -81,11 +84,11 @@ def _form(context, frame, title, fields, width=216, instructions=None):
     y = height - 27
     # Use STANDARD buttons: _listener owns endExecute() and state capture.
     # Built-in OK/CANCEL button actions would also close the modal dialog.
-    _add_control(model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        width - 106, y, 42, 17, "Cancel")
-    _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
-        width - 58, y, 46, 17, "Continue", DefaultButton=True,
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    add_button(model, "cancel", "Cancel", width - 106, y, 42, 17, variant="secondary")
+    add_button(
+        model, "continue", "Continue", width - 58, y, 46, 17,
+        variant="primary", default=True,
+    )
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None, context, frame, "account form cancel"))
     dialog.getControl("continue").addActionListener(_listener(dialog, accept, context, frame, "account form submit"))
@@ -117,19 +120,22 @@ def _confirm_phrase(context, frame, mnemonic):
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Save your recovery phrase", width=238, height=176
     )
-    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 9, 210, 15, "YOUR MAJIK KEY RECOVERY PHRASE",
-        TextColor=BRAND_ORANGE)
-    _add_control(model, "warning", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 28, 210, 22,
+    add_title(
+        model, "brand", "YOUR MAJIK KEY RECOVERY PHRASE",
+        12, 9, 210, 15, color=BRAND_ORANGE,
+    )
+    add_description(
+        model, "warning",
         "Write these words down in order and keep them offline. Anyone with this phrase can recover your key.",
-        TextColor=INK, MultiLine=True)
+        12, 28, 210, 22, color=INK,
+    )
     _add_control(model, "phrase", "com.sun.star.awt.UnoControlEditModel",
         12, 57, 210, 75, Text=mnemonic, ReadOnly=True, MultiLine=True, Border=1,
         HScroll=False, VScroll=True)
-    _add_control(model, "continue", "com.sun.star.awt.UnoControlButtonModel",
-        164, 143, 58, 18, "Continue", DefaultButton=True,
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
+    add_button(
+        model, "continue", "Continue", 164, 143, 58, 18,
+        variant="primary", default=True,
+    )
     _activate_dialog(dialog, model, toolkit, parent)
     accepted = {"continue": False}
     dialog.getControl("continue").addActionListener(
@@ -545,79 +551,94 @@ def _confirm_typed_phrase(context, frame, title, expected, instructions):
 
 
 def _manager_dialog(context, frame, accounts, selected_fingerprint):
-    width, height = 390, 254
+    """Show searchable local keys and their account-management actions."""
+    width, height = 390, 276
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Majik Key accounts", width=width, height=height
     )
-    _add_control(model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 366, 15, "MAJIK KEY ACCOUNT MANAGER", TextColor=BRAND_ORANGE)
-    _add_control(model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 26, 366, 12, "Manage encrypted local keys. Select a key to view its name and available actions.",
-        TextColor=INK)
-    _add_control(model, "selected_name", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 42, 366, 12, "SELECTED KEY  ·  No key selected",
-        TextColor=BRAND_ORANGE)
-    list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
-    list_model.setPropertyValue("Name", "accounts")
-    list_model.setPropertyValue("PositionX", 12)
-    list_model.setPropertyValue("PositionY", 56)
-    list_model.setPropertyValue("Width", 366)
-    list_model.setPropertyValue("Height", 80)
-    _insert_list_items(list_model, (_account_label(item) for item in accounts))
-    list_model.setPropertyValue("MultiSelection", False)
-    list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
-    list_model.setPropertyValue("TextColor", INK)
-    list_model.setPropertyValue("FontDescriptor", _font_descriptor())
-    list_model.setPropertyValue("Border", 1)
-    apply_dialog_theme(model, list_model)
-    model.insertByName("accounts", list_model)
-    _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 58, 366, 24, "No local accounts yet. Create a new key or import a supported .mjkkey / JSON account.",
-        TextColor=MUTED_INK, MultiLine=True)
+    add_heading(
+        model, "brand", "MAJIK KEY ACCOUNT MANAGER",
+        12, 8, 366, 15, color=BRAND_ORANGE,
+    )
+    add_description(
+        model, "subtitle",
+        "Manage encrypted local keys. Select a key to view its name and available actions.",
+        12, 26, 366, 12, color=INK,
+    )
+    add_heading(
+        model, "selected_name", "SELECTED KEY  ·  No key selected",
+        12, 42, 366, 12, color=BRAND_ORANGE,
+    )
+    initial_index = next(
+        (
+            index for index, account in enumerate(accounts)
+            if account.get("fingerprint") == selected_fingerprint
+        ),
+        0 if accounts else -1,
+    )
+    searchable = add_searchable_list(
+        model,
+        "accounts",
+        accounts,
+        _account_label,
+        12, 57, 84, 366,
+        list_height=76,
+        max_visible_items=4,
+        search_name="account_search",
+        no_results_name="account_no_results",
+        help_text="Search key names, fingerprints, or key identifiers.",
+        no_results_text="No keys match this search. Try a name or a different fingerprint/key fragment.",
+        name_fields=("label", "name", "account_name"),
+        key_fields=(
+            "fingerprint", "id", "account_id", "public_key_fingerprint",
+            "available_keys",
+        ),
+        selected_index=initial_index,
+    )
+    add_description(
+        model, "empty",
+        "No local accounts yet. Create a new key or import a supported .mjkkey / JSON account.",
+        12, 87, 366, 48,
+    )
     actions = (
-        ("create", "Create Key", 12, 143, 52),
-        ("restore", "Enter Phrase", 68, 143, 60),
-        ("import", "Import…", 132, 143, 46),
-        ("select", "Select", 182, 143, 42),
-        ("rename", "Rename", 228, 143, 58),
-        ("refresh", "Refresh", 292, 143, 56),
-        ("unlock", "Unlock", 12, 169, 46),
-        ("lock", "Lock", 12, 169, 46),
-        ("delete", "Delete Key", 68, 169, 66),
-        ("delete_all", "Delete All Keys", 140, 169, 82),
-        ("open_directory", "Open Key Directory", 228, 169, 150),
+        ("create", "Create Key", 12, 166, 52),
+        ("restore", "Enter Phrase", 68, 166, 60),
+        ("import", "Import…", 132, 166, 46),
+        ("select", "Select", 182, 166, 42),
+        ("rename", "Rename", 228, 166, 58),
+        ("refresh", "Refresh", 292, 166, 56),
+        ("unlock", "Unlock", 12, 192, 46),
+        ("lock", "Lock", 12, 192, 46),
+        ("delete", "Delete Key", 68, 192, 66),
+        ("delete_all", "Delete All Keys", 140, 192, 82),
+        ("open_directory", "Open Key Directory", 228, 192, 150),
     )
     state = {"action": "close"}
     requires_account = {"select", "unlock", "lock", "delete", "rename"}
     for name, label, x, y, button_width in actions:
         enabled = bool(accounts) if name in requires_account or name == "delete_all" else True
-        _add_control(model, name, "com.sun.star.awt.UnoControlButtonModel",
-            x, y, button_width, 18, label, Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if name in ("create", "import") else WARM_SURFACE,
-            TextColor=WHITE if name in ("create", "import") else INK)
-    _add_control(
-        model, "uninstall_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 196, 300, 25,
+        add_button(
+            model, name, label, x, y, button_width, 18,
+            variant="primary" if name in ("create", "import") else "secondary",
+            enabled=enabled,
+        )
+    add_description(
+        model, "uninstall_note",
         "Keys are stored separately from the extension. They remain on this device when the extension is removed.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        12, 218, 300, 25,
     )
-    _add_control(model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        322, 225, 56, 18, "Done", DefaultButton=True,
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE)
-    actions = actions + (("close", "Done", 322, 225, 56),)
-    _activate_dialog(dialog, model, toolkit, parent)
+    add_button(
+        model, "close", "Done", 322, 248, 56, 18,
+        variant="primary", default=True,
+    )
 
-    account_control = dialog.getControl("accounts")
+    _activate_dialog(dialog, model, toolkit, parent)
     selected_name_control = dialog.getControl("selected_name")
     unlock_control = dialog.getControl("unlock")
     lock_control = dialog.getControl("lock")
 
     def sync_selection():
-        try:
-            index = int(account_control.getSelectedItemPos())
-        except Exception:
-            index = -1
-        account = accounts[index] if 0 <= index < len(accounts) else None
+        account = searchable.selected_record()
         if account is None:
             selected_name_control.setText("SELECTED KEY  ·  No key selected")
             unlock_control.setVisible(False)
@@ -632,38 +653,11 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         unlock_control.setVisible(is_locked)
         lock_control.setVisible(not is_locked)
 
+    searchable.attach(dialog, on_change=sync_selection)
+    dialog.getControl("empty").setVisible(not accounts)
     if accounts:
-        selected = next((i for i, a in enumerate(accounts)
-                         if a.get("fingerprint") == selected_fingerprint), 0)
-        try:
-            account_control.selectItemPos(selected, True)
-            log_diagnostic(
-                "ui.account_manager.initial_selection index={} selected_index={}".format(
-                    selected, account_control.getSelectedItemPos()
-                )
-            )
-        except Exception as error:
-            log_exception("ui.account_manager.initial_selection_failed", error)
-        dialog.getControl("empty").setVisible(False)
-        try:
-            import unohelper
-            from com.sun.star.awt import XItemListener
-
-            class AccountSelectionListener(unohelper.Base, XItemListener):
-                def itemStateChanged(self, event):
-                    sync_selection()
-
-                def disposing(self, event):
-                    return None
-
-            # Keep the UNO proxy alive for the complete lifetime of the modal dialog.
-            selection_listener = AccountSelectionListener()
-            account_control.addItemListener(selection_listener)
-        except Exception as error:
-            log_exception("ui.account_manager.selection_listener_failed", error)
         sync_selection()
     else:
-        account_control.setVisible(False)
         unlock_control.setVisible(False)
         lock_control.setVisible(False)
 
@@ -675,6 +669,9 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         dialog.getControl(name).addActionListener(
             _listener(dialog, callback, context, frame, "account manager {}".format(name))
         )
+    dialog.getControl("close").addActionListener(
+        _listener(dialog, lambda: state.update(action="close"), context, frame, "account manager close")
+    )
     log_diagnostic("ui.account_manager.execute.begin account_count={}".format(len(accounts)))
     execute_result = dialog.execute()
     log_diagnostic(
@@ -682,11 +679,7 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
             execute_result, state["action"]
         )
     )
-    selected_index = -1
-    try:
-        selected_index = account_control.getSelectedItemPos()
-    except Exception as error:
-        log_exception("ui.account_manager.selection_read_failed", error)
+    selected_index = searchable.selected_source_index()
     dialog.dispose()
     log_diagnostic(
         "ui.account_manager.result action={} selected_index={}".format(

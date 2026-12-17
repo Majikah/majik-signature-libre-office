@@ -37,7 +37,10 @@
                 "Expiration toggle",
                 "Padded expiration preset and custom date/time",
                 "Expected signer lists",
-                "Contextual signer action"
+                "Contextual signer action",
+                "Shared dropdown",
+                "Shared searchable list selector",
+                "Shared action button"
               ],
               "data": [
                 "Expiration preset",
@@ -52,7 +55,8 @@
               "components": [
                 "Shared field/value rows",
                 "Expiration tooltip",
-                "Review summary"
+                "Review summary",
+                "Shared text and field/value primitives"
               ],
               "data": [
                 "Account label and fingerprint",
@@ -98,7 +102,12 @@
         "Technical metadata formatter",
         "File-size formatter",
         "Padded native choice items",
-        "Committed numeric time fields"
+        "Committed numeric time fields",
+        "Shared native buttons",
+        "Shared dropdowns",
+        "Bounded shared list selectors",
+        "Shared title, heading and description typography",
+        "WizardShell page geometry"
       ]
     },
     {
@@ -150,7 +159,12 @@
       "components": [
         "Verification mode dialog",
         "Shared result dialog",
-        "Signer status table"
+        "Signer status table",
+        "Shared native buttons",
+        "Verification mode dropdown",
+        "Bounded account/contact list selectors",
+        "Live name and key/fingerprint search",
+        "Shared title, heading and description typography"
       ]
     },
     {
@@ -245,7 +259,10 @@
       "components": [
         "Account manager",
         "Native forms",
-        "Recovery phrase confirmation"
+        "Recovery phrase confirmation",
+        "Bounded shared account selector",
+        "Shared native buttons",
+        "Shared text and description primitives"
       ]
     },
     {
@@ -290,7 +307,10 @@
       "components": [
         "Trusted contact manager",
         "File picker",
-        "Confirmation dialog"
+        "Confirmation dialog",
+        "Bounded shared contact selector",
+        "Shared native buttons",
+        "Shared text and description primitives"
       ]
     },
     {
@@ -345,7 +365,10 @@
         "Host theme adapter",
         "Home panel",
         "Diagnostics dialog",
-        "Startup overlay"
+        "Startup overlay",
+        "Bounded shared Home account selector",
+        "Shared native buttons",
+        "Shared title and description primitives"
       ]
     }
   ]

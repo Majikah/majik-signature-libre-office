@@ -29,6 +29,16 @@ from .field_ui import (
 )
 from .time_format import format_relative_datetime
 from .uno_helpers import log_exception
+from .ui_components import (
+    WizardShell,
+    add_button,
+    add_description,
+    add_dropdown,
+    add_heading,
+    add_list_item_selector,
+    add_search_field,
+    replace_list_selector_items,
+)
 
 
 EXPIRATION_PRESETS = (
@@ -282,27 +292,10 @@ def search_expected_signer_contacts(contacts, query, selected_ids=(), public_key
 
 
 def _replace_list_items(control, items):
-    """Replace, never append to, a native UNO list box's current item set."""
-    model = control.getModel()
-    labels = tuple(str(item) for item in items)
-    remove_all = getattr(model, "removeAllItems", None)
-    if callable(remove_all):
-        remove_all()
-        _insert_list_items(model, labels)
-    else:
-        try:
-            model.setPropertyValue("StringItemList", labels)
-        except Exception:
-            try:
-                model.StringItemList = labels
-            except Exception as error:
-                raise RuntimeError(
-                    "LibreOffice cannot replace the expected-signer list contents."
-                ) from error
-    try:
-        control.selectItemPos(-1, True)
-    except Exception:
-        pass
+    """Replace selector rows without changing the shared bounded viewport."""
+    return replace_list_selector_items(
+        control, items, padded=False, clear_selection=True
+    )
 
 
 def _live_text_listener(callback, operation):
@@ -599,15 +592,14 @@ def open_sign_wizard(
         context, frame, "Sign document", width=620, height=620
     )
     _DIALOG_FONT_SCALES[id(model)] = 1.6
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 8, 592, 15, "MAJIK SIGNATURE  ·  DETACHED FILE SIGNING",
-        TextColor=BRAND_ORANGE, FontDescriptor=_readable_font_descriptor(11, True),
+    add_heading(
+        model, "brand", "MAJIK SIGNATURE  ·  DETACHED FILE SIGNING",
+        14, 8, 592, 15, color=BRAND_ORANGE,
+        font=_readable_font_descriptor(11, True),
     )
-    _add_control(
-        model, "step", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 27, 576, 16, "STEP 1 OF 4  ·  CHOOSE",
-        TextColor=INK, FontDescriptor=_readable_font_descriptor(10, True),
+    add_heading(
+        model, "step", "STEP 1 OF 4  ·  CHOOSE",
+        12, 27, 576, 16, font=_readable_font_descriptor(10, True),
     )
 
     display_name = str(document_summary.get("title") or "Active local document")
@@ -639,11 +631,9 @@ def open_sign_wizard(
             multiline=True,
             word_wrap=True,
         ))
-    _add_control(
-        model, "choose_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 170, 592, 44, choose_note,
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
-        FontDescriptor=_readable_font_descriptor(9, False),
+    add_description(
+        model, "choose_note", choose_note, 14, 170, 592, 44,
+        font=_readable_font_descriptor(9, False),
     )
     _add_control(
         model, "continue_existing", "com.sun.star.awt.UnoControlCheckBoxModel",
@@ -652,23 +642,18 @@ def open_sign_wizard(
         Enabled=bool(document_summary.get("can_continue_existing")),
         TextColor=INK,
     )
-    _add_control(
-        model, "seal_existing", "com.sun.star.awt.UnoControlButtonModel",
-        14, 243, 184, 20, "Seal Completed Envelope",
-        Enabled=bool(document_summary.get("can_seal_existing")),
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    add_button(
+        model, "seal_existing", "Seal completed envelope", 14, 243, 184, 20,
+        variant="primary", enabled=bool(document_summary.get("can_seal_existing")),
     )
-    _add_control(
-        model, "load_existing", "com.sun.star.awt.UnoControlButtonModel",
-        14, 272, 202, 22, "Load Existing .mjksig…",
-        Enabled=callable(load_sidecar_callback),
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_button(
+        model, "load_existing", "Load existing .mjksig…", 14, 272, 202, 22,
+        variant="secondary", enabled=callable(load_sidecar_callback),
     )
-    _add_control(
-        model, "load_info", "com.sun.star.awt.UnoControlFixedTextModel",
-        226, 271, 380, 46,
+    add_description(
+        model, "load_info",
         "Load the issuer's .mjksig file to append your signature, even when it is stored separately from the document.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        226, 271, 380, 46, color=MUTED_INK,
     )
 
     _add_control(
@@ -676,23 +661,22 @@ def open_sign_wizard(
         14, 52, 280, 18, "Set signature expiration", State=0,
         TextColor=INK,
     )
-    preset_model = _add_control(
-        model, "expiry_preset", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 78, 272, 22, "",
-        Dropdown=True, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    preset_model = add_dropdown(
+        model, "expiry_preset",
+        [label for _preset_id, label in EXPIRATION_PRESETS],
+        14, 78, 272, 22, max_visible_items=11,
+        help_text="Check 'Set signature expiration' to enable and choose an expiration preset.",
     )
-    _insert_list_items(preset_model, [pad_list_item(label) for _preset_id, label in EXPIRATION_PRESETS])
 
-    _add_control(
-        model, "custom_expiry_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 108, 190, 12, "CUSTOM DATE (LOCAL)",
-        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
+    add_heading(
+        model, "custom_expiry_label", "CUSTOM DATE (LOCAL)",
+        14, 108, 190, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
     )
-    _add_control(
-        model, "custom_time_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        230, 108, 190, 12, "TIME · 12-HOUR FORMAT",
-        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
+    add_heading(
+        model, "custom_time_label", "TIME · 12-HOUR FORMAT",
+        230, 108, 190, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
@@ -700,102 +684,82 @@ def open_sign_wizard(
         DateFormat=2, Dropdown=True, StrictFormat=True, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    hour_model = _add_control(
-        model, "custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel",
-        230, 123, 54, 22, "",
-        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    hour_model = add_dropdown(
+        model, "custom_expiry_hour", [str(value) for value in range(1, 13)],
+        230, 123, 54, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        editable=True, max_visible_items=12, MaxTextLen=2,
     )
-    _insert_list_items(hour_model, [pad_list_item(str(value)) for value in range(1, 13)])
-    minute_model = _add_control(
-        model, "custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel",
-        292, 123, 60, 22, "",
-        Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    minute_model = add_dropdown(
+        model, "custom_expiry_minute",
+        ["{:02d}".format(value) for value in range(0, 60, 5)],
+        292, 123, 60, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        editable=True, max_visible_items=12, MaxTextLen=2,
     )
-    _insert_list_items(minute_model, [pad_list_item("{:02d}".format(value)) for value in range(0, 60, 5)])
-    meridiem_model = _add_control(
-        model, "custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel",
-        360, 123, 66, 22, "",
-        Dropdown=True, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    meridiem_model = add_dropdown(
+        model, "custom_expiry_meridiem", ["AM", "PM"],
+        360, 123, 66, 22, max_visible_items=2,
     )
-    _insert_list_items(meridiem_model, [pad_list_item("AM"), pad_list_item("PM")])
-    _add_control(
-        model, "expiry_hint", "com.sun.star.awt.UnoControlFixedTextModel",
+    add_description(
+        model, "expiry_hint", "Minutes: 00–59. Hours: 1–12.",
         14, 151, 592, 14,
-        "Minutes: 00–59. Hours: 1–12.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
-    _add_control(
-        model, "contact_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 180, 592, 14,
-        "EXPECTED SIGNERS",
-        TextColor=INK, FontDescriptor=_readable_font_descriptor(9, True),
+    add_heading(
+        model, "contact_label", "EXPECTED SIGNERS",
+        14, 180, 592, 14, font=_readable_font_descriptor(9, True),
     )
-    _add_control(
-        model, "contact_search_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 198, 592, 12, "SEARCH CONTACTS",
-        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
+    add_heading(
+        model, "contact_search_label", "SEARCH CONTACTS",
+        14, 198, 592, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
     )
-    _add_control(
-        model, "contact_search", "com.sun.star.awt.UnoControlEditModel",
-        14, 212, 592, 22, "",
-        Text="", Border=1, HelpText="Search names, fingerprints, or a fragment of a public key.",
-        BackgroundColor=WHITE, TextColor=INK,
+    add_search_field(
+        model, "contact_search", 14, 212, 592, 22,
+        help_text="Search names, fingerprints, or a fragment of a public key.",
     )
-    _add_control(
-        model, "available_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 239, 286, 12, "AVAILABLE CONTACTS",
-        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
+    add_heading(
+        model, "available_label", "AVAILABLE CONTACTS",
+        14, 239, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
     )
-    _add_control(
-        model, "selected_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        320, 239, 286, 12, "SELECTED SIGNERS",
-        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
+    add_heading(
+        model, "selected_label", "SELECTED SIGNERS",
+        320, 239, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
     )
-    _add_control(
-        model, "available_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        14, 253, 286, 96, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_list_item_selector(
+        model, "available_contacts", (), 14, 253, 286,
+        max_height=96, min_height=96, max_visible_items=5,
     )
-    _add_control(
-        model, "selected_contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        320, 253, 286, 96, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_list_item_selector(
+        model, "selected_contacts", (), 320, 253, 286,
+        max_height=96, min_height=96, max_visible_items=5,
     )
-    _add_control(
-        model, "contacts_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        18, 257, 278, 84,
+    add_description(
+        model, "contacts_empty",
         "No compatible saved contacts match this search. Add or import a contact, or continue with open signing.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        18, 257, 278, 84,
     )
-    _add_control(
-        model, "selected_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        324, 257, 278, 84, "No expected signers selected.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    add_description(
+        model, "selected_empty", "No expected signers selected.",
+        324, 257, 278, 84,
     )
-    _add_control(
-        model, "manage_expected", "com.sun.star.awt.UnoControlButtonModel",
-        218, 354, 184, 24, "Manage contacts",
-        Enabled=True, BackgroundColor=WARM_SURFACE, TextColor=INK,
-        HelpText="Select an available contact to add it, select a selected signer to remove it, or manage contacts when no row is selected.",
+    add_button(
+        model, "manage_expected", "Manage contacts", 218, 354, 184, 24,
+        variant="secondary", enabled=True,
+        help_text="Select an available contact to add it, select a selected signer to remove it, or manage contacts when no row is selected.",
     )
-    _add_control(
-        model, "signer_policy_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 411, 592, 34,
+    add_description(
+        model, "signer_policy_note",
         "OPEN SIGNING: When no expected signers are selected, any compatible Majik Key may sign while the envelope remains unsealed.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        14, 411, 592, 34,
     )
-    _add_control(
-        model, "continue_info", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 181, 588, 150, "",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+    add_description(
+        model, "continue_info", "", 16, 181, 588, 150,
     )
-    _add_control(
-        model, "config_error", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 462, 592, 24, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
+    add_description(
+        model, "config_error", "", 14, 462, 592, 24,
+        color=BRAND_ORANGE,
     )
 
     review_field_controls = []
@@ -819,34 +783,22 @@ def open_sign_wizard(
             multiline=True,
             word_wrap=True,
         ))
-    _add_control(
-        model, "sign_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
+    add_description(
+        model, "sign_summary", "", 14, 51, 592, 440,
+        color=INK,
     )
 
-    _add_control(
-        model, "back", "com.sun.star.awt.UnoControlButtonModel",
-        14, 512, 72, 22, "Back",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_button(model, "back", "Back", 14, 512, 72, 22, variant="secondary")
+    add_button(model, "next", "Continue", 426, 512, 90, 22, variant="primary")
+    add_button(
+        model, "sign", "Sign", 416, 512, 100, 22,
+        variant="primary", default=True,
     )
-    _add_control(
-        model, "next", "com.sun.star.awt.UnoControlButtonModel",
-        426, 512, 90, 22, "Continue",
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-    )
-    _add_control(
-        model, "sign", "com.sun.star.awt.UnoControlButtonModel",
-        416, 512, 100, 22, "Sign",
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE, DefaultButton=True,
-    )
-    _add_control(
-        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        526, 512, 80, 22, "Cancel",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
+    add_button(model, "cancel", "Cancel", 526, 512, 80, 22, variant="secondary")
 
     layout_scale = float(_DIALOG_LAYOUT_SCALES.get(id(model), 1.0))
     _activate_dialog(dialog, model, toolkit, parent)
+    wizard_shell = WizardShell(dialog, toolkit, parent, layout_scale)
     import uno
     local_now = datetime.now().astimezone()
     date_value = uno.createUnoStruct("com.sun.star.util.Date")
@@ -1250,10 +1202,8 @@ def open_sign_wizard(
             "sign": (382, footer_y, 132, 34),
             "cancel": (524, footer_y, 82, 34),
         })
-        _resize_dialog(
-            dialog, toolkit, parent,
-            geometry["width"], geometry["height"],
-            layout_scale, control_bounds, resize_window=False,
+        wizard_shell.set_page_geometry(
+            geometry["width"], geometry["height"], control_bounds
         )
 
     def load_existing_sidecar():

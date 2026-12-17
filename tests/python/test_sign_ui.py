@@ -54,29 +54,21 @@ class SignWizardConfigurationTests(unittest.TestCase):
                 result = expiration_to_utc(True, preset_id, custom, now=now)
                 self.assertTrue(result.endswith("Z"))
 
-    def test_expiration_control_uses_one_native_dropdown_for_all_presets(self):
+    def test_expiration_and_signer_controls_use_shared_native_components(self):
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
-        self.assertIn('"expiry_preset", "com.sun.star.awt.UnoControlListBoxModel"', source)
-        self.assertIn("Dropdown=True", source)
-        self.assertIn(
-            "_insert_list_items(preset_model, [pad_list_item(label) for _preset_id, label in EXPIRATION_PRESETS])",
-            source,
-        )
-        self.assertIn("pad_list_item", source)
-        self.assertIn('addItemListener(expiry_preset_listener)', source)
-        self.assertIn('"custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel"', source)
-        self.assertIn('"custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel"', source)
-        self.assertIn('"custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel"', source)
-        self.assertIn("ReadOnly=False", source)
+        self.assertIn('add_dropdown(\n        model, "expiry_preset"', source)
+        self.assertIn('service="com.sun.star.awt.UnoControlComboBoxModel"', source)
+        self.assertIn('add_search_field(\n        model, "contact_search"', source)
+        self.assertIn('add_list_item_selector(\n        model, "available_contacts"', source)
+        self.assertIn('add_list_item_selector(\n        model, "selected_contacts"', source)
+        self.assertIn("add_button(", source)
+        self.assertIn("WizardShell(", source)
         self.assertIn("normalize_12h_time(", source)
         self.assertIn("commit_custom_time_fields", source)
         self.assertIn("control.addActionListener(action_listener)", source)
         self.assertIn("control.addFocusListener(focus_listener)", source)
-        self.assertIn("pad_list_item(_contact_label(contact))", source)
         self.assertIn('range(0, 60, 5)', source)
-        self.assertIn("HelpText", source)
         self.assertNotIn("custom_expiry_time", source)
-        self.assertNotIn('UnoControlButtonModel",\n            14 + column * 142', source)
 
     def test_step_two_reserves_expiration_controls_and_expected_signer_positions(self):
         geometry = sign_wizard_page_geometry(
@@ -89,7 +81,9 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertEqual(geometry["contacts_top"], 156)
         self.assertEqual(geometry["content_bounds"]["available_contacts"][1], 250)
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
-        self.assertIn("resize_window=False", source)
+        components_source = (PYTHON_ROOT / "majik_signature" / "ui_components.py").read_text(encoding="utf-8")
+        self.assertIn("wizard_shell.set_page_geometry(", source)
+        self.assertIn("resize_window=False", components_source)
         self.assertIn('"Sign document", width=620, height=620', source)
 
     def test_custom_12_hour_time_normalizes_am_and_pm_boundaries(self):

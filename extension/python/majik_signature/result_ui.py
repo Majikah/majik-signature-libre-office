@@ -26,6 +26,7 @@ from .field_ui import (
 )
 from .time_format import format_relative_datetime
 from .uno_helpers import log_exception, open_directory
+from .ui_components import add_button, add_text, add_title, add_heading, add_description
 
 
 def _result_font_descriptor(height=10, scale=1.0, weight=100.0):
@@ -190,17 +191,15 @@ def _result_dialog(
     status_y = 27 if not scaled_summary else 34
     status_height = 18 if not scaled_summary else 29
     summary_top = 52 if not scaled_summary else 70
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 8, 592, brand_height, "MAJIK SIGNATURE",
-        TextColor=BRAND_ORANGE,
-        FontDescriptor=_result_font_descriptor(10, typography_scale, 150.0),
+    add_title(
+        model, "brand", "MAJIK SIGNATURE",
+        14, 8, 592, brand_height, color=BRAND_ORANGE,
+        font=_result_font_descriptor(10, typography_scale, 150.0),
     )
-    _add_control(
-        model, "status", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, status_y, 592, status_height, status,
-        TextColor=INK,
-        FontDescriptor=_result_font_descriptor(12, typography_scale, 150.0),
+    add_heading(
+        model, "status", status,
+        14, status_y, 592, status_height, color=INK,
+        font=_result_font_descriptor(12, typography_scale, 150.0),
     )
 
     summary_names = []
@@ -240,10 +239,10 @@ def _result_dialog(
     technical_names = []
     signer_names = []
     if signer_rows:
-        _add_control(
-            model, "signer_table_heading", "com.sun.star.awt.UnoControlFixedTextModel",
-            14, signer_table_top, 592, 18, "SIGNER STATUS",
-            TextColor=INK, FontDescriptor=_result_font_descriptor(9, typography_scale, 150.0),
+        add_heading(
+            model, "signer_table_heading", "SIGNER STATUS",
+            14, signer_table_top, 592, 18, color=INK,
+            font=_result_font_descriptor(9, typography_scale, 150.0),
         )
         signer_names.append("signer_table_heading")
         header_specs = (
@@ -253,10 +252,11 @@ def _result_dialog(
             ("timestamp_source_header", 496, 110, "TIME SOURCE"),
         )
         for name, x, width, label in header_specs:
-            _add_control(
-                model, name, "com.sun.star.awt.UnoControlFixedTextModel",
-                x, signer_table_top + 20, width, 16, label,
-                TextColor=MUTED_INK, FontDescriptor=_result_font_descriptor(7, typography_scale, 150.0),
+            add_text(
+                model, name, label,
+                x, signer_table_top + 20, width, 16,
+                role="caption", color=MUTED_INK,
+                font=_result_font_descriptor(7, typography_scale, 150.0),
                 BackgroundColor=WARM_SURFACE,
             )
             signer_names.append(name)
@@ -273,39 +273,39 @@ def _result_dialog(
             )
             for suffix, x, width, value, tooltip in values:
                 name = "signer_{}_{}".format(suffix, index)
-                _add_control(
-                    model, name, "com.sun.star.awt.UnoControlFixedTextModel",
-                    x, y, width, signer_row_height, value,
-                    TextColor=BRAND_ORANGE if suffix == "state" and signer_status == "PENDING" else INK,
-                    FontDescriptor=_result_font_descriptor(8, typography_scale, 150.0 if suffix == "state" else 125.0),
+                add_text(
+                    model, name, value, x, y, width, signer_row_height,
+                    role="body",
+                    color=BRAND_ORANGE if suffix == "state" and signer_status == "PENDING" else INK,
+                    font=_result_font_descriptor(8, typography_scale, 150.0 if suffix == "state" else 125.0),
                     BackgroundColor=background,
                     HelpText=tooltip,
                 )
                 signer_names.append(name)
         if len(signer_rows) > signer_row_limit:
-            _add_control(
-                model, "signer_table_more", "com.sun.star.awt.UnoControlFixedTextModel",
-                14, signer_table_top + 38 + signer_row_limit * signer_row_step, 592, 16,
+            add_description(
+                model, "signer_table_more",
                 "{} additional signer(s) are available in technical details.".format(len(signer_rows) - signer_row_limit),
-                TextColor=MUTED_INK, FontDescriptor=_result_font_descriptor(8, typography_scale, 100.0),
+                14, signer_table_top + 38 + signer_row_limit * signer_row_step, 592, 16,
+                color=MUTED_INK,
+                font=_result_font_descriptor(8, typography_scale, 100.0),
             )
             signer_names.append("signer_table_more")
 
-    _add_control(
-        model, "technical_table_heading", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, technical_top, 592, 18, "TECHNICAL DETAILS",
-        TextColor=INK, FontDescriptor=_result_font_descriptor(9, typography_scale, 150.0),
+    add_heading(
+        model, "technical_table_heading", "TECHNICAL DETAILS",
+        14, technical_top, 592, 18, color=INK,
+        font=_result_font_descriptor(9, typography_scale, 150.0),
     )
     technical_names.append("technical_table_heading")
     for name, x, width, label in (
         ("technical_field_header", 14, 232, "FIELD"),
         ("technical_value_header", 252, 354, "VALUE"),
     ):
-        _add_control(
-            model, name, "com.sun.star.awt.UnoControlFixedTextModel",
-            x, technical_top + 20, width, 16, label,
-            TextColor=MUTED_INK,
-            FontDescriptor=_result_font_descriptor(8, typography_scale, 150.0),
+        add_text(
+            model, name, label, x, technical_top + 20, width, 16,
+            role="caption", color=MUTED_INK,
+            font=_result_font_descriptor(8, typography_scale, 150.0),
             BackgroundColor=WARM_SURFACE,
         )
         technical_names.append(name)
@@ -331,38 +331,29 @@ def _result_dialog(
         )
         technical_names.extend(names)
 
-    _add_control(
-        model, "show_technical", "com.sun.star.awt.UnoControlButtonModel",
-        14, 548, 160, 22, "Show technical details",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-        FontDescriptor=_result_font_descriptor(10, typography_scale, 100.0),
+    result_button_font = _result_font_descriptor(12, typography_scale, 100.0)
+    add_button(
+        model, "show_technical", "Show technical details",
+        14, 548, 160, 22, variant="secondary", font=result_button_font,
     )
-    _add_control(
-        model, "hide_technical", "com.sun.star.awt.UnoControlButtonModel",
-        14, 548, 160, 22, "Hide technical details",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-        FontDescriptor=_result_font_descriptor(10, typography_scale, 100.0),
+    add_button(
+        model, "hide_technical", "Hide technical details",
+        14, 548, 160, 22, variant="secondary", font=result_button_font,
     )
     if folder_path:
-        _add_control(
-            model, "open_signature_folder", "com.sun.star.awt.UnoControlButtonModel",
-            184, 548, 190, 22, "Open Signature Folder",
-            BackgroundColor=WARM_SURFACE, TextColor=INK,
-            FontDescriptor=_result_font_descriptor(10, typography_scale, 100.0),
-            HelpText="Open the folder containing the signed document and detached signature.",
+        add_button(
+            model, "open_signature_folder", "Open Signature Folder",
+            184, 548, 190, 22, variant="secondary", font=result_button_font,
+            help_text="Open the folder containing the signed document and detached signature.",
         )
     if action_label:
-        _add_control(
-            model, "action", "com.sun.star.awt.UnoControlButtonModel",
-            392, 548, 112, 22, action_label,
-            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-            FontDescriptor=_result_font_descriptor(10, typography_scale, 100.0),
+        add_button(
+            model, "action", action_label, 392, 548, 112, 22,
+            variant="primary", font=result_button_font,
         )
-    _add_control(
-        model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        520, 548, 86, 22, "Close", DefaultButton=True,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-        FontDescriptor=_result_font_descriptor(10, typography_scale, 100.0),
+    add_button(
+        model, "close", "Close", 520, 548, 86, 22,
+        variant="secondary", default=True, font=result_button_font,
     )
 
     layout_scale = float(_DIALOG_LAYOUT_SCALES.get(id(model), 1.0))

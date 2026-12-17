@@ -148,6 +148,15 @@ class ResultDialogGeometryTests(unittest.TestCase):
             "Alice · SIGNED · Local Clock",
         )
 
+    def test_signing_and_verification_result_buttons_use_larger_shared_type(self):
+        source = (PYTHON_ROOT / "majik_signature" / "result_ui.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "result_button_font = _result_font_descriptor(12, typography_scale, 100.0)",
+            source,
+        )
+        components = (PYTHON_ROOT / "majik_signature" / "ui_components.py").read_text(encoding="utf-8")
+        self.assertIn("_font_descriptor(11, False)", components)
+
     def test_signing_success_panel_offers_the_signature_folder(self):
         source = (PYTHON_ROOT / "majik_signature" / "result_ui.py").read_text(encoding="utf-8")
         self.assertIn('"open_signature_folder"', source)

@@ -81,3 +81,69 @@ GitHub Actions **UNO shell checks** passed on both `ubuntu-latest` and `windows-
 A report of blank field values identified a potential flaw in the previous shared component: it inserted a separate filled background control in the same area as the value text control. The component has been changed to use only a label control and one background-filled value control. Horizontal padding is now part of the value text, and dynamic Step 3 updates go through the same padded-value setter. Step 1, Step 3, result summaries and technical-detail rows all use this single-control pattern.
 
 Verification time-source labels are normalized to **Local Clock** or **Majikah Timestamp** in both signer-status rows and technical metadata.
+
+
+## Follow-up: reusable native component system and wizard shell
+
+**Date:** 2026-12-17  
+**Branch:** `refactor/dry-native-ui-components`
+
+The repeated UNO construction patterns identified in the next source audit have been consolidated in `ui_components.py`:
+
+| Shared primitive | Contract | Adopted by |
+|---|---|---|
+| `add_button` | Primary, secondary, quiet and danger variants; explicit enabled/default/help-text/font options | Home, signing wizard, account forms and manager, trusted-contact manager, verification, result and utility dialogs |
+| `add_dropdown` | Native ListBox or editable ComboBox with consistent theme, padding, dropdown count and help text | Signing expiration presets and editable hour/minute controls; verification mode |
+| `add_list_item_selector` | Bounded native list viewport; row capacity is independent of later item replacement | Home account picker, account manager, trusted-contact manager, expected signers, verification account and contact |
+| `add_title`, `add_heading`, `add_description`, `add_text` | Shared typography roles while allowing screen-specific fonts, colors, wrapping and alignment | Home, startup overlay, signing wizard, verification, account/contact managers, result and utility dialogs |
+| `WizardShell` | Centralizes page content bounds and sizes/recenters the existing native peer to the current page geometry | Four-stage signing wizard |
+
+List rows remain in the native UNO list model; the component caps the control's height and row capacity rather than adding an expanding list of child controls. The signing wizard's two expected-signer lists reserve the full 96-AppFont-unit viewport before asynchronous/search results are populated, avoiding a tiny empty-state control that later clips the list. Verification uses bounded 104-unit list viewports.
+
+Verification now provides separate live search fields for Majik Key accounts and trusted signer contacts. Search ranks case-insensitive name exact/prefix/substring/fuzzy matches, then key/fingerprint exact/prefix/substring matches while preserving identifier case. Fuzzy identifier matching is stricter than name matching. Search never selects a result automatically; a user must explicitly select the intended account/contact before Verify is enabled. The filtered row-to-record mapping is retained so the selected bridge identity is the same record shown in the list.
+
+The Home, startup, account, trusted-contact, signing, verification, result and utility dialog modules now use the shared typography roles; all targeted button construction routes through `add_button`, and all repeated account/contact/expected-signer pickers route through the bounded selector factory. Existing field/value rows remain on `field_ui.py`.
+
+### Comprehension-check notes
+
+Better Design's copy checks read the Wizard and Verification controls across their conditional states as a single set of actions, which over-counts navigation buttons that are never visible together. Only one wizard forward action is visible per step (Continue or Sign), and identity-management actions appear only when their corresponding account/contact set is empty. Those alternatives were retained because they are distinct task paths. The Home panel is intentionally an action hub; it retains Sign, Verify and Seal as primary workflows and groups account/contact/support utilities below them. This check is a copy heuristic, not proof that the action hierarchy is optimal.
+
+### Source validation status
+
+Added unit coverage for bounded selector geometry, reserved viewports, name fuzzy matching, case-sensitive key matching and filtered verification empty states. The PR's UNO shell workflow runs Python compilation, the full Python test suite and extension XML validation on both `windows-latest` and `ubuntu-latest`; see the [PR checks](https://github.com/Majikah-Dev-Test/majik-signature-libre-office/pull/2/checks) for the result on the latest branch head.
+
+**Still requires a running LibreOffice session:** actual screenshots and native control-tree measurements for Home, each wizard step, account/contact management, verification modes and result dialogs at standard/high-DPI/small-work-area sizes; keyboard and screen-reader checks; confirmation that native list scrolling and the wizard's direct peer resize look correct on both Windows and Linux. No claim of rendered visual approval is made until those captures are available.
+
+
+## Follow-up: dropdown interactivity and button typography
+
+**Date:** 2026-12-17
+
+The shared dropdown factory previously applied `ReadOnly=True` to every dropdown. LibreOffice exposes a `ReadOnly` property on ListBox models as well as ComboBox models, but on a selection-only ListBox dropdown that blocks changing the selected item. The verification-mode and expiration-preset dropdowns were both affected. The factory now explicitly keeps ListBox dropdowns enabled and writable for selection; ComboBoxes retain read-only text entry when they are not editable.
+
+The signature-expiration preset remains intentionally disabled until **Set signature expiration** is checked. Its help text now explains that dependency.
+
+Shared buttons now use an 11-unit default font, while result-panel actions use a 12-unit base font before the existing result typography scale. This makes Wizard and result actions visually closer to the surrounding headings and content while preserving per-dialog font overrides.
+
+Regression coverage now checks:
+- ListBox dropdowns are enabled and not read-only.
+- Non-editable ComboBoxes remain read-only to free typing while keeping their drop-down enabled.
+- Editable time ComboBoxes remain editable.
+- Shared buttons use the standard readable font and respect custom font overrides.
+- Signing and verification result actions use the larger result-button font.
+
+
+## Follow-up: reusable searchable lists for key and contact management
+
+**Date:** 2026-12-17
+
+The search field and fuzzy matcher were already shared primitives, but live filtering, list replacement, listener lifetime and visible-to-source selection mapping were still implemented inside the verification panel. These responsibilities are now consolidated in a reusable `SearchableList` component.
+
+The component provides a consistent search field, bounded native list, no-results state and live text listener. It ranks name matches case-insensitively, searches public key/fingerprint identifiers without changing their case, preserves the original source index for each displayed row, and does not silently choose a different record when the current selection is filtered out.
+
+The component is now used in:
+- **Manage Keys:** search account names, fingerprints, account/key identifiers and available-key metadata.
+- **Manage Contacts:** search contact names, fingerprints, signer IDs, public-key identifiers and algorithm metadata.
+- **Verify:** reuse the same searchable-list behavior for both the local account and trusted-contact selectors.
+
+Regression tests cover original-index mapping, empty-query behavior, the shared component factory, and use across all three screens. Native LibreOffice visual, typing, list-scroll and selection interaction checks still require a running desktop session.

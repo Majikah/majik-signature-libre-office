@@ -89,7 +89,7 @@ class BrandingTests(unittest.TestCase):
         self.assertIn("_center_dialog(dialog, toolkit, parent)", UI_SOURCE)
 
     def test_home_panel_has_a_quick_key_selector_with_soft_orange_highlight(self):
-        self.assertIn('model.insertByName("accounts", list_model)', UI_SOURCE)
+        self.assertIn('add_list_item_selector(\n        model, "accounts"', UI_SOURCE)
         self.assertIn('HighlightColor', UI_SOURCE)
         self.assertIn('HighlightTextColor', UI_SOURCE)
         self.assertIn('0xD9944D', UI_SOURCE)

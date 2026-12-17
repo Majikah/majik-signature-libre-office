@@ -46,6 +46,25 @@ class VerifyUiReadinessTests(unittest.TestCase):
         self.assertFalse(visible["contacts"])
         self.assertFalse(visible["tofu_note"])
 
+    def test_filtered_identity_modes_show_search_and_no_result_states(self):
+        accounts = [{"fingerprint": "account-one"}]
+        contacts = [{"id": "alice"}]
+        account_visible = verification_mode_visibility(
+            "account", accounts, contacts, filtered_accounts=[], filtered_contacts=contacts
+        )
+        self.assertTrue(account_visible["account_search"])
+        self.assertTrue(account_visible["account_no_results"])
+        self.assertFalse(account_visible["accounts"])
+        self.assertFalse(account_visible["contact_search"])
+
+        contact_visible = verification_mode_visibility(
+            "contact", accounts, contacts, filtered_accounts=accounts, filtered_contacts=[]
+        )
+        self.assertTrue(contact_visible["contact_search"])
+        self.assertTrue(contact_visible["contact_no_results"])
+        self.assertFalse(contact_visible["contacts"])
+        self.assertFalse(contact_visible["account_search"])
+
     def test_empty_account_mode_exposes_manage_keys_action(self):
         visible = verification_mode_visibility("account", [], [])
         self.assertTrue(visible["account_empty"])

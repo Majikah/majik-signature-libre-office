@@ -23,6 +23,11 @@ from .ui import (
 )
 from .uno_helpers import log_exception, stable_error_code
 
+from .ui_components import (
+    add_button, add_description, add_heading, add_searchable_list,
+)
+
+
 MAX_CONTACT_JSON_BYTES = 16 * 1024 * 1024
 
 
@@ -54,24 +59,18 @@ def _confirm(context, frame, title, heading, details, confirm_label):
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, title, width=270, height=142
     )
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 9, 246, 14, heading, TextColor=BRAND_ORANGE,
-        FontDescriptor=_font_descriptor(11, True),
+    add_heading(
+        model, "brand", heading, 12, 9, 246, 14,
+        color=BRAND_ORANGE, font=_font_descriptor(11, True),
     )
-    _add_control(
-        model, "details", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 31, 246, 68, details, TextColor=INK, MultiLine=True,
+    add_description(model, "details", details, 12, 31, 246, 68, color=INK)
+    add_button(
+        model, "confirm", confirm_label, 126, 111, 64, 19,
+        variant="primary", default=True,
     )
-    _add_control(
-        model, "confirm", "com.sun.star.awt.UnoControlButtonModel",
-        126, 111, 64, 19, confirm_label, DefaultButton=True,
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-    )
-    _add_control(
-        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        198, 111, 60, 19, "Cancel",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_button(
+        model, "cancel", "Cancel", 198, 111, 60, 19,
+        variant="secondary",
     )
     _activate_dialog(dialog, model, toolkit, parent)
     state = {"confirmed": False}
@@ -89,60 +88,63 @@ def _confirm(context, frame, title, heading, details, confirm_label):
 
 
 def _manager_dialog(context, frame, contacts):
-    """Show the saved trusted contacts and contact JSON actions."""
+    """Show searchable trusted contacts and the matching JSON management actions."""
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Trusted signer contacts", width=342, height=224
     )
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 318, 15, "TRUSTED SIGNER CONTACTS",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+    add_heading(
+        model, "brand", "TRUSTED SIGNER CONTACTS",
+        12, 8, 318, 15, color=BRAND_ORANGE,
+        font=_font_descriptor(12, True),
     )
-    _add_control(
-        model, "subtitle", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 26, 318, 25,
+    add_description(
+        model, "subtitle",
         "Import a Majik Contact JSON record or a MajikBytes PNG contact card. Contacts are validated and stored locally as JSON.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        12, 26, 318, 25,
     )
-    contact_list = _add_control(
-        model, "contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 57, 318, 103,
-        MultiSelection=False, Border=1, BackgroundColor=WARM_SURFACE, TextColor=INK,
+    searchable = add_searchable_list(
+        model,
+        "contacts",
+        contacts,
+        _trusted_signer_label,
+        12, 56, 83, 318,
+        list_height=78,
+        max_visible_items=4,
+        search_name="contact_search",
+        no_results_name="contact_no_results",
+        help_text="Search contact names, fingerprints, or public-key identifiers.",
+        no_results_text="No contacts match this search. Try another name or fingerprint/key fragment.",
+        name_fields=("label", "name"),
+        key_fields=(
+            "fingerprint", "signer_id", "id", "public_key_fingerprint",
+            "public_keys", "algorithms",
+        ),
+        selected_index=0 if contacts else -1,
     )
-    _insert_list_items(contact_list, (_contact_label(item) for item in contacts))
-    _add_control(
-        model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 82, 310, 42,
+    add_description(
+        model, "empty",
         "No trusted contacts yet. Import a Majik Contact JSON record or a MajikBytes PNG contact card to verify against a trusted signer.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        16, 84, 310, 42,
     )
 
     buttons = (
-        ("import", "Import JSON / PNG", 12, 174, 112, True),
-        ("export", "Export JSON", 130, 174, 72, bool(contacts)),
-        ("remove", "Remove", 208, 174, 56, bool(contacts)),
-        ("refresh", "Refresh", 270, 174, 60, True),
-        ("done", "Done", 270, 198, 60, True),
+        ("import", "Import JSON / PNG", 12, 170, 112, True),
+        ("export", "Export JSON", 130, 170, 72, bool(contacts)),
+        ("remove", "Remove", 208, 170, 56, bool(contacts)),
+        ("refresh", "Refresh", 270, 170, 60, True),
+        ("done", "Done", 270, 196, 60, True),
     )
     state = {"action": "done"}
     for name, label, x, y, width, enabled in buttons:
-        _add_control(
-            model, name, "com.sun.star.awt.UnoControlButtonModel",
-            x, y, width, 19, label, Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if name == "import" else WARM_SURFACE,
-            TextColor=WHITE if name == "import" else INK,
+        add_button(
+            model, name, label, x, y, width, 19,
+            variant="primary" if name == "import" else "secondary",
+            enabled=enabled,
         )
 
     _activate_dialog(dialog, model, toolkit, parent)
-    if contacts:
-        try:
-            dialog.getControl("contacts").selectItemPos(0, True)
-        except Exception:
-            pass
-        dialog.getControl("empty").setVisible(False)
-    else:
-        dialog.getControl("contacts").setVisible(False)
-        dialog.getControl("empty").setVisible(True)
+    searchable.attach(dialog)
+    dialog.getControl("empty").setVisible(not contacts)
 
     for name, _, _, _, _, _ in buttons:
         callback = lambda selected=name: state.update(action=selected)
@@ -152,11 +154,7 @@ def _manager_dialog(context, frame, contacts):
 
     try:
         dialog.execute()
-        try:
-            selected_index = int(dialog.getControl("contacts").getSelectedItemPos())
-        except Exception:
-            selected_index = -1
-        return state["action"], selected_index
+        return state["action"], searchable.selected_source_index()
     finally:
         dialog.dispose()
 

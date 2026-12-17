@@ -21,6 +21,7 @@ _DIALOG_THEMES = {}
 _DIALOG_FONT_SCALES = {}
 
 import os
+from copy import copy
 
 from .uno_helpers import (
     diagnostic_log_path,
@@ -307,21 +308,50 @@ def _font_descriptor(height=10, bold=False):
 
 
 def _scaled_font_descriptor(descriptor, scale, font_scale=1.0, dialog_font_scale=1.0):
-    """Scale type with dialog geometry while preserving larger host font preferences."""
+    """Scale a copy of a font descriptor without mutating reusable caller-owned values."""
     if descriptor is None:
         return descriptor
+
+    # UNO FontDescriptor is a mutable struct. Result dialogs reuse one descriptor
+    # across several buttons, so scaling the caller's struct in place compounds
+    # the shrink on every subsequent control.
+    scaled_descriptor = None
     try:
-        original_height = max(8.0, float(descriptor.Height))
+        scaled_descriptor = copy(descriptor)
+    except Exception:
+        pass
+    if scaled_descriptor is descriptor or scaled_descriptor is None:
+        try:
+            import uno
+            scaled_descriptor = uno.createUnoStruct("com.sun.star.awt.FontDescriptor")
+            for name in (
+                "Name", "Height", "Width", "StyleName", "Family", "CharSet",
+                "Pitch", "CharacterWidth", "Weight", "Slant", "Underline",
+                "Strikeout", "Orientation", "Kerning", "WordLineMode", "Type",
+            ):
+                try:
+                    setattr(scaled_descriptor, name, getattr(descriptor, name))
+                except Exception:
+                    pass
+        except Exception:
+            # Preserve the caller's descriptor rather than mutating it when a
+            # safe copy cannot be made; scaling is preferable to compounding.
+            return descriptor
+
+    try:
+        original_height = max(8.0, float(scaled_descriptor.Height))
         effective_scale = (
             max(0.1, float(scale))
             * max(1.0, float(font_scale))
             * max(1.0, float(dialog_font_scale))
         )
         minimum = 7 if float(scale) < 1.0 else 8
-        descriptor.Height = max(minimum, int(round(original_height * effective_scale)))
+        scaled_descriptor.Height = max(
+            minimum, int(round(original_height * effective_scale))
+        )
     except Exception:
         pass
-    return descriptor
+    return scaled_descriptor
 
 
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
@@ -776,6 +806,8 @@ def _center_dialog(dialog, toolkit, parent):
 
 def _show(context, frame, title, message):
     """Show a branded information dialog; center the About panel."""
+    from .ui_components import add_button, add_title, add_heading, add_description, add_text
+
     is_about = title == "About Majik Signature"
     if is_about:
         dialog, model, toolkit, parent = _create_dialog(
@@ -784,18 +816,17 @@ def _show(context, frame, title, message):
         logo_size = 32
         logo_x = (276 - logo_size) // 2
         _add_brand_logo(model, context, "brand_logo", logo_x, 8, logo_size)
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 44, 252, 16, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True), Align=1,
+        add_title(
+            model, "brand", "MAJIK SIGNATURE", 12, 44, 252, 16,
+            color=BRAND_ORANGE, font=_font_descriptor(12, True), Align=1,
         )
-        _add_control(
-            model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 62, 252, 13, "Sign. Verify. Trust the Chain.", TextColor=INK, Align=1,
+        add_description(
+            model, "tagline", "Sign. Verify. Trust the Chain.",
+            12, 62, 252, 13, color=INK, Align=1,
         )
-        _add_control(
-            model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 77, 252, 12, "Just like Majik", TextColor=BRAND_ORANGE, Align=1,
+        add_description(
+            model, "brand_tagline", "Just like Majik", 12, 77, 252, 12,
+            color=BRAND_ORANGE, Align=1,
         )
         _add_control(
             model, "message", "com.sun.star.awt.UnoControlEditModel",
@@ -803,33 +834,29 @@ def _show(context, frame, title, message):
             Border=1, HScroll=False, VScroll=True, BackgroundColor=WARM_SURFACE,
             TextColor=INK, FontDescriptor=_font_descriptor(9),
         )
-        _add_control(
-            model, "desktop_download", "com.sun.star.awt.UnoControlButtonModel",
-            12, 234, 194, 17, "Get Majik Signature for Desktop",
-            BackgroundColor=WARM_SURFACE, TextColor=INK,
+        add_button(
+            model, "desktop_download", "Get Majik Signature for Desktop",
+            12, 234, 194, 17, variant="secondary",
         )
-        _add_control(
-            model, "close", "com.sun.star.awt.UnoControlButtonModel",
-            214, 234, 50, 17, "Close", DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        add_button(
+            model, "close", "Close", 214, 234, 50, 17,
+            variant="primary", default=True,
         )
     else:
         dialog, model, toolkit, parent = _create_dialog(
             context, frame, title, width=178, height=104
         )
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 10, 150, 13, "MAJIK SIGNATURE",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+        add_title(
+            model, "brand", "MAJIK SIGNATURE", 12, 10, 150, 13,
+            color=BRAND_ORANGE, font=_font_descriptor(12, True),
         )
-        _add_control(
-            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 31, 152, 43, message, TextColor=INK, MultiLine=True, VerticalAlign=1,
+        add_description(
+            model, "message", message, 12, 31, 152, 43,
+            color=INK, VerticalAlign=1,
         )
-        _add_control(
-            model, "close", "com.sun.star.awt.UnoControlButtonModel",
-            118, 78, 46, 16, "Close", DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        add_button(
+            model, "close", "Close", 118, 78, 46, 16,
+            variant="primary", default=True,
         )
 
     _activate_dialog(dialog, model, toolkit, parent)
@@ -859,6 +886,7 @@ def choose_signed_output_conflict(
     context, frame, signed_output_path, sidecar_path, sidecar_exists
 ):
     """Ask how to resolve an existing Signed_ document without overwriting it silently."""
+    from .ui_components import add_button, add_title, add_heading, add_description, add_text
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Signed output already exists", width=340, height=176
     )
@@ -874,32 +902,22 @@ def choose_signed_output_conflict(
         "Or choose another folder to create a fresh Signed_ copy from the currently saved "
         "Writer document."
     ).format(signed_output_path, action_text)
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 10, 316, 14, "MAJIK SIGNATURE  ·  OUTPUT CONFLICT",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
+    add_heading(
+        model, "brand", "MAJIK SIGNATURE  ·  OUTPUT CONFLICT",
+        12, 10, 316, 14, color=BRAND_ORANGE,
+        font=_font_descriptor(11, True),
     )
-    _add_control(
-        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 31, 316, 64, message,
-        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    add_description(
+        model, "message", message, 12, 31, 316, 64,
+        color=INK, VerticalAlign=1,
     )
     replace_label = "Overwrite .mjksig" if sidecar_exists else "Create .mjksig"
-    _add_control(
-        model, "replace", "com.sun.star.awt.UnoControlButtonModel",
-        12, 111, 112, 20, replace_label,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_button(model, "replace", replace_label, 12, 111, 112, 20, variant="secondary")
+    add_button(
+        model, "different_folder", "Choose Different Folder",
+        132, 111, 148, 20, variant="primary",
     )
-    _add_control(
-        model, "different_folder", "com.sun.star.awt.UnoControlButtonModel",
-        132, 111, 148, 20, "Choose Different Folder",
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-    )
-    _add_control(
-        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        288, 111, 40, 20, "Cancel",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
+    add_button(model, "cancel", "Cancel", 288, 111, 40, 20, variant="secondary")
     _activate_dialog(dialog, model, toolkit, parent)
     selection = {"value": "cancel"}
     dialog.getControl("replace").addActionListener(_listener(
@@ -924,6 +942,7 @@ def choose_signed_output_conflict(
 
 def choose_sealed_output_conflict(context, frame, sealed_output_path):
     """Ask before replacing an existing Sealed_ sidecar or choosing another folder."""
+    from .ui_components import add_button, add_title, add_heading, add_description, add_text
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Sealed output already exists", width=360, height=176
     )
@@ -932,31 +951,21 @@ def choose_sealed_output_conflict(context, frame, sealed_output_path):
         "Overwrite this Sealed_ file, or choose a different folder. "
         "The original .mjksig file will always be preserved."
     ).format(sealed_output_path)
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 10, 336, 14, "MAJIK SIGNATURE  ·  SEAL OUTPUT",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
+    add_heading(
+        model, "brand", "MAJIK SIGNATURE  ·  SEAL OUTPUT",
+        12, 10, 336, 14, color=BRAND_ORANGE,
+        font=_font_descriptor(11, True),
     )
-    _add_control(
-        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 31, 336, 62, message,
-        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    add_description(
+        model, "message", message, 12, 31, 336, 62,
+        color=INK, VerticalAlign=1,
     )
-    _add_control(
-        model, "replace", "com.sun.star.awt.UnoControlButtonModel",
-        12, 111, 132, 20, "Overwrite Sealed File",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    add_button(model, "replace", "Overwrite Sealed File", 12, 111, 132, 20, variant="secondary")
+    add_button(
+        model, "different_folder", "Choose Different Folder",
+        152, 111, 148, 20, variant="primary",
     )
-    _add_control(
-        model, "different_folder", "com.sun.star.awt.UnoControlButtonModel",
-        152, 111, 148, 20, "Choose Different Folder",
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-    )
-    _add_control(
-        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
-        308, 111, 40, 20, "Cancel",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
+    add_button(model, "cancel", "Cancel", 308, 111, 40, 20, variant="secondary")
     _activate_dialog(dialog, model, toolkit, parent)
     selection = {"value": "cancel"}
     dialog.getControl("replace").addActionListener(_listener(
@@ -981,28 +990,22 @@ def choose_sealed_output_conflict(context, frame, sealed_output_path):
 
 def open_information_action(context, frame, title, message, action_label, action_callback):
     """Show a success message with one explicit follow-up action and a close button."""
+    from .ui_components import add_button, add_title, add_heading, add_description, add_text
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, title, width=280, height=126
     )
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 8, 256, 13, "MAJIK SIGNATURE",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+    add_title(
+        model, "brand", "MAJIK SIGNATURE", 12, 8, 256, 13,
+        color=BRAND_ORANGE, font=_font_descriptor(12, True),
     )
-    _add_control(
-        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 27, 256, 56, str(message)[:1200],
-        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    add_description(
+        model, "message", str(message)[:1200], 12, 27, 256, 56,
+        color=INK, VerticalAlign=1,
     )
-    _add_control(
-        model, "action", "com.sun.star.awt.UnoControlButtonModel",
-        12, 94, 176, 18, action_label,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _add_control(
-        model, "close", "com.sun.star.awt.UnoControlButtonModel",
-        208, 94, 60, 18, "Close", DefaultButton=True,
-        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    add_button(model, "action", action_label, 12, 94, 176, 18, variant="secondary")
+    add_button(
+        model, "close", "Close", 208, 94, 60, 18,
+        variant="primary", default=True,
     )
     _activate_dialog(dialog, model, toolkit, parent)
     dialog.getControl("action").addActionListener(
@@ -1062,6 +1065,7 @@ def open_error(
     Unexpected internal errors may request automatic log-folder opening after
     the dialog closes. Expected operation failures leave that action explicit.
     """
+    from .ui_components import add_button, add_title, add_heading, add_description, add_text
     log_path = diagnostic_log_path()
     state = {"open_logs": False, "copy_logs": False}
     dialog = None
@@ -1070,64 +1074,48 @@ def open_error(
         dialog, model, toolkit, parent = _create_dialog(
             context, frame, title, width=290, height=207
         )
-        _add_control(
-            model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 8, 266, 13, "MAJIK SIGNATURE  ·  ERROR REPORT",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
+        add_title(
+            model, "brand", "MAJIK SIGNATURE  ·  ERROR REPORT",
+            12, 8, 266, 13, color=BRAND_ORANGE,
+            font=_font_descriptor(12, True),
         )
-        _add_control(
-            model, "heading", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 27, 266, 12, "WE COULDN'T COMPLETE THIS ACTION",
-            TextColor=INK, FontDescriptor=_font_descriptor(10, True),
+        add_heading(
+            model, "heading", "WE COULDN'T COMPLETE THIS ACTION",
+            12, 27, 266, 12, color=INK, font=_font_descriptor(10, True),
         )
-        _add_control(
-            model, "code", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 42, 266, 13, "ERROR CODE   {}".format(error_code),
-            TextColor=0x9B3426, FontDescriptor=_font_descriptor(10, True),
+        add_text(
+            model, "code", "ERROR CODE   {}".format(error_code),
+            12, 42, 266, 13, role="caption", color=0x9B3426,
+            font=_font_descriptor(10, True),
         )
-        _add_control(
-            model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 59, 266, 32, str(message)[:900],
-            TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+        add_description(
+            model, "message", str(message)[:900], 12, 59, 266, 32,
+            color=INK, VerticalAlign=1,
         )
-        _add_control(
-            model, "technical_heading", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 96, 266, 11, "TECHNICAL EXPLANATION",
-            TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(9, True),
+        add_heading(
+            model, "technical_heading", "TECHNICAL EXPLANATION",
+            12, 96, 266, 11, color=BRAND_ORANGE,
+            font=_font_descriptor(9, True),
         )
-        _add_control(
-            model, "technical", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 109, 266, 40, str(technical_details)[:1100],
-            TextColor=MUTED_INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+        add_description(
+            model, "technical", str(technical_details)[:1100],
+            12, 109, 266, 40, color=MUTED_INK, VerticalAlign=1,
         )
-        _add_control(
-            model, "log_path", "com.sun.star.awt.UnoControlFixedTextModel",
-            12, 153, 266, 20,
-            "DIAGNOSTIC LOG\n{}".format(log_path),
-            TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        add_description(
+            model, "log_path", "DIAGNOSTIC LOG\\n{}".format(log_path),
+            12, 153, 266, 20, color=MUTED_INK,
         )
         if auto_open_log_folder:
-            _add_control(
-                model, "auto_open_note", "com.sun.star.awt.UnoControlFixedTextModel",
-                12, 175, 226, 10,
+            add_description(
+                model, "auto_open_note",
                 "The diagnostics folder will open after you close this message.",
-                TextColor=MUTED_INK,
+                12, 175, 226, 10, color=MUTED_INK,
             )
-        _add_control(
-            model, "open_logs", "com.sun.star.awt.UnoControlButtonModel",
-            12, 184, 92, 16, "Open Log Folder",
-            BackgroundColor=WARM_SURFACE, TextColor=INK,
-        )
-        _add_control(
-            model, "copy_logs", "com.sun.star.awt.UnoControlButtonModel",
-            112, 184, 92, 16, "Copy Log Text",
-            BackgroundColor=WARM_SURFACE, TextColor=INK,
-        )
-        _add_control(
-            model, "close", "com.sun.star.awt.UnoControlButtonModel",
-            224, 184, 54, 16, "Close",
-            DefaultButton=True,
-            BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+        add_button(model, "open_logs", "Open Log Folder", 12, 184, 92, 16, variant="secondary")
+        add_button(model, "copy_logs", "Copy Log Text", 112, 184, 92, 16, variant="secondary")
+        add_button(
+            model, "close", "Close", 224, 184, 54, 16,
+            variant="primary", default=True,
         )
         _activate_dialog(dialog, model, toolkit, parent)
         dialog.getControl("open_logs").addActionListener(
@@ -1254,6 +1242,10 @@ def open_home(
     account_select_callback=None,
 ):
     """Show the Majik command center with one primary action row and stacked utilities."""
+    from .ui_components import (
+        add_button, add_description, add_heading, add_list_item_selector, add_title,
+    )
+
     accounts = list(accounts or [])
     width, height = 302, 282
     dialog, model, toolkit, parent = _create_dialog(
@@ -1262,60 +1254,43 @@ def open_home(
     has_logo = _add_brand_logo(model, context, "brand_logo", 12, 8, 36)
     brand_x = 58 if has_logo else 12
     brand_width = 232 if has_logo else 278
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        brand_x, 12, brand_width, 15, "MAJIK SIGNATURE",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(13, True),
+    add_title(
+        model, "brand", "MAJIK SIGNATURE",
+        brand_x, 12, brand_width, 15, color=BRAND_ORANGE,
+        font=_font_descriptor(13, True),
     )
-    _add_control(
-        model, "tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-        brand_x, 30, brand_width, 12, "Sign. Verify. Trust the Chain.", TextColor=INK,
+    add_description(
+        model, "tagline", "Sign. Verify. Trust the Chain.",
+        brand_x, 30, brand_width, 12, color=INK,
     )
-    _add_control(
-        model, "brand_tagline", "com.sun.star.awt.UnoControlFixedTextModel",
-        brand_x, 43, brand_width, 11, "Just like Majik.", TextColor=BRAND_ORANGE,
-    )
-
-    _add_control(
-        model, "key_selector_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 58, 278, 11, "SELECT AN ACCOUNT",
-        TextColor=INK, FontDescriptor=_font_descriptor(9, True),
+    add_description(
+        model, "brand_tagline", "Just like Majik.",
+        brand_x, 43, brand_width, 11, color=BRAND_ORANGE,
     )
 
-    list_model = model.createInstance("com.sun.star.awt.UnoControlListBoxModel")
-    list_model.setPropertyValue("Name", "accounts")
-    list_model.setPropertyValue("PositionX", 12)
-    list_model.setPropertyValue("PositionY", 72)
-    list_model.setPropertyValue("Width", 278)
-    list_model.setPropertyValue("Height", 44)
-    list_model.setPropertyValue("MultiSelection", False)
-    list_model.setPropertyValue("LineCount", 2)
-    list_model.setPropertyValue(
-        "HelpText",
-        "Choose the local Majik Key used by Sign and Seal.",
+    add_heading(
+        model, "key_selector_label", "SELECT AN ACCOUNT",
+        12, 58, 278, 11, font=_font_descriptor(9, True),
     )
-    list_model.setPropertyValue("BackgroundColor", WARM_SURFACE)
-    list_model.setPropertyValue("TextColor", INK)
-    list_model.setPropertyValue("FontDescriptor", _font_descriptor())
-    list_model.setPropertyValue("Border", 1)
-    _set(list_model, "HighlightColor", HOME_HIGHLIGHT_COLOR)
-    _set(list_model, "HighlightTextColor", HOME_HIGHLIGHT_TEXT_COLOR)
-    apply_dialog_theme(model, list_model)
-    _insert_list_items(list_model, (_home_account_label(item) for item in accounts))
-    model.insertByName("accounts", list_model)
 
-    _add_control(
-        model, "key_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 73, 278, 40,
+    add_list_item_selector(
+        model, "accounts", (_home_account_label(item) for item in accounts),
+        12, 72, 278, max_height=44, max_visible_items=2,
+        help_text="Choose the local Majik Key used by Sign and Seal.",
+        HighlightColor=HOME_HIGHLIGHT_COLOR,
+        HighlightTextColor=HOME_HIGHLIGHT_TEXT_COLOR,
+    )
+
+    add_description(
+        model, "key_empty",
         "No local keys yet. Create or import a Majik Key to enable signing and sealing.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        12, 73, 278, 40,
     )
-    _add_control(
-        model, "status_panel", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 122, 278, 32, status_text or (
+    add_description(
+        model, "status_panel", status_text or (
             "LOCAL SIGNING  ·  PRIVATE KEYS STAY ON THIS DEVICE"
         ),
-        BackgroundColor=WARM_SURFACE, TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        12, 122, 278, 32, BackgroundColor=WARM_SURFACE,
     )
 
     actions = (
@@ -1349,20 +1324,16 @@ def open_home(
         foreground = WHITE if name == "sign_document" and enabled else (
             INK if enabled else MUTED_INK
         )
-        _add_control(
-            model, name, "com.sun.star.awt.UnoControlButtonModel",
-            x, y, button_width, button_height, label,
-            Enabled=enabled,
-            BackgroundColor=background if enabled or primary else WARM_SURFACE,
-            TextColor=foreground,
-            DefaultButton=name == "sign_document",
+        add_button(
+            model, name, label, x, y, button_width, button_height,
+            variant="primary" if name == "sign_document" and enabled else "secondary",
+            enabled=enabled,
+            default=name == "sign_document",
         )
 
-    _add_control(
-        model, "footer", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 260, 278, 11,
-        "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
-        TextColor=MUTED_INK, Align=1,
+    add_description(
+        model, "footer", "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
+        12, 260, 278, 11, Align=1,
     )
 
     try:
