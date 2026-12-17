@@ -31,6 +31,9 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 - The bridge must open SQLCipher and apply the key before running any schema query. A wrong key or corrupt database must fail closed; never fall back to plaintext SQLite.
 - Account rows contain canonical passphrase-encrypted MJKKEY binary data. Do not persist `MajikKeyJSON`, plaintext mnemonics, passphrases, or decrypted private-key material in database columns.
 - Contacts are public-only, but their metadata and public-key records must still remain inside the encrypted database.
+- Standalone MJKKEY exports must retain the account passphrase protection. Lock the in-memory account before serialization.
+- Bulk ZIP exports are not password-encrypted. Include only passphrase-encrypted MJKKEY files for accounts and normalized public contact JSON; tell users that contact details are included and protect the archive accordingly.
+- Write exports to a same-directory private temporary file and commit without overwriting an existing destination. Reject unsafe destination paths and enforce an aggregate export-size limit.
 - The database key is currently derived from the OS machine identifier using SHA-256 and an application-specific domain string. A machine identifier is not a secret and this derivation is not equivalent to a random key protected by the OS credential store. Do not describe it as protection against a local attacker who can read the machine ID.
 - The machine-bound key makes the database dependent on the OS-provided machine identifier. If it changes, the database may become inaccessible; do not silently replace the key or create a new empty database over the existing one.
 - Keep the database and WAL in the user-local application-data directory with restrictive filesystem permissions. Deleting a row or enabling secure-delete does not promise forensic erasure from snapshots, backups, filesystem journals, or SSD wear-leveling.
