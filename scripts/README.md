@@ -25,6 +25,6 @@ Scripts must fail closed on missing build inputs and must never package local se
 
 The Windows build script builds a Windows x86-64 bridge and packages a Windows OXT using the committed `bridge/Cargo.lock`. The package builder can also assemble Linux x86-64 and macOS arm64 OXTs when supplied with the matching prebuilt bridge binary.
 
-The current GitHub Actions workflows do not build an OXT platform matrix. They run Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. The installed-LibreOffice scripts under `tests/integration/` are present but are not run by the current workflows.
+The GitHub Actions workflows run Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. The release-preparation workflow builds a Windows x86-64 OXT when manually dispatched or triggered by a v* tag and uploads the package plus SHA-256 sidecar as an Actions artifact. It does not publish a GitHub Release. Linux/macOS OXT builds and installed-LibreOffice integration jobs are not included. The installed-LibreOffice scripts under tests/integration/ are present but are not run by the current workflows.
 
 See [Project checklist](../CHECKLIST.md) for the remaining OXT automation, installed integration, and release gates.

@@ -1,0 +1,95 @@
+name: Build Windows OXT
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-windows-oxt.yml"
+      - "bridge/**"
+      - "extension/**"
+      - "scripts/build-windows.ps1"
+      - "scripts/package_oxt.py"
+      - "tests/python/**"
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-oxt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-oxt:
+    name: Windows x86-64 OXT
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: Build, test, and package the Windows OXT
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+          .\scripts\build-windows.ps1 -OutputDirectory "dist"
+
+      - name: Verify package and write release summary
+        shell: pwsh
+        run: |
+          $Packages = @(Get-ChildItem -LiteralPath "dist" -Filter "*.oxt" -File)
+          if ($Packages.Count -ne 1) {
+              throw "Expected exactly one Windows OXT package; found $($Packages.Count)."
+          }
+
+          foreach ($Package in $Packages) {
+              $ChecksumPath = $Package.FullName + ".sha256"
+              if (-not (Test-Path -LiteralPath $ChecksumPath -PathType Leaf)) {
+                  throw "Missing SHA-256 sidecar for $($Package.Name)."
+              }
+
+              $ExpectedHash = ((Get-Content -LiteralPath $ChecksumPath -Raw).Trim() -split "\s+")[0]
+              $ActualHash = (Get-FileHash -LiteralPath $Package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              if ($ExpectedHash.ToLowerInvariant() -ne $ActualHash) {
+                  throw "SHA-256 sidecar does not match $($Package.Name)."
+              }
+
+              "### $($Package.Name)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "- Size: $($Package.Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              "- SHA-256: $ActualHash" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Upload Windows OXT and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: majik-signature-windows-x86_64-${{ github.run_number }}
+          path: |
+            dist/*.oxt
+            dist/*.oxt.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: State publication boundary
+        shell: pwsh
+        run: |
+          @(
+            ""
+            "This workflow builds and uploads a Windows x86-64 OXT as a GitHub Actions artifact."
+            "It does not create a GitHub Release, publish a download, or submit to the LibreOffice Extensions catalog."
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

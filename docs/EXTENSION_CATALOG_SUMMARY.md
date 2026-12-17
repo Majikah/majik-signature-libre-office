@@ -86,7 +86,7 @@ Choose the categories that are actually available in the current catalog interfa
 - Documentation: repository README and the user guides linked from it.
 - Issue tracker: https://github.com/Majikah/majik-signature-libre-office/issues
 
-Confirm that these destinations are public, current, and controlled by the project before submission. Do not submit a private development repository as the public source or issue-tracker destination.
+The repository links above currently resolve to private repositories. Create or identify a public source repository/public mirror and a public issue tracker before submission; do not submit a private development repository as the public source or support destination.
 
 ## Publisher note — do not include unless appropriate
 
@@ -102,3 +102,8 @@ Majik Signature for LibreOffice is a third-party extension. It is not built into
 - [ ] Review the Apache-2.0 license and all bundled dependency notices against the current catalog rules.
 - [ ] Prepare screenshots captured from the actual release build.
 - [ ] Ensure the description does not imply LibreOffice endorsement, built-in status, legal notarization, TSA attestation, or independent real-world identity proof.
+
+
+## Initial release platform note
+
+The first planned distributable package is Windows x86-64 only because the OXT bundles a platform-specific Rust bridge executable. Writer and Calc have installed interactive sign/verify confirmation; do not claim Impress or Draw as release-validated without additional installed testing. Linux and macOS packages require matching native bridge builds and separate validation.
