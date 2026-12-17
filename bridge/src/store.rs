@@ -14,9 +14,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 #[cfg(test)]
 use zip::ZipArchive;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::{
     contacts::ContactStore,
@@ -906,7 +906,9 @@ impl AccountStore {
 
         let destination = Path::new(output_path);
         if !destination.is_absolute()
-            || destination.extension().and_then(|value| value.to_str())
+            || destination
+                .extension()
+                .and_then(|value| value.to_str())
                 .map(|value| !value.eq_ignore_ascii_case("zip"))
                 .unwrap_or(true)
         {
@@ -915,11 +917,15 @@ impl AccountStore {
                 "Choose an absolute local destination with a .zip extension.",
             ));
         }
-        let parent = destination.parent().filter(|value| !value.as_os_str().is_empty())
-            .ok_or_else(|| BridgeError::new(
-                "invalid_export_path",
-                "The export destination must be inside an existing local directory.",
-            ))?;
+        let parent = destination
+            .parent()
+            .filter(|value| !value.as_os_str().is_empty())
+            .ok_or_else(|| {
+                BridgeError::new(
+                    "invalid_export_path",
+                    "The export destination must be inside an existing local directory.",
+                )
+            })?;
         let parent_metadata = fs::symlink_metadata(parent).map_err(|_| {
             BridgeError::new(
                 "invalid_export_path",
@@ -959,8 +965,7 @@ impl AccountStore {
                 "A private temporary export file could not be created in the selected directory.",
             )
         })?;
-        let options = SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut archive = ZipWriter::new(temporary.as_file_mut());
 
         if include_accounts {
@@ -987,7 +992,10 @@ impl AccountStore {
                     ));
                 }
                 total_bytes = total_bytes.checked_add(bytes.len()).ok_or_else(|| {
-                    BridgeError::new("data_export_limit", "The export archive exceeds its size limit.")
+                    BridgeError::new(
+                        "data_export_limit",
+                        "The export archive exceeds its size limit.",
+                    )
                 })?;
                 if total_bytes > MAX_EXPORT_TOTAL_BYTES {
                     return Err(BridgeError::new(
@@ -1060,10 +1068,7 @@ impl AccountStore {
                     ));
                 }
 
-                let entry_name = format!(
-                    "contacts/{}.json",
-                    URL_SAFE_NO_PAD.encode(id.as_bytes())
-                );
+                let entry_name = format!("contacts/{}.json", URL_SAFE_NO_PAD.encode(id.as_bytes()));
                 archive.start_file(&entry_name, options).map_err(|_| {
                     BridgeError::new(
                         "data_export_failed",
@@ -1357,7 +1362,10 @@ mod tests {
         let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         assert!(store.list().is_empty());
         assert!(store.selected_fingerprint().is_none());
-        assert!(directory.path().join("test-majik-signature.sqlite3").exists());
+        assert!(directory
+            .path()
+            .join("test-majik-signature.sqlite3")
+            .exists());
     }
 
     #[test]
@@ -1528,7 +1536,11 @@ mod tests {
         let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         store.insert(account).expect("insert account");
         assert!(
-            store.accounts.get(&fingerprint).expect("account").is_unlocked(),
+            store
+                .accounts
+                .get(&fingerprint)
+                .expect("account")
+                .is_unlocked(),
             "new account should start unlocked in memory"
         );
 
@@ -1538,7 +1550,11 @@ mod tests {
             .expect("export keys");
         assert_eq!(result["accounts_exported"], 1);
         assert_eq!(result["contacts_exported"], 0);
-        assert!(store.accounts.get(&fingerprint).expect("account").is_locked());
+        assert!(store
+            .accounts
+            .get(&fingerprint)
+            .expect("account")
+            .is_locked());
 
         let file = File::open(&archive_path).expect("open archive");
         let mut archive = ZipArchive::new(file).expect("parse ZIP");
@@ -1600,7 +1616,10 @@ mod tests {
 
         let archive_path = directory.path().join("contacts-only.zip");
         let result = store
-            .export_data("contacts", archive_path.to_str().expect("UTF-8 archive path"))
+            .export_data(
+                "contacts",
+                archive_path.to_str().expect("UTF-8 archive path"),
+            )
             .expect("export contacts");
         assert_eq!(result["accounts_exported"], 0);
         assert_eq!(result["contacts_exported"], 1);
