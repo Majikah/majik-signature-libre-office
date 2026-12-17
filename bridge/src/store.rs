@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 
@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
+#[cfg(test)]
+use std::path::PathBuf;
 #[cfg(test)]
 use zip::ZipArchive;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
