@@ -672,15 +672,31 @@ def can_seal_active_writer_document(frame, client):
         _validate_selected_signature_sidecar(sidecar_path)
 
         listing = client.request("account_list")
+        accounts = listing.get("accounts") or []
         fingerprint = str(listing.get("selected_fingerprint") or "")
         account = next(
             (
-                item for item in (listing.get("accounts") or [])
+                item for item in accounts
                 if str(item.get("fingerprint") or "") == fingerprint
             ),
             None,
         )
-        if not fingerprint or account is None or account.get("locked"):
+        inspection = client.request(
+            "inspect_document_detached", sidecar_path=sidecar_path
+        )
+        if (
+            inspection.get("can_be_sealed") is not True
+            or inspection.get("is_sealed") is True
+            or int(inspection.get("pending_signer_count") or 0) != 0
+        ):
+            return False
+
+        # A sealable sidecar remains actionable without a local account: dispatch
+        # opens the account manager so the issuer key can be imported or restored.
+        # The seal operation itself still enforces the issuer fingerprint.
+        if not accounts or not fingerprint or account is None:
+            return True
+        if account.get("locked"):
             return False
 
         readiness = client.request(
@@ -692,15 +708,7 @@ def can_seal_active_writer_document(frame, client):
         ):
             return False
 
-        inspection = client.request(
-            "inspect_document_detached", sidecar_path=sidecar_path
-        )
-        return (
-            inspection.get("can_be_sealed") is True
-            and inspection.get("is_sealed") is not True
-            and str(inspection.get("issuer_signer_id") or "") == fingerprint
-            and int(inspection.get("pending_signer_count") or 0) == 0
-        )
+        return str(inspection.get("issuer_signer_id") or "") == fingerprint
     except Exception:
         return False
 
