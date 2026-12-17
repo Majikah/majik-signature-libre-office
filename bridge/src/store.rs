@@ -1197,7 +1197,10 @@ mod tests {
 
         let store =
             AccountStore::open(directory.path().to_path_buf()).expect("migrate legacy binary");
-        assert!(!legacy_path.exists(), "legacy binary removed after database commit");
+        assert!(
+            !legacy_path.exists(),
+            "legacy binary removed after database commit"
+        );
         assert!(store
             .accounts
             .get(&fingerprint)
