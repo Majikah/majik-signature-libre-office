@@ -79,6 +79,10 @@ pub(crate) enum Operation {
         fingerprint: String,
         format: String,
     },
+    DataExport {
+        scope: String,
+        output_path: String,
+    },
     AccountRemove {
         fingerprint: String,
     },
@@ -317,6 +321,9 @@ pub(crate) fn dispatch(
                 fingerprint,
                 format,
             } => store.export(&fingerprint, &format),
+            Operation::DataExport { scope, output_path } => {
+                store.export_data(&scope, &output_path)
+            }
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
@@ -748,7 +755,8 @@ fn capabilities() -> Value {
         "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
         "supported_document_modules": ["writer", "calc", "impress", "draw"],
-        "account_storage": "encrypted_account_json_in_user_data_directory",
+        "account_storage": "sqlcipher_database_with_passphrase_encrypted_mjkkey_blobs",
+        "data_export": true,
         "secrets_transport": "stdin_jsonl_only"
     })
 }
