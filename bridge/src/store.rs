@@ -98,17 +98,21 @@ impl AccountStore {
     fn load_accounts(connection: &SharedConnection) -> Result<BTreeMap<String, MajikKey>, BridgeError> {
         let guard = lock_connection(connection)?;
         let mut statement = guard
-            .prepare("SELECT fingerprint, mjkey FROM accounts ORDER BY rowid")
+            .prepare("SELECT account_id, fingerprint, mjkey FROM accounts ORDER BY rowid")
             .map_err(|_| account_database_error())?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                ))
             })
             .map_err(|_| account_database_error())?;
 
         let mut accounts = BTreeMap::new();
         for row in rows {
-            let (fingerprint, bytes) = row.map_err(|_| account_database_error())?;
+            let (account_id, fingerprint, bytes) = row.map_err(|_| account_database_error())?;
             if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_FILE_BYTES {
                 return Err(BridgeError::new(
                     "account_storage_invalid",
@@ -121,7 +125,7 @@ impl AccountStore {
                     "An encrypted MJKKEY account record failed validation and was not loaded.",
                 )
             })?;
-            if account.fingerprint() != fingerprint {
+            if account.id() != account_id || account.fingerprint() != fingerprint {
                 return Err(BridgeError::new(
                     "account_storage_invalid",
                     "An encrypted MJKKEY account record does not match its database identity.",
