@@ -7,6 +7,7 @@ to the local Rust bridge; no key derivation or cryptographic processing occurs i
 import base64
 import os
 import secrets
+import stat
 
 from .bridge_client import BridgeError, BridgeRemoteError
 from .ui import (
@@ -26,7 +27,7 @@ from .ui import (
     open_error,
     open_information_action,
 )
-from .uno_helpers import log_diagnostic, log_exception, open_directory, stable_error_code
+from .uno_helpers import log_diagnostic, log_exception, stable_error_code
 
 
 from .ui_components import (
@@ -35,6 +36,7 @@ from .ui_components import (
 
 
 MAX_IMPORT_BYTES = 32 * 1024 * 1024
+MAX_KEY_EXPORT_BYTES = 32 * 1024 * 1024
 
 
 def choose_confirmation_positions(words, rng=None):
@@ -612,6 +614,204 @@ def _confirm_typed_phrase(context, frame, title, expected, instructions):
     return confirmed
 
 
+def _choose_export_path(context, title, filter_label, pattern, default_name, extension):
+    """Ask LibreOffice for a local export destination and normalize its extension."""
+    if context is None:
+        return None
+    import uno
+
+    picker = context.ServiceManager.createInstanceWithContext(
+        "com.sun.star.ui.dialogs.FilePicker", context
+    )
+    try:
+        picker.initialize((uno.getConstantByName(
+            "com.sun.star.ui.dialogs.TemplateDescription.FILESAVE_SIMPLE"
+        ),))
+        picker.setTitle(title)
+        picker.appendFilter(filter_label, pattern)
+        picker.appendFilter("All files", "*")
+        picker.setDefaultName(default_name)
+        if picker.execute() != 1:
+            return None
+        try:
+            urls = list(picker.getSelectedFiles())
+        except Exception:
+            urls = list(picker.getFiles())
+        if not urls:
+            return None
+        path = uno.fileUrlToSystemPath(urls[0])
+        if not os.path.isabs(path):
+            raise ValueError("Choose an absolute local file path for the export.")
+        if not path.lower().endswith(extension):
+            path += extension
+        return path
+    finally:
+        try:
+            picker.dispose()
+        except Exception:
+            pass
+
+
+def _write_new_binary(path, data, extension=".mjkkey"):
+    """Create a binary export exclusively, with private permissions and no overwrite."""
+    if not path.lower().endswith(extension):
+        path += extension
+    parent = os.path.dirname(os.path.abspath(path))
+    parent_stat = os.lstat(parent)
+    if stat.S_ISLNK(parent_stat.st_mode) or not stat.S_ISDIR(parent_stat.st_mode):
+        raise ValueError("Choose a real local folder for the key export.")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as destination:
+            destination.write(data)
+            destination.flush()
+            os.fsync(destination.fileno())
+    except Exception:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def _export_scope_dialog(context, frame):
+    """Choose which SQLCipher-backed records should be included in a backup ZIP."""
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Export Majik Signature data", width=370, height=158
+    )
+    add_heading(
+        model, "brand", "EXPORT PORTABLE BACKUP",
+        12, 9, 346, 16, color=BRAND_ORANGE,
+    )
+    add_description(
+        model, "details",
+        "MJKKEY entries remain protected by each account's existing passphrase. "
+        "Contact records are public identity data. The ZIP itself is not password-encrypted.",
+        12, 32, 346, 42, color=INK,
+    )
+    buttons = (
+        ("all", "All data", 12, 105, 82),
+        ("keys", "Keys only", 100, 105, 82),
+        ("contacts", "Contacts only", 188, 105, 96),
+        ("cancel", "Cancel", 290, 105, 68),
+    )
+    state = {"scope": None}
+    for scope, label, x, y, width in buttons:
+        add_button(
+            model, scope, label, x, y, width, 20,
+            variant="primary" if scope == "all" else "secondary",
+            default=scope == "all",
+        )
+    _activate_dialog(dialog, model, toolkit, parent)
+    for scope, _, _, _, _ in buttons:
+        dialog.getControl(scope).addActionListener(
+            _listener(
+                dialog,
+                lambda selected=scope: state.update(scope=None if selected == "cancel" else selected),
+                context,
+                frame,
+                "data export scope {}".format(scope),
+            )
+        )
+    try:
+        dialog.execute()
+        return state["scope"]
+    finally:
+        dialog.dispose()
+
+
+def _export_selected_key(context, frame, client, account):
+    """Export one key as its passphrase-protected MJKKEY binary container."""
+    fingerprint = str(account.get("fingerprint") or "")
+    if not fingerprint:
+        _show(context, frame, "Key unavailable", "The selected account has no valid fingerprint.")
+        return False
+    default_name = "majik-key-{}.mjkkey".format(fingerprint[:12])
+    path = _choose_export_path(
+        context,
+        "Export encrypted Majik Key",
+        "Majik Key binary container",
+        "*.mjkkey",
+        default_name,
+        ".mjkkey",
+    )
+    if not path:
+        return False
+
+    result = client.request("account_export", fingerprint=fingerprint, format="mjkkey")
+    if not result.get("locked_after_export"):
+        raise BridgeError(
+            "account_export_not_locked",
+            "The key was exported, but the bridge did not confirm that its in-memory account is locked.",
+        )
+    encoded = str(result.get("data_base64") or "")
+    try:
+        data = bytearray(base64.b64decode(encoded, validate=True))
+    except Exception as error:
+        raise BridgeError(
+            "account_export_invalid",
+            "The Rust bridge returned an invalid MJKKEY binary export.",
+        ) from error
+    try:
+        if not data or len(data) > MAX_KEY_EXPORT_BYTES or not data.startswith(b"MJKKEY"):
+            raise BridgeError(
+                "account_export_invalid",
+                "The exported MJKKEY file is empty, oversized, or has an invalid binary header.",
+            )
+        saved_path = _write_new_binary(path, data)
+    finally:
+        for index in range(len(data)):
+            data[index] = 0
+
+    _show(
+        context,
+        frame,
+        "Majik Key exported",
+        "The encrypted MJKKEY file was saved to:\n{}\n\n"
+        "This account is now locked in LibreOffice. Use its existing passphrase when importing or unlocking it."
+        .format(saved_path),
+    )
+    return True
+
+
+def _export_data_archive(context, frame, client):
+    """Export all data, keys only, or contacts only into a ZIP backup."""
+    scope = _export_scope_dialog(context, frame)
+    if scope is None:
+        return False
+    default_name = "majik-signature-{}-backup.zip".format(scope)
+    path = _choose_export_path(
+        context,
+        "Export Majik Signature backup",
+        "Majik Signature backup archive",
+        "*.zip",
+        default_name,
+        ".zip",
+    )
+    if not path:
+        return False
+
+    result = client.request("data_export", scope=scope, output_path=path)
+    _show(
+        context,
+        frame,
+        "Majik Signature data exported",
+        "The {} backup was saved to:\n{}\n\n"
+        "Keys exported: {}\nContacts exported: {}\n\n"
+        "Any exported MJKKEY account must be unlocked with its existing passphrase."
+        .format(
+            scope,
+            result.get("path") or path,
+            result.get("accounts_exported", 0),
+            result.get("contacts_exported", 0),
+        ),
+    )
+    return True
+
+
 def _manager_dialog(context, frame, accounts, selected_fingerprint):
     """Show searchable local keys and their account-management actions."""
     width, height = 390, 276
@@ -624,7 +824,7 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     )
     add_description(
         model, "subtitle",
-        "Manage encrypted local keys. Select a key to view its name and available actions.",
+        "Manage your keys and export portable backups of keys and trusted contacts.",
         12, 26, 366, 12, color=INK,
     )
     add_heading(
@@ -671,12 +871,13 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         ("refresh", "Refresh", 292, 166, 56),
         ("unlock", "Unlock", 12, 192, 46),
         ("lock", "Lock", 12, 192, 46),
-        ("delete", "Delete Key", 68, 192, 66),
-        ("delete_all", "Delete All Keys", 140, 192, 82),
-        ("open_directory", "Open Key Directory", 228, 192, 150),
+        ("export_key", "Export Key", 62, 192, 70),
+        ("delete", "Delete Key", 136, 192, 66),
+        ("delete_all", "Delete All Keys", 206, 192, 86),
+        ("export_data", "Export Data…", 298, 192, 80),
     )
     state = {"action": "close"}
-    requires_account = {"select", "unlock", "lock", "delete", "rename"}
+    requires_account = {"select", "unlock", "lock", "delete", "rename", "export_key"}
     for name, label, x, y, button_width in actions:
         enabled = bool(accounts) if name in requires_account or name == "delete_all" else True
         add_button(
@@ -686,8 +887,8 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
         )
     add_description(
         model, "uninstall_note",
-        "Keys are stored separately from the extension. They remain on this device when the extension is removed.",
-        12, 218, 300, 25,
+        "Export a backup before moving to another device or removing this installation.",
+        12, 218, 366, 25,
     )
     add_button(
         model, "close", "Done", 322, 248, 56, 18,
@@ -770,33 +971,6 @@ def open_account_manager(context, frame, client):
         if action in ("close", None):
             return
 
-        if action == "open_directory":
-            directory = result.get("storage_directory")
-            if not directory:
-                _show(
-                    context, frame, "Key directory unavailable",
-                    "This bridge version did not provide the local key directory path.",
-                )
-                continue
-            try:
-                opened = open_directory(directory)
-                _show(
-                    context, frame, "Key Directory Opened",
-                    "{}\n\nNew local keys are stored here as passphrase-encrypted .mjkkey files. "
-                    "Older encrypted JSON account files remain readable and migrate after a validated binary replacement is written. "
-                    "Uninstalling the extension does not remove this directory.".format(opened),
-                )
-            except Exception as error:
-                log_exception("key_directory.open_failed", error)
-                open_error(
-                    context, frame, "Could not open key directory",
-                    stable_error_code("ui", "key_directory_open_failed"),
-                    "The local encrypted key directory could not be opened.",
-                    "The path is obtained directly from the Rust bridge's account store. "
-                    "No key data was changed.",
-                )
-            continue
-
         if action == "delete_all":
             if not accounts:
                 continue
@@ -838,6 +1012,15 @@ def open_account_manager(context, frame, client):
 
         account = accounts[selected_index] if 0 <= selected_index < len(accounts) else None
         try:
+            if action == "export_data":
+                try:
+                    _export_data_archive(context, frame, client)
+                except BridgeError:
+                    raise
+                except Exception as error:
+                    log_exception("account.manager.data_export_failed", error)
+                    _show(context, frame, "Could not export data", str(error))
+                continue
             if action == "refresh":
                 continue
             if action == "create":
@@ -853,11 +1036,19 @@ def open_account_manager(context, frame, client):
                 imported = _import_account(context, frame, client)
                 log_diagnostic("account.manager.import.complete imported={}".format(imported))
                 continue
-            if action in ("select", "unlock", "lock", "delete", "rename") and account is None:
+            if action in ("select", "unlock", "lock", "delete", "rename", "export_key") and account is None:
                 _show(context, frame, "Select an account", "Choose an account from the list first.")
                 continue
             fingerprint = account.get("fingerprint")
-            if action == "rename":
+            if action == "export_key":
+                try:
+                    _export_selected_key(context, frame, client, account)
+                except BridgeError:
+                    raise
+                except Exception as error:
+                    log_exception("account.manager.single_key_export_failed", error)
+                    _show(context, frame, "Could not export Majik Key", str(error))
+            elif action == "rename":
                 current_label = str(account.get("label") or "")
                 values = _form(
                     context, frame, "Rename Majik Key",
