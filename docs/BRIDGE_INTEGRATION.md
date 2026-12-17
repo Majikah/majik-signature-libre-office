@@ -55,7 +55,17 @@ Passphrases, recovery phrases, and encoded backup payloads are sent only in JSON
 
 Python cannot guarantee complete memory zeroization: JSON encoding/decoding, UNO edit controls, immutable Python strings, and interpreter copies may retain data until reclaimed. The UI minimizes references, clears mutable buffers and form dictionaries, and does not persist recovery phrases or passphrases. Rust owns key derivation, encrypted persistence, and private-key lifecycle.
 
-No passphrase is stored in UNO configuration or extension files. The bridge stores passphrase-encrypted account vaults under the user's local application-data directory. POSIX account directories/files receive restrictive permissions; Windows inherits the user-local directory ACL and the project does not claim custom Windows ACL management.
+No passphrase or database key is stored in UNO configuration or extension files. The bridge owns one SQLCipher connection under the user's local application-data directory. It stores canonical passphrase-encrypted MJKKEY binary bytes in the accounts BLOB column and validated public-only contact records in the contacts table. Account, contact, and application-state persistence all use the same connection.
+
+The database key is derived in Rust from the machine identifier returned by `machine-uid`, SHA-256, and the application-specific domain `majikah-signature-libreoffice-sqlcipher-v1`. The key never crosses JSONL IPC and is not exposed to Python. This follows the derivation pattern in Majik Signature Desktop, but a machine identifier is not a secret: a local attacker who can read it can reproduce the key. Changing or replacing the machine identifier can make the database inaccessible. Stronger at-rest protection would require a random database key protected by an OS credential store; that integration is not included in this change.
+
+The database is opened and keyed before schema access, and a wrong key or corrupt database fails closed. WAL and secure-delete are enabled. POSIX database directories/files receive 0700/0600 permissions; on Windows, the database inherits the user-local directory ACL and the project does not claim custom Windows ACL management.
+
+On first open, the bridge validates and migrates legacy `.mjkkey`, `.mjkey`, encrypted account JSON, and trusted-contact JSON files. It commits a validated record to SQLCipher and verifies the stored identity before deleting its legacy source. If a process stops between commit and cleanup, the next startup recognizes the database row and resumes cleanup.
+
+## Database build requirements
+
+The bridge enables `rusqlite 0.44` with `bundled-sqlcipher-vendored-openssl`, plus `machine-uid`, `sha2`, and `hex`. SQLCipher and its vendored OpenSSL dependency are built into each native bridge binary; users do not need a separately installed SQLite or OpenSSL runtime.
 
 ## Packaging status
 
