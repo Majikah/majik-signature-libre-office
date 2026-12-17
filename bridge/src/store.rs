@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -12,7 +12,9 @@ use majik_key::{KeyId, MajikKey};
 use rusqlite::params;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
 use zeroize::Zeroizing;
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
     contacts::ContactStore,
@@ -25,6 +27,8 @@ const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
 const REQUIRED_SIGNING_KEYS: [KeyId; 2] = [KeyId::Ed25519, KeyId::MlDsa87];
 const MAX_UNLOCK_ATTEMPTS: u8 = 25;
+const MAX_EXPORT_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+const MAX_EXPORT_RECORDS: usize = 512;
 const DATABASE_KEY_DOMAIN: &[u8] = b"majikah-signature-libreoffice-sqlcipher-v1";
 
 /// Owns locked-at-rest Majik Key binary snapshots and in-memory account objects for one bridge
@@ -864,7 +868,9 @@ impl AccountStore {
                 }))
             }
             "mjkkey" => {
-                // The upstream MJKKEY serializer locks the source account before export.
+                // Lock explicitly before serialization; the SDK serializer also enforces this
+                // invariant, but the bridge must not rely on UI lock-state checks.
+                account.lock();
                 let bytes = Zeroizing::new(account.to_mjkkey().map_err(|_| {
                     BridgeError::new(
                         "account_export_failed",
@@ -882,6 +888,268 @@ impl AccountStore {
                 "Only encrypted account JSON and MJKKEY export are supported.",
             )),
         }
+    }
+
+    /// Export selected or all account/contact records into a portable ZIP archive.
+    ///
+    /// Account entries are canonical, individually passphrase-protected MJKKEY binaries.
+    /// Contact entries are normalized public-only Majik Contact JSON. The ZIP itself is not
+    /// encrypted; its key entries retain their existing account passphrase protection.
+    pub(crate) fn export_data(
+        &mut self,
+        scope: &str,
+        output_path: &str,
+    ) -> Result<Value, BridgeError> {
+        let include_accounts = matches!(scope, "all" | "keys");
+        let include_contacts = matches!(scope, "all" | "contacts");
+        if !include_accounts && !include_contacts {
+            return Err(BridgeError::new(
+                "unsupported_export_scope",
+                "Choose all, keys, or contacts as the export scope.",
+            ));
+        }
+
+        let destination = Path::new(output_path);
+        if !destination.is_absolute()
+            || destination.extension().and_then(|value| value.to_str())
+                .map(|value| !value.eq_ignore_ascii_case("zip"))
+                .unwrap_or(true)
+        {
+            return Err(BridgeError::new(
+                "invalid_export_path",
+                "Choose an absolute local destination with a .zip extension.",
+            ));
+        }
+        let parent = destination.parent().filter(|value| !value.as_os_str().is_empty())
+            .ok_or_else(|| BridgeError::new(
+                "invalid_export_path",
+                "The export destination must be inside an existing local directory.",
+            ))?;
+        let parent_metadata = fs::symlink_metadata(parent).map_err(|_| {
+            BridgeError::new(
+                "invalid_export_path",
+                "The export destination directory does not exist or cannot be accessed.",
+            )
+        })?;
+        if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
+            return Err(BridgeError::new(
+                "invalid_export_path",
+                "The export destination must be inside a real directory, not a symbolic link.",
+            ));
+        }
+        match fs::symlink_metadata(destination) {
+            Ok(_) => {
+                return Err(BridgeError::new(
+                    "export_destination_exists",
+                    "The selected export file already exists. Choose a new filename; existing files are never overwritten.",
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {
+                return Err(BridgeError::new(
+                    "export_destination_unavailable",
+                    "The selected export destination could not be checked safely.",
+                ));
+            }
+        }
+
+        let mut archive_accounts = Vec::new();
+        let mut archive_contacts = Vec::new();
+        let mut total_bytes = 0usize;
+        let mut record_count = 0usize;
+
+        let mut temporary = NamedTempFile::new_in(parent).map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "A private temporary export file could not be created in the selected directory.",
+            )
+        })?;
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated);
+        let mut archive = ZipWriter::new(temporary.as_file_mut());
+
+        if include_accounts {
+            for (fingerprint, account) in self.accounts.iter_mut() {
+                if record_count >= MAX_EXPORT_RECORDS {
+                    return Err(BridgeError::new(
+                        "data_export_limit",
+                        "The backup contains too many records to export safely in one archive.",
+                    ));
+                }
+
+                // Every exported key must be locked, including a key unlocked in this session.
+                account.lock();
+                let bytes = Zeroizing::new(account.to_mjkkey().map_err(|_| {
+                    BridgeError::new(
+                        "account_export_failed",
+                        "An encrypted MJKKEY account could not be serialized for backup.",
+                    )
+                })?);
+                if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_FILE_BYTES {
+                    return Err(BridgeError::new(
+                        "account_export_failed",
+                        "An encrypted MJKKEY account is empty or exceeds its 32 MiB export limit.",
+                    ));
+                }
+                total_bytes = total_bytes.checked_add(bytes.len()).ok_or_else(|| {
+                    BridgeError::new("data_export_limit", "The export archive exceeds its size limit.")
+                })?;
+                if total_bytes > MAX_EXPORT_TOTAL_BYTES {
+                    return Err(BridgeError::new(
+                        "data_export_limit",
+                        "The combined export exceeds the 256 MiB uncompressed archive limit.",
+                    ));
+                }
+
+                let entry_name = format!(
+                    "keys/{}.mjkkey",
+                    URL_SAFE_NO_PAD.encode(fingerprint.as_bytes())
+                );
+                archive.start_file(&entry_name, options).map_err(|_| {
+                    BridgeError::new(
+                        "data_export_failed",
+                        "The MJKKEY archive entry could not be created.",
+                    )
+                })?;
+                archive.write_all(bytes.as_slice()).map_err(|_| {
+                    BridgeError::new(
+                        "data_export_failed",
+                        "The MJKKEY archive entry could not be written.",
+                    )
+                })?;
+
+                let summary = account_summary(account);
+                archive_accounts.push(json!({
+                    "account_id": account.id().to_string(),
+                    "fingerprint": fingerprint,
+                    "label": summary.get("label").and_then(Value::as_str).unwrap_or("Majik Key"),
+                    "file": entry_name
+                }));
+                record_count += 1;
+            }
+        }
+
+        if include_contacts {
+            for contact in self.contacts_list() {
+                if record_count >= MAX_EXPORT_RECORDS {
+                    return Err(BridgeError::new(
+                        "data_export_limit",
+                        "The backup contains too many records to export safely in one archive.",
+                    ));
+                }
+                let id = contact.get("id").and_then(Value::as_str).ok_or_else(|| {
+                    BridgeError::new(
+                        "contact_export_failed",
+                        "A trusted contact did not contain a valid identifier.",
+                    )
+                })?;
+                let fingerprint = contact
+                    .get("fingerprint")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let data = self.contacts.export(id)?;
+                let bytes = data.as_bytes();
+                if bytes.is_empty() || bytes.len() > MAX_CONTACT_JSON_BYTES {
+                    return Err(BridgeError::new(
+                        "contact_export_failed",
+                        "A trusted contact is empty or exceeds its 16 MiB export limit.",
+                    ));
+                }
+                total_bytes = total_bytes.checked_add(bytes.len()).ok_or_else(|| {
+                    BridgeError::new("data_export_limit", "The export archive exceeds its size limit.")
+                })?;
+                if total_bytes > MAX_EXPORT_TOTAL_BYTES {
+                    return Err(BridgeError::new(
+                        "data_export_limit",
+                        "The combined export exceeds the 256 MiB uncompressed archive limit.",
+                    ));
+                }
+
+                let entry_name = format!(
+                    "contacts/{}.json",
+                    URL_SAFE_NO_PAD.encode(id.as_bytes())
+                );
+                archive.start_file(&entry_name, options).map_err(|_| {
+                    BridgeError::new(
+                        "data_export_failed",
+                        "The contact archive entry could not be created.",
+                    )
+                })?;
+                archive.write_all(bytes).map_err(|_| {
+                    BridgeError::new(
+                        "data_export_failed",
+                        "The contact archive entry could not be written.",
+                    )
+                })?;
+                archive_contacts.push(json!({
+                    "id": id,
+                    "fingerprint": fingerprint,
+                    "label": contact.get("label").and_then(Value::as_str).unwrap_or("Trusted signer"),
+                    "file": entry_name
+                }));
+                record_count += 1;
+            }
+        }
+
+        if record_count == 0 {
+            return Err(BridgeError::new(
+                "nothing_to_export",
+                "There are no local keys or contacts in the selected export category.",
+            ));
+        }
+
+        let manifest = json!({
+            "format": "application/vnd.majikah.signature-backup",
+            "schema_version": 1,
+            "scope": scope,
+            "accounts": archive_accounts,
+            "contacts": archive_contacts
+        });
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "The backup manifest could not be serialized.",
+            )
+        })?;
+        archive.start_file("manifest.json", options).map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "The backup manifest entry could not be created.",
+            )
+        })?;
+        archive.write_all(&manifest_bytes).map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "The backup manifest could not be written.",
+            )
+        })?;
+        archive.finish().map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "The backup archive could not be finalized.",
+            )
+        })?;
+        temporary.as_file().sync_all().map_err(|_| {
+            BridgeError::new(
+                "data_export_failed",
+                "The backup archive could not be synchronized to disk.",
+            )
+        })?;
+        temporary.persist_noclobber(destination).map_err(|_| {
+            BridgeError::new(
+                "export_destination_exists",
+                "The destination could not be committed without overwriting an existing file. Choose a new filename.",
+            )
+        })?;
+
+        Ok(json!({
+            "exported": true,
+            "scope": scope,
+            "path": destination.to_string_lossy(),
+            "accounts_exported": manifest["accounts"].as_array().map(Vec::len).unwrap_or(0),
+            "contacts_exported": manifest["contacts"].as_array().map(Vec::len).unwrap_or(0),
+            "format": "application/zip"
+        }))
     }
 
     /// Rename an account without unlocking it and persist the updated binary vault.
@@ -1252,6 +1520,54 @@ mod tests {
             .expect("correct passphrase unlocks account");
         assert_eq!(unlocked["locked"], false);
         assert!(!store.failed_unlock_attempts.contains_key(&fingerprint));
+    }
+
+    #[test]
+    fn bulk_key_export_writes_locked_mjkkey_archive_and_never_overwrites() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let account = sample_account("Exportable key");
+        let fingerprint = account.fingerprint().to_string();
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        store.insert(account).expect("insert account");
+        assert!(
+            store.accounts.get(&fingerprint).expect("account").is_unlocked(),
+            "new account should start unlocked in memory"
+        );
+
+        let archive_path = directory.path().join("keys-only.zip");
+        let result = store
+            .export_data("keys", archive_path.to_str().expect("UTF-8 archive path"))
+            .expect("export keys");
+        assert_eq!(result["accounts_exported"], 1);
+        assert_eq!(result["contacts_exported"], 0);
+        assert!(store.accounts.get(&fingerprint).expect("account").is_locked());
+
+        let file = File::open(&archive_path).expect("open archive");
+        let mut archive = ZipArchive::new(file).expect("parse ZIP");
+        let mut manifest_file = archive.by_name("manifest.json").expect("manifest");
+        let mut manifest_text = String::new();
+        manifest_file
+            .read_to_string(&mut manifest_text)
+            .expect("read manifest");
+        let manifest: Value = serde_json::from_str(&manifest_text).expect("parse manifest");
+        let entry_name = manifest["accounts"][0]["file"]
+            .as_str()
+            .expect("account entry name")
+            .to_owned();
+        drop(manifest_file);
+
+        let mut key_file = archive.by_name(&entry_name).expect("MJKKEY entry");
+        let mut bytes = Vec::new();
+        key_file.read_to_end(&mut bytes).expect("read MJKKEY");
+        assert!(bytes.starts_with(b"MJKKEY"));
+        let exported = MajikKey::from_mjkkey(&bytes).expect("parse exported MJKKEY");
+        assert_eq!(exported.fingerprint(), fingerprint);
+        assert!(exported.is_locked());
+
+        let error = store
+            .export_data("keys", archive_path.to_str().expect("UTF-8 archive path"))
+            .expect_err("existing export destination must never be overwritten");
+        assert_eq!(error.code, "export_destination_exists");
     }
 
     #[test]
