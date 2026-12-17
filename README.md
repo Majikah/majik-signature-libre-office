@@ -79,6 +79,8 @@ See the complete [How to Use Guide](./docs/USER_GUIDE.md) for key onboarding, tr
 - [Windows local build](./docs/BUILDING_ON_WINDOWS.md) — build a Windows x86-64 OXT from source.
 - [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, typography, adaptive appearance, and UI constraints.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — publication preparation and release checklist.
+- [Release readiness](./docs/RELEASE_READINESS.md) — first-release scope, evidence, blockers, and final release sequence.
+- [Changelog](./CHANGELOG.md) — user-facing changes for version 1.0.0.
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
 
