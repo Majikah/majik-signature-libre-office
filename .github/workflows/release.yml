@@ -4,6 +4,13 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub Release. Leave unchecked for a full build-and-sign dry run."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +24,7 @@ jobs:
     name: Build Windows x64 bridge
     runs-on: windows-latest
     steps:
-      - name: Check out tagged source
+      - name: Check out source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
@@ -53,7 +60,7 @@ jobs:
     name: Build Linux x64 bridge
     runs-on: ubuntu-latest
     steps:
-      - name: Check out tagged source
+      - name: Check out source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
@@ -86,7 +93,7 @@ jobs:
           retention-days: 7
 
   publish-release:
-    name: Assemble, sign, and publish universal OXT
+    name: Assemble, sign, and optionally publish universal OXT
     permissions:
       contents: write
     needs:
@@ -95,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release-signing
     steps:
-      - name: Check out the exact tagged source
+      - name: Check out the exact source
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
@@ -116,6 +123,15 @@ jobs:
 
       - name: Install release tooling
         run: npm ci
+
+      - name: Read extension version from metadata
+        shell: pwsh
+        run: |
+          $version = python -c "import xml.etree.ElementTree as ET; r=ET.parse('extension/description.xml').getroot(); n={'d':'http://openoffice.org/extensions/description/2006'}; print(r.find('d:version', n).get('value'))"
+          if (-not $version -or $version -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid extension version in extension/description.xml: $version"
+          }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Download Windows bridge
         uses: actions/download-artifact@v4
@@ -138,30 +154,36 @@ jobs:
 
       - name: Build and validate the universal OXT
         shell: pwsh
-        run: ./scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory dist
+        run: ./scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory release-staging
 
       - name: Generate SPDX SBOM and report
-        run: npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory dist
+        run: npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory release-staging
 
       - name: Finalize and sign release assets
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish_release }}
           MAJIK_RELEASE_KEY_JSON_BASE64: ${{ secrets.MAJIK_RELEASE_KEY_JSON_BASE64 }}
           MAJIK_RELEASE_KEY_PASSPHRASE: ${{ secrets.MAJIK_RELEASE_KEY_PASSPHRASE }}
         run: npm run release:finalize
 
+      - name: Upload versioned release staging folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: libreoffice-oxt-release-${{ env.RELEASE_VERSION }}
+          path: release-staging/${{ env.RELEASE_VERSION }}/*
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.publish_release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Majik Signature for LibreOffice ${{ github.ref_name }}
+          tag_name: v${{ env.RELEASE_VERSION }}
+          name: Majik Signature for LibreOffice v${{ env.RELEASE_VERSION }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            dist/*.oxt
-            dist/*.sha256
-            dist/SBOM.spdx.json
-            dist/SBOM_REPORT.md
-            dist/release-manifest.json
-            dist/SHA256SUMS.txt
-            dist/MAJIK-SIGNATURE.mjksmap
+            release-staging/${{ env.RELEASE_VERSION }}/*
