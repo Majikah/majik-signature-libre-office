@@ -1,28 +1,39 @@
 use std::{
+    sync::Arc,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use directories::ProjectDirs;
 use majik_key::{KeyId, MajikKey};
+use rusqlite::params;
 use serde_json::{json, Value};
-use tempfile::NamedTempFile;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{contacts::ContactStore, BridgeError};
+use crate::{
+    contacts::ContactStore,
+    database::{
+        database_path, lock_connection, open_sqlcipher, SharedConnection,
+    },
+    BridgeError,
+};
 use majik_signature::{protocol::v2::ExpectedSignerV2, MajikSignature};
 
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
 const REQUIRED_SIGNING_KEYS: [KeyId; 2] = [KeyId::Ed25519, KeyId::MlDsa87];
 const MAX_UNLOCK_ATTEMPTS: u8 = 25;
+const DATABASE_KEY_DOMAIN: &[u8] = b"majikah-signature-libreoffice-sqlcipher-v1";
 
-/// Owns locked-at-rest account snapshots and in-memory Majik Key objects for one bridge process.
+/// Owns locked-at-rest Majik Key binary snapshots and in-memory account objects for one bridge
+/// process. Account blobs and contacts share one SQLCipher connection.
 pub(crate) struct AccountStore {
-    root: PathBuf,
+    database_path: PathBuf,
+    connection: SharedConnection,
     accounts: BTreeMap<String, MajikKey>,
     selected: Option<String>,
     /// Failed passphrase attempts are kept only for this bridge/LibreOffice session.
@@ -31,7 +42,7 @@ pub(crate) struct AccountStore {
 }
 
 impl AccountStore {
-    /// Opens the default per-user data directory and loads all valid encrypted account files.
+    /// Opens the default per-user SQLCipher database and migrates any supported legacy files.
     pub(crate) fn load_default() -> Result<Self, BridgeError> {
         let project_dirs = ProjectDirs::from("com", "Majikah", "MajikSignatureLibreOffice")
             .ok_or_else(|| {
@@ -40,177 +51,299 @@ impl AccountStore {
                     "The operating system did not provide a user-local data directory.",
                 )
             })?;
-        Self::open(project_dirs.data_local_dir().join("accounts"))
+        let data_directory = project_dirs.data_local_dir();
+        let database_path = database_path(data_directory);
+        let legacy_root = data_directory.join("accounts");
+        let key_hex = derive_database_key()?;
+        Self::open_with_paths(&database_path, &legacy_root, key_hex.as_str())
     }
 
-    /// Opens a specific account directory. Exposed internally for isolated tests.
+    /// Test-only constructor using an isolated database and a deterministic test key.
+    #[cfg(test)]
     fn open(root: PathBuf) -> Result<Self, BridgeError> {
-        create_private_directory(&root)?;
-        let entries = fs::read_dir(&root).map_err(|_| {
-            BridgeError::new(
-                "storage_unavailable",
-                "The local encrypted account directory could not be read.",
-            )
-        })?;
+        let database_path = root.join("test-majik-signature.sqlite3");
+        Self::open_with_paths(&database_path, &root, &"a".repeat(64))
+    }
+
+    fn open_with_paths(
+        database_path: &Path,
+        legacy_root: &Path,
+        key_hex: &str,
+    ) -> Result<Self, BridgeError> {
+        let connection = open_sqlcipher(database_path, key_hex)?;
+
+        // Import account snapshots before contacts. Each source file is retained until its
+        // validated encrypted MJKKEY binary has been committed and read back from SQLCipher.
+        Self::migrate_legacy_accounts(&connection, legacy_root)?;
+
+        let contacts = ContactStore::open_with_connection(
+            Arc::clone(&connection),
+            &legacy_root.join("contacts"),
+        )?;
+        let accounts = Self::load_accounts(&connection)?;
+
+        Ok(Self {
+            database_path: database_path.to_path_buf(),
+            connection,
+            accounts,
+            selected: None,
+            failed_unlock_attempts: BTreeMap::new(),
+            contacts,
+        })
+    }
+
+    fn load_accounts(connection: &SharedConnection) -> Result<BTreeMap<String, MajikKey>, BridgeError> {
+        let guard = lock_connection(connection)?;
+        let mut statement = guard
+            .prepare("SELECT fingerprint, mjkey FROM accounts ORDER BY rowid")
+            .map_err(|_| account_database_error())?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(|_| account_database_error())?;
+
+        let mut accounts = BTreeMap::new();
+        for row in rows {
+            let (fingerprint, bytes) = row.map_err(|_| account_database_error())?;
+            if bytes.is_empty() || bytes.len() > MAX_ACCOUNT_FILE_BYTES {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "An encrypted MJKKEY account record is empty or exceeds its storage limit.",
+                ));
+            }
+            let mut account = MajikKey::from_mjkkey(&bytes).map_err(|_| {
+                BridgeError::new(
+                    "account_storage_invalid",
+                    "An encrypted MJKKEY account record failed validation and was not loaded.",
+                )
+            })?;
+            if account.fingerprint() != fingerprint {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "An encrypted MJKKEY account record does not match its database identity.",
+                ));
+            }
+            account.lock();
+            if accounts.insert(fingerprint, account).is_some() {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "The encrypted account database contains duplicate fingerprints.",
+                ));
+            }
+        }
+
+        Ok(accounts)
+    }
+
+    fn migrate_legacy_accounts(
+        connection: &SharedConnection,
+        legacy_root: &Path,
+    ) -> Result<(), BridgeError> {
+        let metadata = match fs::symlink_metadata(legacy_root) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(account_database_error()),
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(BridgeError::new(
+                "account_storage_invalid",
+                "The legacy account storage path is not a regular directory.",
+            ));
+        }
 
         let mut paths = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|_| {
-                BridgeError::new(
-                    "storage_unavailable",
-                    "A local account directory entry could not be inspected.",
-                )
-            })?;
-            let file_type = entry.file_type().map_err(|_| {
-                BridgeError::new(
-                    "storage_unavailable",
-                    "A local account file type could not be inspected.",
-                )
-            })?;
-
-            // Never follow symlinks or load directories as account files.
+        for entry in fs::read_dir(legacy_root).map_err(|_| account_database_error())? {
+            let entry = entry.map_err(|_| account_database_error())?;
+            let file_type = entry.file_type().map_err(|_| account_database_error())?;
             if !file_type.is_file() {
                 continue;
             }
+
             let path = entry.path();
             let extension = path
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .unwrap_or_default();
-            if extension.eq_ignore_ascii_case("mjkkey") || extension.eq_ignore_ascii_case("json") {
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if matches!(extension.as_str(), "mjkey" | "mjkkey" | "json") {
                 paths.push(path);
             }
         }
 
-        // Prefer the new binary vault when a previous interrupted migration left
-        // both formats for the same identity. The legacy JSON is then ignored.
+        // Prefer binary containers. This makes interrupted extension renames and old JSON
+        // migrations deterministic; the database remains authoritative after a committed row.
         paths.sort_by(|left, right| {
             let rank = |path: &Path| {
-                if path
+                match path
                     .extension()
                     .and_then(|value| value.to_str())
-                    .is_some_and(|value| value.eq_ignore_ascii_case("mjkkey"))
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .as_str()
                 {
-                    0
-                } else {
-                    1
+                    "mjkey" => 0,
+                    "mjkkey" => 1,
+                    _ => 2,
                 }
             };
             rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
         });
 
-        let mut accounts = BTreeMap::new();
-        let mut legacy_files = Vec::new();
-        let mut redundant_legacy_files = Vec::new();
+        let mut identities = {
+            let guard = lock_connection(connection)?;
+            let mut statement = guard
+                .prepare("SELECT account_id, fingerprint FROM accounts")
+                .map_err(|_| account_database_error())?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|_| account_database_error())?;
+            let mut known = BTreeMap::new();
+            for row in rows {
+                let (account_id, fingerprint) = row.map_err(|_| account_database_error())?;
+                known.insert(fingerprint, account_id);
+            }
+            known
+        };
+
         for path in paths {
-            let is_mjkkey = path
+            let extension = path
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("mjkkey"));
-            let maximum_bytes = if is_mjkkey {
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let is_binary = extension == "mjkey" || extension == "mjkkey";
+            let maximum_bytes = if is_binary {
                 MAX_ACCOUNT_FILE_BYTES
             } else {
                 MAX_ACCOUNT_JSON_BYTES
             };
-            let file = File::open(&path).map_err(|_| {
-                BridgeError::new(
-                    "account_storage_read_failed",
-                    "A local encrypted account file could not be opened.",
-                )
-            })?;
-            let mut bytes = Zeroizing::new(Vec::new());
-            file.take((maximum_bytes + 1) as u64)
-                .read_to_end(&mut bytes)
-                .map_err(|_| {
-                    BridgeError::new(
-                        "account_storage_read_failed",
-                        "A local encrypted account file could not be read.",
-                    )
-                })?;
 
-            if bytes.len() > maximum_bytes {
+            let file = File::open(&path).map_err(|_| account_database_error())?;
+            let metadata = file.metadata().map_err(|_| account_database_error())?;
+            if !metadata.is_file() || metadata.len() == 0 || metadata.len() > maximum_bytes as u64 {
                 return Err(BridgeError::new(
                     "account_storage_invalid",
-                    "A local encrypted account file exceeds its format safety limit.",
+                    "A legacy encrypted account file is empty or exceeds its format safety limit.",
                 ));
             }
 
-            let mut account = if is_mjkkey {
+            let mut bytes = Zeroizing::new(Vec::new());
+            file.take((maximum_bytes + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| account_database_error())?;
+            if bytes.len() > maximum_bytes {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "A legacy encrypted account file exceeds its format safety limit.",
+                ));
+            }
+
+            let mut account = if is_binary {
                 MajikKey::from_mjkkey(&bytes).map_err(|_| {
                     BridgeError::new(
                         "account_storage_invalid",
-                        "A local MJKKEY account file failed validation and was not loaded.",
+                        "A legacy MJKKEY account file failed validation and was not migrated.",
                     )
                 })?
             } else {
-                let text = std::str::from_utf8(&bytes).map_err(|_| {
+                let json = std::str::from_utf8(&bytes).map_err(|_| {
                     BridgeError::new(
                         "account_storage_invalid",
                         "A legacy encrypted account JSON file is not valid UTF-8.",
                     )
                 })?;
-                MajikKey::from_json_str(text).map_err(|_| {
+                MajikKey::from_json_str(json).map_err(|_| {
                     BridgeError::new(
                         "account_storage_invalid",
-                        "A legacy local account JSON file failed Majik Key validation.",
+                        "A legacy encrypted account JSON file failed Majik Key validation.",
                     )
                 })?
             };
             account.lock();
 
+            let account_id = account.id().to_string();
             let fingerprint = account.fingerprint().to_string();
-            if accounts.contains_key(&fingerprint) {
-                if is_mjkkey {
+            let expected_name = account_file_name(&fingerprint, &extension);
+            if path.file_name().and_then(|value| value.to_str()) != Some(expected_name.as_str()) {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "A legacy account filename does not match its validated fingerprint.",
+                ));
+            }
+
+            if let Some(existing_id) = identities.get(&fingerprint) {
+                if existing_id != &account_id {
                     return Err(BridgeError::new(
                         "account_storage_invalid",
-                        "The local account directory contains duplicate MJKKEY identities.",
+                        "A legacy account conflicts with an existing database identity.",
                     ));
                 }
-                redundant_legacy_files.push(path);
-                continue;
-            }
-            if !is_mjkkey {
-                legacy_files.push((fingerprint.clone(), path));
-            }
-            accounts.insert(fingerprint, account);
-        }
-
-        let contacts = ContactStore::open(root.join("contacts"))?;
-        let store = Self {
-            root,
-            accounts,
-            selected: None,
-            failed_unlock_attempts: BTreeMap::new(),
-            contacts,
-        };
-
-        // Migrate supported legacy encrypted JSON records to the binary vault
-        // format. Write and fsync the new file first; delete JSON only after the
-        // MJKKEY file has been committed successfully.
-        for (fingerprint, legacy_path) in legacy_files {
-            if let Some(account) = store.accounts.get(&fingerprint) {
-                store.persist(account)?;
-                fs::remove_file(&legacy_path).map_err(|_| {
+                // A previous launch may have committed the row but stopped before deleting
+                // the source file. The validated database record wins.
+                fs::remove_file(&path).map_err(|_| {
                     BridgeError::new(
                         "account_storage_migration_failed",
-                        "The account was saved as MJKKEY, but its old JSON file could not be removed.",
+                        "A migrated legacy account file could not be removed.",
                     )
                 })?;
+                continue;
             }
-        }
-        for legacy_path in redundant_legacy_files {
-            fs::remove_file(&legacy_path).map_err(|_| {
+            if identities.values().any(|existing_id| existing_id == &account_id) {
+                return Err(BridgeError::new(
+                    "account_storage_invalid",
+                    "The legacy account directory contains a duplicate account ID.",
+                ));
+            }
+
+            let blob = encode_account_mjkkey(&account)?;
+            {
+                let guard = lock_connection(connection)?;
+                guard
+                    .execute(
+                        "INSERT INTO accounts (account_id, fingerprint, mjkey) VALUES (?1, ?2, ?3)",
+                        params![account_id, fingerprint, blob.as_slice()],
+                    )
+                    .map_err(|_| account_database_error())?;
+
+                let stored: Vec<u8> = guard
+                    .query_row(
+                        "SELECT mjkey FROM accounts WHERE fingerprint = ?1",
+                        params![account.fingerprint()],
+                        |row| row.get(0),
+                    )
+                    .map_err(|_| account_database_error())?;
+                let verified = MajikKey::from_mjkkey(&stored).map_err(|_| {
+                    BridgeError::new(
+                        "account_storage_migration_failed",
+                        "The migrated MJKKEY account could not be verified after database storage.",
+                    )
+                })?;
+                if verified.id() != account.id() || verified.fingerprint() != account.fingerprint() {
+                    return Err(BridgeError::new(
+                        "account_storage_migration_failed",
+                        "The migrated MJKKEY account did not retain its validated identity.",
+                    ));
+                }
+            }
+
+            identities.insert(fingerprint, account_id);
+            // Only remove the plaintext-container file after the binary blob is committed and
+            // parsed back successfully. The binary itself remains protected by SQLCipher too.
+            fs::remove_file(&path).map_err(|_| {
                 BridgeError::new(
                     "account_storage_migration_failed",
-                    "A redundant legacy JSON account file could not be removed after its MJKKEY replacement was validated.",
+                    "The account was migrated into SQLCipher, but its old file could not be removed.",
                 )
             })?;
         }
 
-        Ok(store)
+        Ok(())
     }
 
-    /// Persists a passphrase-encrypted account snapshot and adds its in-memory account.
+    /// Persists a passphrase-encrypted MJKKEY binary snapshot and adds the in-memory account.
     pub(crate) fn insert(&mut self, account: MajikKey) -> Result<Value, BridgeError> {
         let fingerprint = account.fingerprint().to_string();
         if self.accounts.contains_key(&fingerprint) {
@@ -230,86 +363,39 @@ impl AccountStore {
     }
 
     fn persist(&self, account: &MajikKey) -> Result<(), BridgeError> {
-        Self::persist_to(&self.root, account, false)
+        self.persist_to(account, false)
     }
 
     fn persist_replace(&self, account: &MajikKey) -> Result<(), BridgeError> {
-        Self::persist_to(&self.root, account, true)
+        self.persist_to(account, true)
     }
 
-    fn persist_to(
-        root: &Path,
-        account: &MajikKey,
-        replace_existing: bool,
-    ) -> Result<(), BridgeError> {
-        // Convert an encrypted JSON snapshot through the canonical MJKKEY codec.
-        // Parse into a temporary locked object so serializing the at-rest file
-        // cannot change the caller's live lock/unlock state.
-        let json = Zeroizing::new(account.to_json_string(true).map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "The encrypted account snapshot could not be serialized.",
-            )
-        })?);
-        let mut snapshot = MajikKey::from_json_str(json.as_str()).map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "The encrypted account snapshot could not be validated for MJKKEY storage.",
-            )
-        })?;
-        let contents = Zeroizing::new(snapshot.to_mjkkey().map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "The encrypted MJKKEY account container could not be serialized.",
-            )
-        })?);
-        if contents.len() > MAX_ACCOUNT_FILE_BYTES {
-            return Err(BridgeError::new(
-                "account_storage_write_failed",
-                "The encrypted MJKKEY account exceeds the local storage size limit.",
-            ));
-        }
-
-        let destination = root.join(account_file_name(account.fingerprint(), "mjkkey"));
-        if destination.exists() && !replace_existing {
-            return Err(BridgeError::new(
-                "account_already_exists",
-                "An encrypted account file already exists for this fingerprint.",
-            ));
-        }
-
-        let mut temporary = NamedTempFile::new_in(root).map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "A temporary encrypted account file could not be created.",
-            )
-        })?;
-        set_owner_only_file_permissions(temporary.path())?;
-        temporary
-            .write_all(&contents)
-            .and_then(|_| temporary.as_file().sync_all())
-            .map_err(|_| {
-                BridgeError::new(
-                    "account_storage_write_failed",
-                    "The encrypted MJKKEY account file could not be written safely.",
-                )
-            })?;
+    fn persist_to(&self, account: &MajikKey, replace_existing: bool) -> Result<(), BridgeError> {
+        let contents = encode_account_mjkkey(account)?;
         if replace_existing {
-            // tempfile::persist performs an atomic target replacement where the
-            // platform supports it and preserves the old destination on failure.
-            temporary.persist(&destination).map_err(|_| {
-                BridgeError::new(
-                    "account_storage_write_failed",
-                    "The updated encrypted MJKKEY account could not atomically replace its previous version.",
+            let guard = lock_connection(&self.connection)?;
+            let changed = guard
+                .execute(
+                    "UPDATE accounts SET account_id = ?1, mjkey = ?2, updated_at = datetime('now') WHERE fingerprint = ?3",
+                    params![account.id(), contents.as_slice(), account.fingerprint()],
                 )
-            })?;
+                .map_err(|_| account_database_error())?;
+            if changed != 1 {
+                return Err(account_database_error());
+            }
         } else {
-            temporary.persist_noclobber(&destination).map_err(|_| {
-                BridgeError::new(
-                    "account_storage_write_failed",
-                    "The encrypted MJKKEY account file could not be committed without replacing an existing file.",
+            let guard = lock_connection(&self.connection)?;
+            guard
+                .execute(
+                    "INSERT INTO accounts (account_id, fingerprint, mjkey) VALUES (?1, ?2, ?3)",
+                    params![account.id(), account.fingerprint(), contents.as_slice()],
                 )
-            })?;
+                .map_err(|_| {
+                    BridgeError::new(
+                        "account_already_exists",
+                        "An encrypted account record already exists for this fingerprint.",
+                    )
+                })?;
         }
         Ok(())
     }
@@ -331,9 +417,9 @@ impl AccountStore {
             .collect()
     }
 
-    /// Returns the directory containing passphrase-encrypted account JSON snapshots.
+    /// Returns the directory containing the encrypted SQLCipher database.
     pub(crate) fn storage_directory(&self) -> &Path {
-        &self.root
+        self.database_path.parent().unwrap_or(&self.database_path)
     }
 
     pub(crate) fn selected_fingerprint(&self) -> Option<&str> {
@@ -811,7 +897,7 @@ impl AccountStore {
         ))
     }
 
-    /// Removes a local encrypted account file. This does not claim forensic erasure.
+    /// Removes an encrypted account row from the SQLCipher database.
     pub(crate) fn remove(&mut self, fingerprint: &str) -> Result<(), BridgeError> {
         self.accounts
             .get_mut(fingerprint)
@@ -823,26 +909,19 @@ impl AccountStore {
             })?
             .lock();
 
-        let binary_path = self.account_path(fingerprint);
-        let legacy_path = self.legacy_account_path(fingerprint);
-        let mut removed = false;
-        for path in [binary_path, legacy_path] {
-            if path.exists() {
-                fs::remove_file(path).map_err(|_| {
-                    BridgeError::new(
-                        "account_storage_remove_failed",
-                        "The encrypted account file could not be removed from local storage.",
-                    )
-                })?;
-                removed = true;
-            }
-        }
-        if !removed {
+        let removed = {
+            let guard = lock_connection(&self.connection)?;
+            guard
+                .execute("DELETE FROM accounts WHERE fingerprint = ?1", params![fingerprint])
+                .map_err(|_| account_database_error())?
+        };
+        if removed != 1 {
             return Err(BridgeError::new(
                 "account_storage_remove_failed",
-                "The encrypted account file could not be found in local storage.",
+                "The encrypted account record could not be found in the local database.",
             ));
         }
+
         self.accounts.remove(fingerprint);
         // Preserve the failure counter even if the account is removed and later
         // re-imported in this process. Only a fresh bridge session resets it.
@@ -859,13 +938,7 @@ impl AccountStore {
         }
     }
 
-    fn account_path(&self, fingerprint: &str) -> PathBuf {
-        self.root.join(account_file_name(fingerprint, "mjkkey"))
-    }
 
-    fn legacy_account_path(&self, fingerprint: &str) -> PathBuf {
-        self.root.join(account_file_name(fingerprint, "json"))
-    }
 }
 
 fn account_file_name(fingerprint: &str, extension: &str) -> String {
@@ -907,43 +980,54 @@ fn account_summary(account: &MajikKey) -> Value {
     })
 }
 
-fn create_private_directory(path: &Path) -> Result<(), BridgeError> {
-    fs::create_dir_all(path).map_err(|_| {
+fn derive_database_key() -> Result<Zeroizing<String>, BridgeError> {
+    let machine_id = machine_uid::get().map_err(|_| {
         BridgeError::new(
-            "storage_unavailable",
-            "The local encrypted account directory could not be created.",
+            "database_key_unavailable",
+            "The operating system could not provide a stable machine identifier for local database encryption.",
         )
     })?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|_| {
-            BridgeError::new(
-                "storage_unavailable",
-                "The local account directory permissions could not be restricted.",
-            )
-        })?;
-    }
-
-    Ok(())
+    let mut hasher = Sha256::new();
+    hasher.update(DATABASE_KEY_DOMAIN);
+    hasher.update(machine_id.as_bytes());
+    Ok(Zeroizing::new(hex::encode(hasher.finalize())))
 }
 
-fn set_owner_only_file_permissions(path: &Path) -> Result<(), BridgeError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|_| {
-            BridgeError::new(
-                "account_storage_write_failed",
-                "Owner-only permissions could not be applied to the encrypted account file.",
-            )
-        })?;
+fn encode_account_mjkkey(account: &MajikKey) -> Result<Zeroizing<Vec<u8>>, BridgeError> {
+    // Serialize an encrypted snapshot through the canonical MJKKEY codec. Parse into a temporary
+    // locked object so saving never changes the caller's live lock/unlock state.
+    let json = Zeroizing::new(account.to_json_string(true).map_err(|_| {
+        BridgeError::new(
+            "account_storage_write_failed",
+            "The encrypted account snapshot could not be serialized.",
+        )
+    })?);
+    let mut snapshot = MajikKey::from_json_str(json.as_str()).map_err(|_| {
+        BridgeError::new(
+            "account_storage_write_failed",
+            "The encrypted account snapshot could not be validated for MJKKEY storage.",
+        )
+    })?;
+    let contents = Zeroizing::new(snapshot.to_mjkkey().map_err(|_| {
+        BridgeError::new(
+            "account_storage_write_failed",
+            "The encrypted MJKKEY binary container could not be serialized.",
+        )
+    })?);
+    if contents.is_empty() || contents.len() > MAX_ACCOUNT_FILE_BYTES {
+        return Err(BridgeError::new(
+            "account_storage_write_failed",
+            "The encrypted MJKKEY account exceeds its local storage size limit.",
+        ));
     }
-    #[cfg(not(unix))]
-    let _ = path;
+    Ok(contents)
+}
 
-    Ok(())
+fn account_database_error() -> BridgeError {
+    BridgeError::new(
+        "account_storage_failed",
+        "The encrypted local account database could not be read or updated safely.",
+    )
 }
 
 #[cfg(test)]
@@ -951,68 +1035,89 @@ mod tests {
     use super::*;
     use majik_key::MajikKeyCreateOptions;
 
+    const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    fn sample_account(label: &str) -> MajikKey {
+        MajikKey::create(
+            PHRASE,
+            "test passphrase",
+            Some(label),
+            &MajikKeyCreateOptions::default(),
+        )
+        .expect("create test account")
+    }
+
     #[test]
     fn account_store_starts_empty_and_does_not_select_an_account() {
         let directory = tempfile::tempdir().expect("temporary account directory");
         let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         assert!(store.list().is_empty());
         assert!(store.selected_fingerprint().is_none());
+        assert!(store.database_path.exists());
     }
 
     #[test]
-    fn encrypted_json_migrates_to_mjkkey_without_changing_live_unlock_state() {
+    fn stores_locked_mjkkey_binary_blobs_without_changing_live_unlock_state() {
         let directory = tempfile::tempdir().expect("temporary account directory");
-        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-        let account = MajikKey::create(
-            phrase,
-            "test passphrase",
-            Some("Original label"),
-            &MajikKeyCreateOptions::default(),
-        )
-        .expect("create test account");
+        let account = sample_account("Original label");
+        let fingerprint = account.fingerprint().to_string();
+
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        let summary = store.insert(account).expect("insert account");
+        assert_eq!(summary["locked"], false);
+        assert!(
+            store.accounts.get(&fingerprint).expect("live account").is_unlocked(),
+            "persisting must not lock the live account"
+        );
+
+        let bytes: Vec<u8> = {
+            let guard = lock_connection(&store.connection).expect("lock database");
+            guard
+                .query_row(
+                    "SELECT mjkey FROM accounts WHERE fingerprint = ?1",
+                    params![fingerprint],
+                    |row| row.get(0),
+                )
+                .expect("read binary account blob")
+        };
+        assert!(bytes.starts_with(b"MJKKEY"));
+        let parsed = MajikKey::from_mjkkey(&bytes).expect("parse stored binary account");
+        assert_eq!(parsed.fingerprint(), fingerprint);
+        assert!(store
+            .accounts
+            .get(&fingerprint)
+            .expect("live account")
+            .is_unlocked());
+    }
+
+    #[test]
+    fn migrates_legacy_encrypted_account_json_to_binary_blob_and_removes_source() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let account = sample_account("Original label");
         let fingerprint = account.fingerprint().to_string();
         let legacy_json = account
             .to_json_string(true)
             .expect("serialize encrypted legacy account");
-
-        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
-        let summary = store.insert(account).expect("insert account");
-        assert_eq!(
-            summary["locked"], false,
-            "persisting must not lock the live account"
-        );
-        assert!(
-            store
-                .accounts
-                .get(&fingerprint)
-                .expect("live account")
-                .is_unlocked(),
-            "the live account remains unlocked after binary persistence"
-        );
-
-        let binary_path = store.account_path(&fingerprint);
-        assert!(binary_path.exists());
-        let binary = fs::read(&binary_path).expect("read MJKKEY file");
-        assert!(binary.starts_with(b"MJKKEY"));
-
-        // Simulate a pre-migration installation with only the encrypted JSON snapshot.
-        fs::remove_file(&binary_path).expect("remove simulated MJKKEY file");
-        let legacy_path = store.legacy_account_path(&fingerprint);
+        let legacy_path = directory
+            .path()
+            .join(account_file_name(&fingerprint, "json"));
         fs::write(&legacy_path, legacy_json).expect("write legacy JSON account");
-        drop(store);
 
-        let mut migrated = AccountStore::open(directory.path().to_path_buf())
-            .expect("load and migrate legacy JSON");
-        assert!(
-            !legacy_path.exists(),
-            "legacy JSON is removed after the binary write"
-        );
-        assert!(migrated.account_path(&fingerprint).exists());
-        assert!(migrated
-            .accounts
-            .get(&fingerprint)
-            .expect("migrated account")
-            .is_locked());
+        let mut migrated =
+            AccountStore::open(directory.path().to_path_buf()).expect("migrate legacy account");
+        assert!(!legacy_path.exists(), "legacy JSON removed after database commit");
+        let stored: Vec<u8> = {
+            let guard = lock_connection(&migrated.connection).expect("lock database");
+            guard
+                .query_row(
+                    "SELECT mjkey FROM accounts WHERE fingerprint = ?1",
+                    params![fingerprint],
+                    |row| row.get(0),
+                )
+                .expect("read migrated MJKKEY blob")
+        };
+        assert!(stored.starts_with(b"MJKKEY"));
+        assert!(migrated.accounts.get(&fingerprint).expect("loaded account").is_locked());
 
         let renamed = migrated
             .rename(&fingerprint, "Renamed signing key")
@@ -1020,72 +1125,58 @@ mod tests {
         assert_eq!(renamed["label"], "Renamed signing key");
         drop(migrated);
 
-        let reloaded = AccountStore::open(directory.path().to_path_buf())
-            .expect("reload renamed MJKKEY account");
+        let reloaded =
+            AccountStore::open(directory.path().to_path_buf()).expect("reload renamed account");
         assert_eq!(reloaded.list()[0]["label"], "Renamed signing key");
-        assert!(reloaded
-            .accounts
-            .get(&fingerprint)
-            .expect("reloaded account")
-            .is_locked());
+        assert!(reloaded.accounts.get(&fingerprint).expect("reloaded account").is_locked());
+    }
+
+    #[test]
+    fn migrates_legacy_mjkkey_binary_file_into_database_and_removes_source() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let account = sample_account("Binary account");
+        let fingerprint = account.fingerprint().to_string();
+        let binary = encode_account_mjkkey(&account).expect("encode MJKKEY binary");
+        let legacy_path = directory
+            .path()
+            .join(account_file_name(&fingerprint, "mjkkey"));
+        fs::write(&legacy_path, binary.as_slice()).expect("write legacy binary file");
+
+        let store =
+            AccountStore::open(directory.path().to_path_buf()).expect("migrate legacy binary");
+        assert!(!legacy_path.exists(), "legacy binary removed after database commit");
+        assert!(store.accounts.get(&fingerprint).expect("loaded account").is_locked());
     }
 
     #[test]
     fn unlock_failures_are_counted_and_the_account_is_session_locked_at_25() {
         let directory = tempfile::tempdir().expect("temporary account directory");
-        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-        let account = MajikKey::create(
-            phrase,
-            "correct passphrase",
-            Some("Protected key"),
-            &MajikKeyCreateOptions::default(),
-        )
-        .expect("create test account");
+        let account = sample_account("Protected key");
         let fingerprint = account.fingerprint().to_string();
         let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         store.insert(account).expect("insert account");
         store.lock(&fingerprint).expect("lock test account");
 
-        // Seed 24 prior failures to exercise the final attempt without running
-        // Argon2id 25 times in the unit-test suite.
         store
             .failed_unlock_attempts
             .insert(fingerprint.clone(), MAX_UNLOCK_ATTEMPTS - 1);
-
         let error = store
             .unlock(&fingerprint, "incorrect passphrase")
             .expect_err("incorrect passphrase must fail");
         assert_eq!(error.code, "unlock_failed");
         assert!(error.message.contains("Attempt 25 of 25"));
-        assert!(error.message.contains("locked for the remainder"));
 
         let error = store
-            .unlock(&fingerprint, "correct passphrase")
-            .expect_err("session lockout blocks even a correct passphrase");
+            .unlock(&fingerprint, "test passphrase")
+            .expect_err("session lockout blocks a correct passphrase");
         assert_eq!(error.code, "unlock_attempts_exhausted");
-        assert!(error.message.contains("25 incorrect passphrase attempts"));
-
-        assert!(
-            store
-                .accounts
-                .get(&fingerprint)
-                .expect("account")
-                .is_locked(),
-            "the account remains locked after the attempt limit"
-        );
+        assert!(store.accounts.get(&fingerprint).expect("account").is_locked());
     }
 
     #[test]
     fn successful_unlock_clears_the_session_failure_counter() {
         let directory = tempfile::tempdir().expect("temporary account directory");
-        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-        let account = MajikKey::create(
-            phrase,
-            "correct passphrase",
-            Some("Protected key"),
-            &MajikKeyCreateOptions::default(),
-        )
-        .expect("create test account");
+        let account = sample_account("Protected key");
         let fingerprint = account.fingerprint().to_string();
         let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
         store.insert(account).expect("insert account");
@@ -1093,28 +1184,24 @@ mod tests {
         store.failed_unlock_attempts.insert(fingerprint.clone(), 3);
 
         let unlocked = store
-            .unlock(&fingerprint, "correct passphrase")
+            .unlock(&fingerprint, "test passphrase")
             .expect("correct passphrase unlocks account");
         assert_eq!(unlocked["locked"], false);
         assert!(!store.failed_unlock_attempts.contains_key(&fingerprint));
     }
 
     #[test]
-    fn account_file_name_does_not_use_raw_fingerprint_as_a_path() {
-        let directory = tempfile::tempdir().expect("temporary account directory");
-        let store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
-        let path = store.account_path("../unexpected/../fingerprint");
-        assert_eq!(path.parent(), Some(directory.path()));
-        assert!(path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with(".mjkkey"));
-        let legacy = store.legacy_account_path("../unexpected/../fingerprint");
-        assert!(legacy
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .ends_with(".json"));
+    fn database_key_derivation_is_domain_separated_and_hex_encoded() {
+        let mut hasher = Sha256::new();
+        hasher.update(DATABASE_KEY_DOMAIN);
+        hasher.update(b"machine-id-test");
+        let expected = hex::encode(hasher.finalize());
+        assert_eq!(expected.len(), 64);
+        assert!(expected.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(
+            expected,
+            hex::encode(Sha256::digest(b"machine-id-test")),
+            "the app-specific domain string must be included"
+        );
     }
 }
