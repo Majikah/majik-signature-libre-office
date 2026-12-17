@@ -106,7 +106,7 @@ The default hybrid profile requires both Ed25519 and ML-DSA-87 private signing m
 
 The issuer creates a new envelope and optionally selects expected signers from saved Majik Contacts. The issuer signs first. Each expected signer then opens the exact same document and appends their signature to the same .mjksig sidecar.
 
-A signer must be listed, must not have already signed, and must use the expected hybrid signing keys. The expected-signer policy cannot be changed after the issuer signs.
+When the issuer selects expected contacts, a signer must be listed, must not have already signed, and must use the expected hybrid signing keys. The expected-signer policy cannot be changed after the issuer signs. If no expected contacts are selected, the envelope uses open signing: any compatible Majik Key may sign while it remains unsealed.
 
 ## Who can seal an envelope?
 
