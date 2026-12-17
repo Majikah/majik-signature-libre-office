@@ -1,16 +1,19 @@
 //! Public-only trusted contact storage backed by the Majik Contact data model.
 //!
-//! Contact JSON is validated and normalized by majik-contact. The store adds the
-//! application trust policy: contacts must contain at least one supported signing key,
-//! may not identify or reuse any signing key belonging to a local account, and are
-//! persisted as bounded, atomic JSON records.
+//! Contacts are validated and normalized by majik-contact, then persisted in the bridge's shared
+//! SQLCipher database. The store adds the application trust policy: contacts must contain at
+//! least one supported signing key, may not identify or reuse a signing key belonging to a local
+//! account, and are never returned to the Python UI with raw public-key bytes.
 
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{Cursor, Read, Write},
-    path::{Path, PathBuf},
+    io::{Cursor, Read},
+    path::Path,
 };
+
+#[cfg(test)]
+use std::path::PathBuf;
 
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -26,11 +29,13 @@ use majik_signature::{
     protocol::v2::{ExpectedSignerV2, SignerKeyEntry},
     MajikSignature, SignatureHandlerRegistry,
 };
+use rusqlite::params;
 use serde_json::{json, Value};
-use sha3::{Digest, Sha3_512};
-use tempfile::NamedTempFile;
 
-use crate::BridgeError;
+use crate::{
+    database::{lock_connection, SharedConnection},
+    BridgeError,
+};
 
 const MAX_CONTACTS: usize = 256;
 const MAX_CONTACT_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -39,17 +44,96 @@ const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 /// Owns independently added public contact identities. It never stores private keys.
 pub(crate) struct ContactStore {
-    root: PathBuf,
+    connection: SharedConnection,
     contacts: BTreeMap<String, MajikContact>,
 }
 
 impl ContactStore {
-    /// Open the contact directory and strictly validate every persisted JSON record.
-    pub(crate) fn open(root: PathBuf) -> Result<Self, BridgeError> {
-        create_private_directory(&root)?;
+    /// Open the shared SQLCipher-backed contact repository and migrate legacy JSON files.
+    pub(crate) fn open_with_connection(
+        connection: SharedConnection,
+        legacy_root: &Path,
+    ) -> Result<Self, BridgeError> {
         let mut contacts = BTreeMap::new();
+        {
+            let guard = lock_connection(&connection)?;
+            let mut statement = guard
+                .prepare("SELECT id, fingerprint, json FROM contacts ORDER BY rowid")
+                .map_err(|_| storage_error())?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|_| storage_error())?;
 
-        for item in fs::read_dir(&root).map_err(|_| storage_error())? {
+            for row in rows {
+                let (id, fingerprint, json) = row.map_err(|_| storage_error())?;
+                let contact = parse_contact_json(json.as_bytes())?;
+                validate_contact_signing_keys(&contact)?;
+                if contact.id() != id || contact.fingerprint() != fingerprint {
+                    return Err(BridgeError::new(
+                        "contact_storage_invalid",
+                        "A trusted-contact database row does not match its validated identity.",
+                    ));
+                }
+                if contacts.len() >= MAX_CONTACTS
+                    || contacts.contains_key(&id)
+                    || contacts
+                        .values()
+                        .any(|existing| existing.fingerprint() == fingerprint)
+                {
+                    return Err(BridgeError::new(
+                        "contact_storage_invalid",
+                        "The trusted-contact database contains duplicate identities or exceeds its contact limit.",
+                    ));
+                }
+                contacts.insert(id, contact);
+            }
+        }
+
+        Self::migrate_legacy_json_files(&connection, legacy_root, &mut contacts)?;
+        Ok(Self {
+            connection,
+            contacts,
+        })
+    }
+
+    /// Test-only convenience constructor. Production always shares the AccountStore connection.
+    #[cfg(test)]
+    pub(crate) fn open(legacy_root: PathBuf) -> Result<Self, BridgeError> {
+        use crate::database::{create_private_directory, open_sqlcipher};
+
+        create_private_directory(&legacy_root)?;
+        let database_path = legacy_root
+            .parent()
+            .unwrap_or(&legacy_root)
+            .join("test-majik-signature.sqlite3");
+        let connection = open_sqlcipher(&database_path, &"b".repeat(64))?;
+        Self::open_with_connection(connection, &legacy_root)
+    }
+
+    fn migrate_legacy_json_files(
+        connection: &SharedConnection,
+        legacy_root: &Path,
+        contacts: &mut BTreeMap<String, MajikContact>,
+    ) -> Result<(), BridgeError> {
+        let metadata = match fs::symlink_metadata(legacy_root) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(storage_error()),
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(BridgeError::new(
+                "contact_storage_invalid",
+                "The legacy contact storage path is not a regular directory.",
+            ));
+        }
+
+        for item in fs::read_dir(legacy_root).map_err(|_| storage_error())? {
             let item = item.map_err(|_| storage_error())?;
             let path = item.path();
             if path.extension().and_then(|value| value.to_str()) != Some("json") {
@@ -60,7 +144,7 @@ impl ContactStore {
             if !file_type.is_file() {
                 return Err(BridgeError::new(
                     "contact_storage_invalid",
-                    "A stored contact entry is not a regular file.",
+                    "A legacy contact entry is not a regular file.",
                 ));
             }
 
@@ -72,7 +156,7 @@ impl ContactStore {
             {
                 return Err(BridgeError::new(
                     "contact_storage_invalid",
-                    "A stored contact entry is empty or exceeds the 16 MiB JSON limit.",
+                    "A legacy contact entry is empty or exceeds the 16 MiB JSON limit.",
                 ));
             }
 
@@ -90,40 +174,69 @@ impl ContactStore {
             {
                 return Err(BridgeError::new(
                     "contact_storage_changed",
-                    "A contact JSON file changed while it was being loaded.",
+                    "A legacy contact file changed while it was being migrated.",
                 ));
             }
 
             let contact = parse_contact_json(&bytes)?;
             validate_contact_signing_keys(&contact)?;
-            let expected_path = contact_path(&root, contact.fingerprint());
+            let expected_path = contact_path(legacy_root, contact.fingerprint());
             if expected_path.file_name() != path.file_name() {
                 return Err(BridgeError::new(
                     "contact_storage_invalid",
-                    "A contact JSON entry does not match its stored fingerprint.",
+                    "A legacy contact entry does not match its stored fingerprint.",
                 ));
             }
 
             let id = contact.id().to_owned();
+            if let Some(existing) = contacts.get(&id) {
+                if existing.fingerprint() != contact.fingerprint() {
+                    return Err(BridgeError::new(
+                        "contact_storage_invalid",
+                        "A legacy contact conflicts with an existing database identity.",
+                    ));
+                }
+                fs::remove_file(&path).map_err(|_| storage_error())?;
+                continue;
+            }
             if contacts
                 .values()
-                .any(|existing: &MajikContact| existing.fingerprint() == contact.fingerprint())
-                || contacts.insert(id, contact).is_some()
+                .any(|existing| existing.fingerprint() == contact.fingerprint())
+                || contacts.len() >= MAX_CONTACTS
             {
                 return Err(BridgeError::new(
                     "contact_storage_invalid",
-                    "The contact directory contains duplicate contact identities.",
+                    "The legacy contact store contains a duplicate identity or exceeds its contact limit.",
                 ));
             }
-            if contacts.len() > MAX_CONTACTS {
-                return Err(BridgeError::new(
-                    "contact_limit",
-                    "The contact directory exceeds the 256-contact limit.",
-                ));
+
+            let serialized = contact.to_json().map_err(|_| storage_error())?;
+            let json = serde_json::to_string(&serialized).map_err(|_| storage_error())?;
+            {
+                let guard = lock_connection(connection)?;
+                guard
+                    .execute(
+                        "INSERT INTO contacts (id, fingerprint, json) VALUES (?1, ?2, ?3)",
+                        params![contact.id(), contact.fingerprint(), json],
+                    )
+                    .map_err(|_| storage_error())?;
             }
+
+            contacts.insert(id, contact);
+            // Delete only after the encrypted database row has committed successfully.
+            fs::remove_file(&path).map_err(|_| storage_error())?;
         }
 
-        Ok(Self { root, contacts })
+        // Remove the old directory only when migration left it completely empty.
+        if fs::read_dir(legacy_root)
+            .map_err(|_| storage_error())?
+            .next()
+            .is_none()
+        {
+            fs::remove_dir(legacy_root).map_err(|_| storage_error())?;
+        }
+
+        Ok(())
     }
 
     /// Validate and persist an imported contact or contact-card JSON document.
@@ -167,27 +280,23 @@ impl ContactStore {
                 "The contact metadata or public keys could not be serialized safely.",
             )
         })?;
-        let encoded = serde_json::to_vec_pretty(&serialized).map_err(|_| storage_error())?;
-        if encoded.len() > MAX_CONTACT_JSON_BYTES {
+        let json = serde_json::to_string(&serialized).map_err(|_| storage_error())?;
+        if json.len() > MAX_CONTACT_JSON_BYTES {
             return Err(BridgeError::new(
                 "contact_input_size_invalid",
                 "The normalized contact JSON exceeds the 16 MiB storage limit.",
             ));
         }
 
-        let destination = contact_path(&self.root, contact.fingerprint());
-        let mut temporary = NamedTempFile::new_in(&self.root).map_err(|_| storage_error())?;
-        set_owner_only_file_permissions(temporary.path())?;
-        temporary
-            .write_all(&encoded)
-            .and_then(|_| temporary.as_file().sync_all())
-            .map_err(|_| storage_error())?;
-        temporary.persist_noclobber(&destination).map_err(|_| {
-            BridgeError::new(
-                "contact_storage_write_failed",
-                "The contact JSON could not be committed without replacing an existing file.",
-            )
-        })?;
+        {
+            let guard = lock_connection(&self.connection)?;
+            guard
+                .execute(
+                    "INSERT INTO contacts (id, fingerprint, json) VALUES (?1, ?2, ?3)",
+                    params![contact.id(), contact.fingerprint(), json],
+                )
+                .map_err(|_| storage_error())?;
+        }
 
         let summary = contact_summary(&contact);
         self.contacts.insert(contact.id().to_owned(), contact);
@@ -257,21 +366,21 @@ impl ContactStore {
 
     /// Remove a contact without changing any local Majik Key account.
     pub(crate) fn remove(&mut self, id: &str) -> Result<(), BridgeError> {
-        let contact = self.contacts.get(id).ok_or_else(|| {
-            BridgeError::new(
+        if !self.contacts.contains_key(id) {
+            return Err(BridgeError::new(
                 "contact_not_found",
                 "The requested trusted contact was not found.",
-            )
-        })?;
-        let path = contact_path(&self.root, contact.fingerprint());
-        let metadata = fs::symlink_metadata(&path).map_err(|_| storage_error())?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(BridgeError::new(
-                "contact_storage_invalid",
-                "The contact entry is not a regular file and cannot be removed safely.",
             ));
         }
-        fs::remove_file(&path).map_err(|_| storage_error())?;
+        let removed = {
+            let guard = lock_connection(&self.connection)?;
+            guard
+                .execute("DELETE FROM contacts WHERE id = ?1", params![id])
+                .map_err(|_| storage_error())?
+        };
+        if removed != 1 {
+            return Err(storage_error());
+        }
         self.contacts.remove(id);
         Ok(())
     }
@@ -304,6 +413,8 @@ impl ContactStore {
 }
 
 /// Accept contact JSON/card JSON or a MajikBytes PNG contact invite.
+
+
 fn parse_contact_input(bytes: &[u8]) -> Result<MajikContact, BridgeError> {
     if !bytes.starts_with(PNG_SIGNATURE) {
         return parse_contact_json(bytes);
@@ -727,41 +838,6 @@ fn contact_path(root: &Path, fingerprint: &str) -> PathBuf {
     ))
 }
 
-fn create_private_directory(path: &Path) -> Result<(), BridgeError> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
-            return Err(BridgeError::new(
-                "contact_storage_invalid",
-                "The contact storage path must be a real directory, not a symbolic link or file.",
-            ));
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(path).map_err(|_| storage_error())?;
-        }
-        Err(_) => return Err(storage_error()),
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|_| storage_error())?;
-    }
-    Ok(())
-}
-
-fn set_owner_only_file_permissions(path: &Path) -> Result<(), BridgeError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-            .map_err(|_| storage_error())?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
-}
-
 fn same_file_state(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     left.is_file()
         && right.is_file()
@@ -963,8 +1039,16 @@ mod tests {
         assert_eq!(summary["label"], "External signer");
         assert!(summary.get("keys").is_none());
 
-        let path = contact_path(&root, "alice-fingerprint");
-        let persisted = fs::read_to_string(path).expect("read persisted JSON");
+        let persisted: String = {
+            let connection = lock_connection(&store.connection).expect("lock database");
+            connection
+                .query_row(
+                    "SELECT json FROM contacts WHERE id = ?1",
+                    params!["alice"],
+                    |row| row.get(0),
+                )
+                .expect("read SQLCipher contact row")
+        };
         assert!(persisted.contains("\"schemaVersion\": 2"));
         assert!(!serde_json::to_string(&store.list())
             .unwrap()
