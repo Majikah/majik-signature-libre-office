@@ -61,7 +61,7 @@ The Rust bridge owns one SQLCipher database at the operating-system-specific app
 | --- | --- |
 | `accounts` | Account ID, fingerprint, and canonical MJKKEY binary bytes in the `mjkey` BLOB column |
 | `contacts` | Validated public-only Majik Contact records as normalized JSON text |
-| `app_state` | Persistent application settings and selected-account state |
+| `app_state` | Reserved for future persistent application settings; current account selection remains session state |
 | `schema_migrations` | Applied schema versions |
 
 The account persistence boundary is binary: the bridge serializes a locked account snapshot through `MajikKey::to_mjkkey()` and stores those bytes directly. It does not store `MajikKeyJSON` as its local account format. The MJKKEY payload retains its existing account-passphrase protection; SQLCipher adds encryption for the complete database, including public contacts and metadata.
