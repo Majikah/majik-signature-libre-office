@@ -14,11 +14,22 @@ from .ui import (
     _create_dialog,
     _font_descriptor,
     _insert_list_items,
+    _DIALOG_LAYOUT_SCALES,
+    _DIALOG_FONT_SCALES,
+    _DIALOG_THEMES,
+    _resize_dialog,
     _listener,
     _set,
 )
+from .field_ui import (
+    add_field_value_pair, clamp_numeric_text, format_file_size, pad_list_item,
+    set_field_value,
+    readable_font_descriptor as _readable_font_descriptor,
+    semibold_font_descriptor as _semibold_font_descriptor,
+)
 from .time_format import format_relative_datetime
 from .uno_helpers import log_exception
+
 
 EXPIRATION_PRESETS = (
     ("24h", "24 hours"),
@@ -312,6 +323,27 @@ def _live_text_listener(callback, operation):
     return TextListener()
 
 
+def _live_focus_listener(callback, operation):
+    """Commit editable field values when the user leaves a native UNO control."""
+    import unohelper
+    from com.sun.star.awt import XFocusListener
+
+    class FocusListener(unohelper.Base, XFocusListener):
+        def focusGained(self, event):
+            return None
+
+        def focusLost(self, event):
+            try:
+                callback()
+            except Exception as error:
+                log_exception("ui.sign_wizard_focus.failure operation={!r}".format(operation), error)
+
+        def disposing(self, event):
+            return None
+
+    return FocusListener()
+
+
 def _live_mouse_listener(callback, operation):
     """Translate list-box double-clicks into the same actions as explicit buttons."""
     import unohelper
@@ -369,9 +401,6 @@ def _wizard_action_callbacks(state, go_back, go_next, update_expiry_controls):
     def cancel():
         state["action"] = "cancel"
 
-    def manage():
-        state["action"] = "manage_contacts"
-
     def seal_existing():
         state["action"] = "seal_existing"
 
@@ -380,7 +409,6 @@ def _wizard_action_callbacks(state, go_back, go_next, update_expiry_controls):
         "next": go_next,
         "sign": finish,
         "cancel": cancel,
-        "manage_contacts": manage,
         "seal_existing": seal_existing,
         "expiry_enabled": update_expiry_controls,
         "expiry_preset": update_expiry_controls,
@@ -392,7 +420,173 @@ def _execute_with_disposal(dialog, callback):
     try:
         return callback()
     finally:
+        try:
+            model = dialog.getModel()
+            _DIALOG_FONT_SCALES.pop(id(model), None)
+            _DIALOG_LAYOUT_SCALES.pop(id(model), None)
+            _DIALOG_THEMES.pop(id(model), None)
+        except Exception:
+            pass
         dialog.dispose()
+
+
+
+def _estimated_text_lines(text, characters_per_line=78):
+    """Estimate wrapped display lines in a fixed-width native UNO text control."""
+    rendered = str(text or "")
+    if not rendered:
+        return 1
+    return sum(
+        max(1, (len(line) + characters_per_line - 1) // characters_per_line)
+        for line in rendered.splitlines()
+    )
+
+
+def sign_wizard_page_geometry(
+    page, review_text="", sign_text="", configure_state=None, choose_state=None, review_fields=None
+):
+    """Return content-sized AppFont geometry for each signing-wizard step."""
+    configure_state = configure_state or {}
+    choose_state = choose_state or {}
+
+    if page == 0:
+        fields = (
+            ("document", str(choose_state.get("document") or "Active local document"), 66),
+            ("location", str(choose_state.get("location") or "Saved local file"), 58),
+            ("size", str(choose_state.get("size") or "Size checked when signing"), 66),
+        )
+        cursor = 52
+        bounds = {}
+        for name, value, chars_per_line in fields:
+            value_lines = max(1, min(4, _estimated_text_lines(value, chars_per_line)))
+            value_height = max(32, value_lines * 24)
+            bounds["choose_{}_label".format(name)] = (14, cursor, 132, value_height)
+            bounds["choose_{}_value".format(name)] = (146, cursor, 460, value_height)
+            cursor += value_height + 14
+
+        note = str(choose_state.get("note") or "")
+        note_height = max(34, min(88, _estimated_text_lines(note, 76) * 22))
+        bounds["choose_note"] = (14, cursor + 2, 592, note_height)
+        cursor += note_height + 10
+
+        if choose_state.get("can_continue"):
+            bounds["continue_existing"] = (14, cursor, 592, 32)
+            cursor += 40
+        if choose_state.get("can_seal"):
+            bounds["seal_existing"] = (14, cursor, 212, 34)
+            cursor += 42
+        if choose_state.get("load_existing"):
+            bounds["load_existing"] = (14, cursor, 212, 34)
+            bounds["load_info"] = (238, cursor, 368, 42)
+            cursor += 46
+
+        footer_y = cursor + 10
+        return {
+            "width": 620,
+            "height": footer_y + 48,
+            "footer_y": footer_y,
+            "content_bounds": bounds,
+        }
+
+    if page == 1:
+        expiration_enabled = bool(configure_state.get("expiration_enabled"))
+        custom_expiry = expiration_enabled and bool(configure_state.get("custom_expiry"))
+        continuing_existing = bool(configure_state.get("continuing_existing"))
+        error_visible = bool(configure_state.get("error_visible"))
+        bounds = {
+            "expiry_enabled": (14, 52, 280, 30),
+            "expiry_preset": (300, 52, 306, 30),
+            "expiry_hint": (14, 132, 592, 16),
+        }
+
+        if custom_expiry:
+            bounds.update({
+                "custom_expiry_label": (14, 86, 190, 16),
+                "custom_time_label": (230, 86, 300, 16),
+                "custom_expiry_date": (14, 104, 204, 26),
+                "custom_expiry_hour": (230, 104, 66, 26),
+                "custom_expiry_minute": (306, 104, 70, 26),
+                "custom_expiry_meridiem": (386, 104, 76, 26),
+            })
+
+        # Reserve the expiration section so expected-signer controls do not
+        # jump vertically as the user enables expiry or selects a custom date.
+        contacts_top = 156
+        if continuing_existing:
+            info_lines = max(4, _estimated_text_lines(
+                configure_state.get("continue_info", ""), 68
+            ))
+            info_height = min(250, max(100, info_lines * 22))
+            bounds["continue_info"] = (16, contacts_top, 588, info_height)
+            content_bottom = contacts_top + info_height
+            if error_visible:
+                bounds["config_error"] = (14, content_bottom + 8, 592, 24)
+                content_bottom += 32
+        else:
+            list_height = 92
+            manage_y = contacts_top + 94 + list_height + 10
+            policy_y = manage_y + 42
+            error_y = policy_y + 34
+            bounds.update({
+                "contact_label": (14, contacts_top, 592, 22),
+                "contact_search_label": (14, contacts_top + 22, 592, 18),
+                "contact_search": (14, contacts_top + 40, 592, 30),
+                "available_label": (14, contacts_top + 74, 286, 18),
+                "selected_label": (320, contacts_top + 74, 286, 18),
+                "available_contacts": (14, contacts_top + 94, 286, list_height),
+                "selected_contacts": (320, contacts_top + 94, 286, list_height),
+                "contacts_empty": (18, contacts_top + 98, 278, max(1, list_height - 8)),
+                "selected_empty": (324, contacts_top + 98, 278, max(1, list_height - 8)),
+                "manage_expected": (218, manage_y, 184, 34),
+                "signer_policy_note": (14, policy_y, 592, 30),
+                "config_error": (14, error_y, 592, 24),
+            })
+            content_bottom = error_y + 24
+
+        footer_y = min(512, content_bottom + (10 if error_visible else 8))
+        return {
+            "width": 620, "height": max(430, footer_y + 38),
+            "footer_y": footer_y, "content_bounds": bounds,
+            "contacts_top": contacts_top,
+        }
+
+    if page == 2:
+        review_fields = review_fields or {
+            "account": review_text or "Signing account details",
+            "profile": "Ed25519 + ML-DSA-87",
+            "output": "Detached .mjksig sidecar",
+            "expiration": "No expiration",
+            "expected_signers": sign_text or "No additional expected signers",
+        }
+        cursor = 51
+        bounds = {}
+        for field_name in ("account", "profile", "output", "expiration", "expected_signers"):
+            value = str(review_fields.get(field_name) or "—")
+            value_lines = max(1, min(5, _estimated_text_lines(value, 58)))
+            field_height = max(34, min(104, value_lines * 22))
+            bounds["review_{}_label".format(field_name)] = (14, cursor, 132, field_height)
+            bounds["review_{}_value".format(field_name)] = (146, cursor, 460, field_height)
+            cursor += field_height + 10
+        footer_y = cursor + 8
+        return {
+            "width": 620,
+            "height": min(620, footer_y + 48),
+            "footer_y": min(570, footer_y),
+            "content_bounds": bounds,
+        }
+
+    if page == 3:
+        lines = max(5, _estimated_text_lines(sign_text, 82))
+        content_height = max(140, min(260, lines * 16))
+        footer_y = 51 + content_height + 18
+        return {
+            "width": 620, "height": min(430, footer_y + 52),
+            "footer_y": min(380, footer_y),
+            "content_bounds": {
+                "sign_summary": (14, 51, 592, content_height),
+            },
+        }
+    raise ValueError("Unknown signing wizard page: {}".format(page))
 
 
 def open_sign_wizard(
@@ -402,39 +596,54 @@ def open_sign_wizard(
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
     contacts = eligible_expected_signer_contacts(contacts)
     dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Sign document", width=620, height=550
+        context, frame, "Sign document", width=620, height=620
     )
+    _DIALOG_FONT_SCALES[id(model)] = 1.6
     _add_control(
         model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 8, 592, 15, "MAJIK SIGNATURE  ·  DETACHED FILE SIGNING",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
+        TextColor=BRAND_ORANGE, FontDescriptor=_readable_font_descriptor(11, True),
     )
     _add_control(
         model, "step", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 27, 576, 16, "STEP 1 OF 4  ·  CHOOSE",
-        TextColor=INK, FontDescriptor=_font_descriptor(10, True),
+        TextColor=INK, FontDescriptor=_readable_font_descriptor(10, True),
     )
 
     display_name = str(document_summary.get("title") or "Active local document")
     display_path = str(document_summary.get("path") or "Saved local file")
     file_size = document_summary.get("size")
-    size_line = "{} bytes".format(file_size) if isinstance(file_size, int) else "Size checked when signing"
-    choose_text = (
-        "DOCUMENT\n{}\n\nLOCATION\n{}\n\nSIZE\n{}\n\n{}"
-    ).format(
-        display_name,
-        display_path,
-        size_line,
-        (
-            "A detached envelope already exists. Continue signing to add an authorized expected signer, or seal it when all signers are complete."
-            if document_summary.get("has_sidecar") else
-            "A byte-identical Signed_ copy will be created with a detached .mjksig sidecar. The original file will not be modified."
-        ),
+    size_line = format_file_size(file_size)
+    choose_note = (
+        "This envelope already exists. Add an authorized signer or seal it when complete."
+        if document_summary.get("has_sidecar") else
+        "A Signed_ copy and detached .mjksig sidecar will be created. The original stays unchanged."
     )
+    choose_field_controls = []
+    for field_name, field_label, field_value, help_text in (
+        ("document", "DOCUMENT", display_name, ""),
+        ("location", "LOCATION", display_path, display_path),
+        ("size", "SIZE", size_line, ""),
+    ):
+        choose_field_controls.extend(add_field_value_pair(
+            model,
+            "choose_{}".format(field_name),
+            field_label,
+            field_value,
+            14, 52, 592, 32,
+            label_width=132,
+            label_font=_readable_font_descriptor(9, True),
+            value_font=_semibold_font_descriptor(10),
+            help_text=help_text,
+            horizontal_padding=10,
+            multiline=True,
+            word_wrap=True,
+        ))
     _add_control(
-        model, "choose_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 572, 155, choose_text,
-        TextColor=INK, MultiLine=True, WordBreak=True,
+        model, "choose_note", "com.sun.star.awt.UnoControlFixedTextModel",
+        14, 170, 592, 44, choose_note,
+        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
+        FontDescriptor=_readable_font_descriptor(9, False),
     )
     _add_control(
         model, "continue_existing", "com.sun.star.awt.UnoControlCheckBoxModel",
@@ -473,17 +682,17 @@ def open_sign_wizard(
         Dropdown=True, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(preset_model, [label for _preset_id, label in EXPIRATION_PRESETS])
+    _insert_list_items(preset_model, [pad_list_item(label) for _preset_id, label in EXPIRATION_PRESETS])
 
     _add_control(
         model, "custom_expiry_label", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 108, 190, 12, "CUSTOM DATE (LOCAL)",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_time_label", "com.sun.star.awt.UnoControlFixedTextModel",
         230, 108, 190, 12, "TIME · 12-HOUR FORMAT",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
@@ -497,25 +706,25 @@ def open_sign_wizard(
         Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(hour_model, [str(value) for value in range(1, 13)])
+    _insert_list_items(hour_model, [pad_list_item(str(value)) for value in range(1, 13)])
     minute_model = _add_control(
         model, "custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel",
         292, 123, 60, 22, "",
         Dropdown=True, ReadOnly=False, MaxTextLen=2, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(minute_model, ["{:02d}".format(value) for value in range(0, 60, 5)])
+    _insert_list_items(minute_model, [pad_list_item("{:02d}".format(value)) for value in range(0, 60, 5)])
     meridiem_model = _add_control(
         model, "custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel",
         360, 123, 66, 22, "",
         Dropdown=True, MultiSelection=False, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
-    _insert_list_items(meridiem_model, ["AM", "PM"])
+    _insert_list_items(meridiem_model, [pad_list_item("AM"), pad_list_item("PM")])
     _add_control(
         model, "expiry_hint", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 151, 592, 14,
-        "Choose minutes in 5-minute steps or type any value from 00–59. Hours are limited to 1–12; values are clamped before signing and normalized to UTC.",
+        "Minutes: 00–59. Hours: 1–12.",
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
 
@@ -523,12 +732,12 @@ def open_sign_wizard(
         model, "contact_label", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 180, 592, 14,
         "EXPECTED SIGNERS",
-        TextColor=INK, FontDescriptor=_font_descriptor(9, True),
+        TextColor=INK, FontDescriptor=_readable_font_descriptor(9, True),
     )
     _add_control(
         model, "contact_search_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 198, 592, 12, "FIND CONTACTS BY NAME, FINGERPRINT OR PUBLIC KEY",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+        14, 198, 592, 12, "SEARCH CONTACTS",
+        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "contact_search", "com.sun.star.awt.UnoControlEditModel",
@@ -539,12 +748,12 @@ def open_sign_wizard(
     _add_control(
         model, "available_label", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 239, 286, 12, "AVAILABLE CONTACTS",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "selected_label", "com.sun.star.awt.UnoControlFixedTextModel",
         320, 239, 286, 12, "SELECTED SIGNERS",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8, True),
+        TextColor=MUTED_INK, FontDescriptor=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "available_contacts", "com.sun.star.awt.UnoControlListBoxModel",
@@ -568,24 +777,10 @@ def open_sign_wizard(
         TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
     )
     _add_control(
-        model, "add_expected", "com.sun.star.awt.UnoControlButtonModel",
-        45, 354, 150, 21, "Add to Expected Signer",
-        Enabled=False, BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
-    )
-    _add_control(
-        model, "remove_expected", "com.sun.star.awt.UnoControlButtonModel",
-        201, 354, 180, 21, "Remove from Expected Signer",
-        Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _add_control(
-        model, "clear_expected", "com.sun.star.awt.UnoControlButtonModel",
-        389, 354, 205, 21, "Clear Expected Signers",
-        Enabled=False, BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _add_control(
-        model, "manage_contacts", "com.sun.star.awt.UnoControlButtonModel",
-        14, 382, 180, 20, "Add / Import Contacts",
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
+        model, "manage_expected", "com.sun.star.awt.UnoControlButtonModel",
+        218, 354, 184, 24, "Manage contacts",
+        Enabled=True, BackgroundColor=WARM_SURFACE, TextColor=INK,
+        HelpText="Select an available contact to add it, select a selected signer to remove it, or manage contacts when no row is selected.",
     )
     _add_control(
         model, "signer_policy_note", "com.sun.star.awt.UnoControlFixedTextModel",
@@ -603,10 +798,27 @@ def open_sign_wizard(
         14, 462, 592, 24, "", TextColor=BRAND_ORANGE, MultiLine=True, WordBreak=True,
     )
 
-    _add_control(
-        model, "review_summary", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
-    )
+    review_field_controls = []
+    for field_name, field_label in (
+        ("account", "SIGNING ACCOUNT"),
+        ("profile", "SIGNATURE PROFILE"),
+        ("output", "OUTPUT"),
+        ("expiration", "EXPIRATION"),
+        ("expected_signers", "EXPECTED SIGNERS"),
+    ):
+        review_field_controls.extend(add_field_value_pair(
+            model,
+            "review_{}".format(field_name),
+            field_label,
+            "",
+            14, 51, 592, 34,
+            label_width=132,
+            label_font=_readable_font_descriptor(9, True),
+            value_font=_semibold_font_descriptor(10),
+            horizontal_padding=10,
+            multiline=True,
+            word_wrap=True,
+        ))
     _add_control(
         model, "sign_summary", "com.sun.star.awt.UnoControlFixedTextModel",
         14, 51, 592, 440, "", TextColor=INK, MultiLine=True, WordBreak=True,
@@ -633,6 +845,7 @@ def open_sign_wizard(
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
 
+    layout_scale = float(_DIALOG_LAYOUT_SCALES.get(id(model), 1.0))
     _activate_dialog(dialog, model, toolkit, parent)
     import uno
     local_now = datetime.now().astimezone()
@@ -662,6 +875,7 @@ def open_sign_wizard(
         "valid_until": None,
         "existing_sidecar_path": document_summary.get("sidecar_path"),
         "sidecar_status_message": "",
+        "config_error_visible": False,
     }
 
     def expiry_enabled():
@@ -713,14 +927,15 @@ def open_sign_wizard(
         selected_index = int(dialog.getControl("expiry_preset").getSelectedItemPos())
         if 0 <= selected_index < len(EXPIRATION_PRESETS):
             state["expiry_preset"] = EXPIRATION_PRESETS[selected_index][0]
-        update_expiry_controls()
+        update_page()
 
     def update_expiry_controls():
         on_configure_page = state["page"] == 1
         enabled = on_configure_page and expiry_enabled()
         preset_control = dialog.getControl("expiry_preset")
-        preset_control.setVisible(enabled)
-        if enabled:
+        preset_control.setVisible(on_configure_page)
+        preset_control.setEnable(enabled)
+        if on_configure_page:
             selected_index = next(
                 index for index, (preset_id, _label) in enumerate(EXPIRATION_PRESETS)
                 if preset_id == state["expiry_preset"]
@@ -734,19 +949,40 @@ def open_sign_wizard(
         dialog.getControl("custom_expiry_hour").setVisible(custom)
         dialog.getControl("custom_expiry_minute").setVisible(custom)
         dialog.getControl("custom_expiry_meridiem").setVisible(custom)
-        dialog.getControl("expiry_hint").setVisible(enabled)
+        hint = dialog.getControl("expiry_hint")
+        if not enabled:
+            hint.setText("No expiration will be added to this signature.")
+        elif custom:
+            hint.setText("Minutes: 00–59. Hours: 1–12.")
+        else:
+            hint.setText("The selected expiration preset will apply to this signature.")
+        hint.setVisible(on_configure_page)
+
+    def commit_custom_time_fields():
+        for name, minimum, maximum, zero_pad in (
+            ("custom_expiry_hour", 1, 12, 0),
+            ("custom_expiry_minute", 0, 59, 2),
+        ):
+            control = dialog.getControl(name)
+            normalized = clamp_numeric_text(
+                control.getText(), minimum, maximum, zero_pad=zero_pad
+            )
+            if normalized is not None and normalized != control.getText().strip():
+                control.setText(normalized)
 
     def update_expected_signer_buttons():
         available_index = int(dialog.getControl("available_contacts").getSelectedItemPos())
         selected_index = int(dialog.getControl("selected_contacts").getSelectedItemPos())
-        dialog.getControl("add_expected").setEnable(
-            0 <= available_index < len(state["available_contact_ids"])
-        )
-        has_expected_signers = bool(state["selected_contact_ids"])
-        dialog.getControl("remove_expected").setEnable(
-            0 <= selected_index < len(state["selected_contact_ids"])
-        )
-        dialog.getControl("clear_expected").setEnable(has_expected_signers)
+        action_control = dialog.getControl("manage_expected")
+        if 0 <= selected_index < len(state["selected_contact_ids"]):
+            action_control.setLabel("Remove signer")
+            action_control.setEnable(True)
+        elif 0 <= available_index < len(state["available_contact_ids"]):
+            action_control.setLabel("Add signer")
+            action_control.setEnable(True)
+        else:
+            action_control.setLabel("Manage contacts")
+            action_control.setEnable(True)
 
     contact_by_id = {
         str(contact.get("id") or ""): contact for contact in contacts
@@ -780,7 +1016,7 @@ def open_sign_wizard(
         ]
         _replace_list_items(
             dialog.getControl("available_contacts"),
-            [_contact_label(contact) for contact in matches],
+            [pad_list_item(_contact_label(contact)) for contact in matches],
         )
         selected_contacts = [
             contact_by_id[item]
@@ -789,7 +1025,7 @@ def open_sign_wizard(
         ]
         _replace_list_items(
             dialog.getControl("selected_contacts"),
-            [_contact_label(contact) for contact in selected_contacts],
+            [pad_list_item(_contact_label(contact)) for contact in selected_contacts],
         )
         dialog.getControl("contacts_empty").setVisible(not bool(matches))
         dialog.getControl("selected_empty").setVisible(not bool(selected_contacts))
@@ -797,12 +1033,11 @@ def open_sign_wizard(
         dialog.getControl("selected_contacts").setVisible(bool(selected_contacts))
         if selected_contacts:
             dialog.getControl("signer_policy_note").setText(
-                "RESTRICTED SIGNING: Only the selected expected signers may append signatures. "
-                "The issuer's signer policy is fixed by the first signature."
+                "RESTRICTED SIGNING: Only selected expected signers may append signatures."
             )
         else:
             dialog.getControl("signer_policy_note").setText(
-                "OPEN SIGNING: With no expected signers selected, any compatible Majik Key may sign while the envelope remains unsealed."
+                "OPEN SIGNING: Any compatible Majik Key may sign until the envelope is sealed."
             )
         update_expected_signer_buttons()
 
@@ -822,9 +1057,18 @@ def open_sign_wizard(
             selected_ids.pop(selected_index)
             refresh_expected_signers()
 
-    def clear_expected_signers():
-        state["selected_contact_ids"] = []
-        refresh_expected_signers()
+    def manage_expected_signer():
+        selected_index = int(dialog.getControl("selected_contacts").getSelectedItemPos())
+        selected_ids = state["selected_contact_ids"]
+        if 0 <= selected_index < len(selected_ids):
+            remove_expected_signer()
+            return
+        available_index = int(dialog.getControl("available_contacts").getSelectedItemPos())
+        if 0 <= available_index < len(state["available_contact_ids"]):
+            add_expected_signer()
+            return
+        state["action"] = "manage_contacts"
+        dialog.endExecute()
 
     def build_review():
         expiry = chosen_expiry()
@@ -849,23 +1093,22 @@ def open_sign_wizard(
         signer_display = (
             "Existing allowlist retained. The selected Majik Key must match one of the pending expected signers."
             if append_existing
-            else ("\n".join("  •  " + label for label in labels) or "No additional expected signers (open signer policy).")
+            else ("\n".join("•  " + label for label in labels) or "No additional expected signers (open signer policy).")
         )
-        review = (
-            "SIGNING ACCOUNT\n{}  ·  {}\n\n"
-            "SIGNATURE PROFILE\nEd25519 + ML-DSA-87\n\n"
-            "OUTPUT\nDetached .mjksig sidecar next to a Signed_ file copy\n\n"
-            "EXPIRATION\n{}\n\n"
-            "EXPECTED SIGNERS\n{}"
-        ).format(
-            account.get("label") or "Majik Key",
-            str(account.get("fingerprint") or "")[:24],
-            expiry_display,
-            signer_display,
-        )
-        review_control = dialog.getControl("review_summary")
-        review_control.setText(review)
-        _set(review_control.getModel(), "HelpText", expiry_tooltip)
+        review_values = {
+            "account": "{}  ·  {}".format(
+                account.get("label") or "Majik Key",
+                str(account.get("fingerprint") or "")[:24],
+            ),
+            "profile": "Ed25519 + ML-DSA-87",
+            "output": "Detached .mjksig sidecar next to a Signed_ file copy",
+            "expiration": expiry_display,
+            "expected_signers": signer_display,
+        }
+        for field_name, field_value in review_values.items():
+            value_control = dialog.getControl("review_{}_value".format(field_name))
+            set_field_value(value_control, field_value, horizontal_padding=10)
+            _set(value_control.getModel(), "HelpText", expiry_tooltip if field_name == "expiration" else "")
         dialog.getControl("sign_summary").setText(
             (
                 "READY TO APPEND SIGNATURE\n\n"
@@ -887,14 +1130,17 @@ def open_sign_wizard(
         "custom_expiry_meridiem", "expiry_hint", "contact_label",
         "contact_search_label", "contact_search", "available_label",
         "selected_label", "available_contacts", "selected_contacts",
-        "contacts_empty", "selected_empty", "add_expected",
-        "remove_expected", "clear_expected", "manage_contacts", "signer_policy_note",
+        "contacts_empty", "selected_empty", "manage_expected",
+        "signer_policy_note",
         "continue_info", "config_error",
     )
     pages = {
-        0: ("STEP 1 OF 4  ·  CHOOSE", ("choose_summary", "continue_existing", "seal_existing", "load_existing", "load_info")),
+        0: ("STEP 1 OF 4  ·  CHOOSE", (
+            *choose_field_controls, "choose_note",
+            "continue_existing", "seal_existing", "load_existing", "load_info",
+        )),
         1: ("STEP 2 OF 4  ·  CONFIGURE", configure_controls),
-        2: ("STEP 3 OF 4  ·  REVIEW", ("review_summary",)),
+        2: ("STEP 3 OF 4  ·  REVIEW", tuple(review_field_controls)),
         3: ("STEP 4 OF 4  ·  SIGN", ("sign_summary",)),
     }
 
@@ -908,12 +1154,23 @@ def open_sign_wizard(
         dialog.getControl("next").setVisible(page < 3)
         dialog.getControl("sign").setVisible(page == 3)
         dialog.getControl("cancel").setVisible(True)
+        next_labels = {
+            0: "Configure signature",
+            1: "Review signature",
+            2: "Continue to sign",
+        }
+        if page in next_labels:
+            dialog.getControl("next").setLabel(next_labels[page])
         if page == 0:
-            dialog.getControl("continue_existing").setVisible(bool(document_summary.get("can_continue_existing")))
-            dialog.getControl("continue_existing").setEnable(bool(document_summary.get("can_continue_existing")))
-            dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
-            dialog.getControl("seal_existing").setEnable(bool(document_summary.get("can_seal_existing")))
-            dialog.getControl("load_existing").setVisible(callable(load_sidecar_callback))
+            can_continue = bool(document_summary.get("can_continue_existing"))
+            can_seal = bool(document_summary.get("can_seal_existing"))
+            can_load = callable(load_sidecar_callback)
+            dialog.getControl("continue_existing").setVisible(can_continue)
+            dialog.getControl("continue_existing").setEnable(can_continue)
+            dialog.getControl("seal_existing").setVisible(can_seal)
+            dialog.getControl("seal_existing").setEnable(can_seal)
+            dialog.getControl("load_existing").setVisible(can_load)
+            dialog.getControl("load_info").setVisible(can_load)
             if state.get("sidecar_status_message"):
                 dialog.getControl("load_info").setText(state["sidecar_status_message"][:420])
             elif document_summary.get("sidecar_path") and document_summary.get("has_sidecar"):
@@ -927,8 +1184,7 @@ def open_sign_wizard(
                 "contact_label", "contact_search_label", "contact_search",
                 "available_label", "selected_label", "available_contacts",
                 "selected_contacts", "contacts_empty", "selected_empty",
-                "add_expected", "remove_expected", "clear_expected", "manage_contacts",
-                "signer_policy_note",
+                "manage_expected", "signer_policy_note",
             )
             for name in contact_controls:
                 dialog.getControl(name).setVisible(not append_existing)
@@ -951,8 +1207,54 @@ def open_sign_wizard(
             else:
                 refresh_expected_signers()
             dialog.getControl("seal_existing").setVisible(bool(document_summary.get("can_seal_existing")))
-        if page != 1:
+        if page == 1:
+            dialog.getControl("config_error").setVisible(
+                bool(state.get("config_error_visible"))
+            )
+        else:
             dialog.getControl("config_error").setVisible(False)
+            state["config_error_visible"] = False
+
+        append_existing = continuing_existing() if page == 1 else False
+        configure_state = {
+            "expiration_enabled": expiry_enabled(),
+            "custom_expiry": state["expiry_preset"] == "custom",
+            "continuing_existing": append_existing,
+            "continue_info": dialog.getControl("continue_info").getText(),
+            "error_visible": bool(state.get("config_error_visible")),
+        }
+        choose_state = {
+            "document": display_name,
+            "location": display_path,
+            "size": size_line,
+            "note": choose_note,
+            "can_continue": bool(document_summary.get("can_continue_existing")),
+            "can_seal": bool(document_summary.get("can_seal_existing")),
+            "load_existing": callable(load_sidecar_callback),
+        }
+        review_fields = {
+            field_name: dialog.getControl("review_{}_value".format(field_name)).getText()
+            for field_name in ("account", "profile", "output", "expiration", "expected_signers")
+        }
+        geometry = sign_wizard_page_geometry(
+            page,
+            configure_state=configure_state,
+            choose_state=choose_state,
+            review_fields=review_fields,
+        )
+        footer_y = geometry["footer_y"]
+        control_bounds = dict(geometry["content_bounds"])
+        control_bounds.update({
+            "back": (14, footer_y, 100, 34),
+            "next": (382, footer_y, 132, 34),
+            "sign": (382, footer_y, 132, 34),
+            "cancel": (524, footer_y, 82, 34),
+        })
+        _resize_dialog(
+            dialog, toolkit, parent,
+            geometry["width"], geometry["height"],
+            layout_scale, control_bounds, resize_window=False,
+        )
 
     def load_existing_sidecar():
         if not callable(load_sidecar_callback):
@@ -1005,6 +1307,8 @@ def open_sign_wizard(
             dialog.getControl("load_info").setText(str(error)[:420])
             dialog.getControl("config_error").setText(str(error)[:420])
             dialog.getControl("config_error").setVisible(True)
+            state["config_error_visible"] = True
+            update_page()
 
     def go_next():
         if state["page"] == 1:
@@ -1012,9 +1316,12 @@ def open_sign_wizard(
                 build_review()
                 dialog.getControl("config_error").setText("")
                 dialog.getControl("config_error").setVisible(False)
+                state["config_error_visible"] = False
             except ValueError as error:
                 dialog.getControl("config_error").setText(str(error))
                 dialog.getControl("config_error").setVisible(True)
+                state["config_error_visible"] = True
+                update_page()
                 return
         state["page"] = min(3, state["page"] + 1)
         update_page()
@@ -1026,13 +1333,24 @@ def open_sign_wizard(
     callbacks = _wizard_action_callbacks(
         state, go_back, go_next, update_expiry_controls
     )
-    callbacks["add_expected"] = add_expected_signer
-    callbacks["remove_expected"] = remove_expected_signer
-    callbacks["clear_expected"] = clear_expected_signers
+    callbacks["manage_expected"] = manage_expected_signer
     callbacks["load_existing"] = load_existing_sidecar
     listeners = []
 
     def execute_wizard():
+        # Commit numeric time values on Enter and when focus leaves either field.
+        for name in ("custom_expiry_hour", "custom_expiry_minute"):
+            control = dialog.getControl(name)
+            action_listener = _live_listener(
+                commit_custom_time_fields, "commit {}".format(name)
+            )
+            focus_listener = _live_focus_listener(
+                commit_custom_time_fields, "focus loss {}".format(name)
+            )
+            listeners.extend((action_listener, focus_listener))
+            control.addActionListener(action_listener)
+            control.addFocusListener(focus_listener)
+
         # Keep every UNO listener alive for the modal dialog and inside the
         # disposal guard. A registration failure must never strand a native window.
         for name in ("back", "next"):
@@ -1041,7 +1359,7 @@ def open_sign_wizard(
             dialog.getControl(name).addActionListener(listener)
 
         expiry_listener = _live_item_listener(
-            update_expiry_controls, "sign wizard expiration toggle"
+            update_page, "sign wizard expiration toggle"
         )
         listeners.append(expiry_listener)
         dialog.getControl("expiry_enabled").addItemListener(expiry_listener)
@@ -1058,11 +1376,21 @@ def open_sign_wizard(
         listeners.append(expiry_preset_listener)
         dialog.getControl("expiry_preset").addItemListener(expiry_preset_listener)
 
+        def available_selection_changed():
+            if int(dialog.getControl("available_contacts").getSelectedItemPos()) >= 0:
+                dialog.getControl("selected_contacts").selectItemPos(-1, True)
+            update_expected_signer_buttons()
+
+        def selected_selection_changed():
+            if int(dialog.getControl("selected_contacts").getSelectedItemPos()) >= 0:
+                dialog.getControl("available_contacts").selectItemPos(-1, True)
+            update_expected_signer_buttons()
+
         available_selection_listener = _live_item_listener(
-            update_expected_signer_buttons, "available signer selection"
+            available_selection_changed, "available signer selection"
         )
         selected_selection_listener = _live_item_listener(
-            update_expected_signer_buttons, "selected signer selection"
+            selected_selection_changed, "selected signer selection"
         )
         listeners.extend((available_selection_listener, selected_selection_listener))
         dialog.getControl("available_contacts").addItemListener(available_selection_listener)
@@ -1078,14 +1406,14 @@ def open_sign_wizard(
         dialog.getControl("available_contacts").addMouseListener(available_mouse_listener)
         dialog.getControl("selected_contacts").addMouseListener(selected_mouse_listener)
 
-        for name in ("add_expected", "remove_expected", "clear_expected", "load_existing", "back", "next"):
+        for name in ("manage_expected", "load_existing", "back", "next"):
             if name in ("back", "next"):
                 continue
             listener = _live_listener(callbacks[name], "sign wizard {}".format(name))
             listeners.append(listener)
             dialog.getControl(name).addActionListener(listener)
 
-        for name in ("sign", "cancel", "manage_contacts", "seal_existing"):
+        for name in ("sign", "cancel", "seal_existing"):
             dialog.getControl(name).addActionListener(
                 _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
             )

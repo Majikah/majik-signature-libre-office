@@ -18,6 +18,7 @@ from majik_signature.sign_ui import (
     eligible_expected_signer_contacts,
     expiration_to_utc,
     search_expected_signer_contacts,
+    sign_wizard_page_geometry,
 )
 
 
@@ -58,19 +59,38 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertIn('"expiry_preset", "com.sun.star.awt.UnoControlListBoxModel"', source)
         self.assertIn("Dropdown=True", source)
         self.assertIn(
-            "_insert_list_items(preset_model, [label for _preset_id, label in EXPIRATION_PRESETS])",
+            "_insert_list_items(preset_model, [pad_list_item(label) for _preset_id, label in EXPIRATION_PRESETS])",
             source,
         )
+        self.assertIn("pad_list_item", source)
         self.assertIn('addItemListener(expiry_preset_listener)', source)
         self.assertIn('"custom_expiry_hour", "com.sun.star.awt.UnoControlComboBoxModel"', source)
         self.assertIn('"custom_expiry_minute", "com.sun.star.awt.UnoControlComboBoxModel"', source)
         self.assertIn('"custom_expiry_meridiem", "com.sun.star.awt.UnoControlListBoxModel"', source)
         self.assertIn("ReadOnly=False", source)
         self.assertIn("normalize_12h_time(", source)
+        self.assertIn("commit_custom_time_fields", source)
+        self.assertIn("control.addActionListener(action_listener)", source)
+        self.assertIn("control.addFocusListener(focus_listener)", source)
+        self.assertIn("pad_list_item(_contact_label(contact))", source)
         self.assertIn('range(0, 60, 5)', source)
         self.assertIn("HelpText", source)
         self.assertNotIn("custom_expiry_time", source)
         self.assertNotIn('UnoControlButtonModel",\n            14 + column * 142', source)
+
+    def test_step_two_reserves_expiration_controls_and_expected_signer_positions(self):
+        geometry = sign_wizard_page_geometry(
+            1,
+            configure_state={
+                "expiration_enabled": False,
+                "custom_expiry": False,
+            },
+        )
+        self.assertEqual(geometry["contacts_top"], 156)
+        self.assertEqual(geometry["content_bounds"]["available_contacts"][1], 250)
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn("resize_window=False", source)
+        self.assertIn('"Sign document", width=620, height=620', source)
 
     def test_custom_12_hour_time_normalizes_am_and_pm_boundaries(self):
         self.assertEqual(normalize_12h_time("12", "05", "AM"), (0, 5))
@@ -292,14 +312,14 @@ class SignWizardCallbackTests(unittest.TestCase):
         )
 
         self.assertTrue(
-            {"back", "next", "sign", "cancel", "manage_contacts",
+            {"back", "next", "sign", "cancel",
              "seal_existing", "expiry_enabled", "expiry_preset"}.issubset(callbacks)
         )
+        self.assertNotIn("manage_contacts", callbacks)
 
         expected_actions = {
             "sign": "sign",
             "cancel": "cancel",
-            "manage_contacts": "manage_contacts",
             "seal_existing": "seal_existing",
         }
         for callback_name, expected_action in expected_actions.items():
@@ -327,6 +347,114 @@ class SignWizardDialogLifecycleTests(unittest.TestCase):
             _execute_with_disposal(dialog, fail_during_listener_registration)
 
         self.assertTrue(dialog.disposed)
+
+
+class SignWizardResponsiveGeometryTests(unittest.TestCase):
+    def test_choose_step_uses_separated_label_value_rows_and_only_present_actions(self):
+        geometry = sign_wizard_page_geometry(
+            0,
+            choose_state={
+                "document": "test.odt",
+                "location": "C:/docs/test.odt",
+                "size": "9236 bytes",
+                "note": "A Signed_ copy and detached .mjksig sidecar will be created.",
+                "load_existing": True,
+            },
+        )
+        bounds = geometry["content_bounds"]
+        self.assertLess(geometry["height"], 390)
+        self.assertIn("choose_document_label", bounds)
+        self.assertIn("choose_document_value", bounds)
+        self.assertIn("choose_location_value", bounds)
+        self.assertIn("choose_size_value", bounds)
+        self.assertGreater(bounds["choose_location_value"][1], bounds["choose_document_value"][1])
+        self.assertGreater(bounds["choose_size_value"][1], bounds["choose_location_value"][1])
+        self.assertIn("load_existing", bounds)
+        self.assertNotIn("continue_existing", bounds)
+        self.assertNotIn("seal_existing", bounds)
+
+    def test_choose_step_source_uses_secondary_fills_and_semibold_values(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn("BackgroundColor=WARM_SURFACE", source)
+        self.assertIn("value_font=_semibold_font_descriptor(10)", source)
+        self.assertIn('"choose_{}".format(field_name)', source)
+        self.assertIn('bounds["choose_{}_value".format(name)]', source)
+        self.assertNotIn('bounds["choose_{}_surface"', source)
+        self.assertIn("format_file_size(file_size)", source)
+        self.assertIn("horizontal_padding=10", source)
+
+    def test_configure_step_reserves_expiration_area_when_disabled(self):
+        geometry = sign_wizard_page_geometry(1, configure_state={"expiration_enabled": False})
+        bounds = geometry["content_bounds"]
+        self.assertIn("expiry_preset", bounds)
+        self.assertIn("expiry_hint", bounds)
+        self.assertNotIn("custom_expiry_date", bounds)
+        list_bottom = bounds["available_contacts"][1] + bounds["available_contacts"][3]
+        manage_top = bounds["manage_expected"][1]
+        self.assertGreaterEqual(manage_top - list_bottom, 10)
+        self.assertLess(geometry["height"], 500)
+
+    def test_configure_step_shows_only_preset_when_expiration_is_enabled(self):
+        geometry = sign_wizard_page_geometry(1, configure_state={
+            "expiration_enabled": True, "custom_expiry": False,
+        })
+        self.assertIn("expiry_preset", geometry["content_bounds"])
+        self.assertNotIn("custom_expiry_date", geometry["content_bounds"])
+        self.assertLess(geometry["height"], 500)
+
+    def test_configure_step_adds_custom_date_controls_without_empty_gaps(self):
+        geometry = sign_wizard_page_geometry(1, configure_state={
+            "expiration_enabled": True, "custom_expiry": True,
+        })
+        bounds = geometry["content_bounds"]
+        self.assertIn("custom_expiry_date", bounds)
+        self.assertIn("custom_expiry_hour", bounds)
+        self.assertIn("expiry_hint", bounds)
+        self.assertEqual(bounds["contact_label"][1], bounds["expiry_hint"][1] + bounds["expiry_hint"][3] + 8)
+        self.assertLess(geometry["height"], 550)
+
+    def test_review_expiration_tooltip_uses_its_own_value_control(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"review_{}_value".format(field_name)', source)
+        self.assertIn('field_name == "expiration" else ""', source)
+        self.assertIn("review_field_controls.extend(add_field_value_pair(", source)
+        self.assertIn("set_field_value(value_control, field_value, horizontal_padding=10)", source)
+        self.assertNotIn('"review_summary_top"', source)
+
+    def test_review_step_grows_for_long_expected_signer_lists_but_stays_bounded(self):
+        short = sign_wizard_page_geometry(2, "SIGNING ACCOUNT\nAlice\nPROFILE\nEd25519", "EXPECTED SIGNERS\nOpen signing")
+        long = sign_wizard_page_geometry(2, "SIGNING ACCOUNT\nAlice\nPROFILE\nEd25519", "\n".join(["Expected signer"] * 30))
+        self.assertGreaterEqual(short["height"], 300)
+        self.assertGreater(long["height"], short["height"])
+        self.assertLessEqual(long["height"], 550)
+        self.assertIn("review_expiration_value", short["content_bounds"])
+
+    def test_sign_step_uses_content_height_instead_of_a_full_wizard_canvas(self):
+        geometry = sign_wizard_page_geometry(3, sign_text="READY TO SIGN\nThe original remains unchanged.")
+        self.assertLess(geometry["height"], 300)
+        self.assertIn("sign_summary", geometry["content_bounds"])
+
+    def test_unknown_page_geometry_is_rejected(self):
+        with self.assertRaises(ValueError):
+            sign_wizard_page_geometry(4)
+
+    def test_removed_manage_contacts_control_is_not_registered_as_a_listener(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('for name in ("sign", "cancel", "seal_existing"):', source)
+        self.assertNotIn('("sign", "cancel", "manage_contacts", "seal_existing")', source)
+        self.assertIn('state["action"] = "manage_contacts"', source)
+        self.assertIn('dialog.endExecute()', source)
+
+    def test_signer_list_uses_one_contextual_action_instead_of_three_adjacent_buttons(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn('"manage_expected"', source)
+        self.assertIn('setLabel("Add signer")', source)
+        self.assertIn('setLabel("Remove signer")', source)
+        self.assertIn('setLabel("Manage contacts")', source)
+        self.assertNotIn('"clear_expected"', source)
+        self.assertNotIn('"add_expected"', source)
+        self.assertNotIn('"remove_expected"', source)
+
 
 
 if __name__ == "__main__":

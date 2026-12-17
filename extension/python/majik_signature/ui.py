@@ -17,6 +17,8 @@ HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
 DESKTOP_DOWNLOAD_URL = "https://majikah.solutions/products/majik-signature/download"
 DIALOG_MAX_WORK_AREA_RATIO = 0.80
 _DIALOG_LAYOUT_SCALES = {}
+_DIALOG_THEMES = {}
+_DIALOG_FONT_SCALES = {}
 
 import os
 
@@ -44,21 +46,279 @@ def _set(model, name, value):
     return True
 
 
+def _style_value(style_settings, name, fallback=None):
+    """Read an optional XStyleSettings value without requiring a particular LO version."""
+    if style_settings is None:
+        return fallback
+    try:
+        return getattr(style_settings, name)
+    except Exception:
+        try:
+            return style_settings.getPropertyValue(name)
+        except Exception:
+            return fallback
+
+
+def _style_color(style_settings, name, fallback):
+    value = _style_value(style_settings, name, fallback)
+    try:
+        color = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    if color < 0:
+        return fallback
+    return color & 0xFFFFFF
+
+
+def _relative_luminance(color):
+    """Return WCAG relative luminance for an RGB integer."""
+    channels = ((color >> 16) & 255, (color >> 8) & 255, color & 255)
+    linear = []
+    for channel in channels:
+        value = channel / 255.0
+        linear.append(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def contrast_ratio(foreground, background):
+    """Return the WCAG contrast ratio for two RGB integers."""
+    first = _relative_luminance(int(foreground) & 0xFFFFFF)
+    second = _relative_luminance(int(background) & 0xFFFFFF)
+    lighter, darker = max(first, second), min(first, second)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _blend_color(color, target, amount):
+    channels = []
+    for shift in (16, 8, 0):
+        source_channel = (color >> shift) & 255
+        target_channel = (target >> shift) & 255
+        channels.append(int(round(source_channel + (target_channel - source_channel) * amount)))
+    return (channels[0] << 16) | (channels[1] << 8) | channels[2]
+
+
+def ensure_text_contrast(foreground, background, minimum=4.5):
+    """Keep a brand/system hue where possible while meeting WCAG AA text contrast."""
+    foreground = int(foreground) & 0xFFFFFF
+    background = int(background) & 0xFFFFFF
+    if contrast_ratio(foreground, background) >= minimum:
+        return foreground
+
+    candidates = []
+    for target in (0x000000, 0xFFFFFF):
+        for step in range(1, 101):
+            amount = step / 100.0
+            candidate = _blend_color(foreground, target, amount)
+            if contrast_ratio(candidate, background) >= minimum:
+                candidates.append((amount, candidate))
+                break
+    if candidates:
+        return min(candidates, key=lambda item: item[0])[1]
+    return max((0x000000, 0xFFFFFF), key=lambda item: contrast_ratio(item, background))
+
+
+def _default_dialog_theme():
+    """Majik brand fallback used when the host exposes no style-settings supplier."""
+    return {
+        "dialog_background": WARM_BACKGROUND,
+        "dialog_text": INK,
+        "muted_text": MUTED_INK,
+        "surface_background": WARM_SURFACE,
+        "field_background": WHITE,
+        "field_text": INK,
+        "accent_background": BRAND_ORANGE,
+        "accent_text": 0x272525,
+        "accent_label_text": ensure_text_contrast(BRAND_ORANGE, WARM_BACKGROUND),
+        "selection_background": HOME_HIGHLIGHT_COLOR,
+        "selection_text": HOME_HIGHLIGHT_TEXT_COLOR,
+        "error_text": ensure_text_contrast(0x9B3426, WARM_BACKGROUND),
+        "high_contrast": False,
+        "font_scale": 1.0,
+        "host_theme": False,
+    }
+
+
+def dialog_theme_from_style_settings(style_settings=None):
+    """Map LibreOffice's resolved theme palette to semantic extension UI roles.
+
+    XStyleSettings reflects LibreOffice's active light, dark, automatic, or custom
+    appearance. If the API is unavailable, the established Majik palette is retained.
+    """
+    theme = _default_dialog_theme()
+    if style_settings is None:
+        return theme
+
+    theme.update({
+        "dialog_background": _style_color(style_settings, "DialogColor", theme["dialog_background"]),
+        "dialog_text": _style_color(style_settings, "DialogTextColor", theme["dialog_text"]),
+        "muted_text": _style_color(style_settings, "LabelTextColor", theme["muted_text"]),
+        "surface_background": _style_color(style_settings, "FaceColor", theme["surface_background"]),
+        "field_background": _style_color(style_settings, "FieldColor", theme["field_background"]),
+        "field_text": _style_color(style_settings, "FieldTextColor", theme["field_text"]),
+        "selection_background": _style_color(style_settings, "HighlightColor", theme["selection_background"]),
+        "selection_text": _style_color(style_settings, "HighlightTextColor", theme["selection_text"]),
+        "high_contrast": bool(_style_value(style_settings, "HighContrastMode", False)),
+        "host_theme": True,
+    })
+
+    application_font = _style_value(style_settings, "ApplicationFont")
+    try:
+        application_height = float(application_font.Height)
+        if 0 < application_height <= 40:
+            # Increase UI text when the LibreOffice application font is larger than
+            # the 10 pt design baseline; never shrink it below the user's setting.
+            theme["font_scale"] = max(1.0, min(1.6, application_height / 10.0))
+    except Exception:
+        pass
+
+    if theme["high_contrast"]:
+        # In high-contrast mode, use the host's selected/highlight palette rather
+        # than imposing Majik orange or muted branded text on the user's scheme.
+        theme["accent_background"] = theme["selection_background"]
+        theme["accent_text"] = theme["selection_text"]
+        theme["accent_label_text"] = theme["dialog_text"]
+        theme["muted_text"] = theme["dialog_text"]
+        theme["error_text"] = theme["dialog_text"]
+    else:
+        theme["accent_background"] = BRAND_ORANGE
+        theme["accent_text"] = max(
+            (0x000000, 0xFFFFFF),
+            key=lambda color: contrast_ratio(color, BRAND_ORANGE),
+        )
+        theme["accent_label_text"] = ensure_text_contrast(
+            BRAND_ORANGE, theme["dialog_background"]
+        )
+        theme["dialog_text"] = ensure_text_contrast(
+            theme["dialog_text"], theme["dialog_background"]
+        )
+        theme["muted_text"] = ensure_text_contrast(
+            theme["muted_text"], theme["dialog_background"]
+        )
+        theme["field_text"] = ensure_text_contrast(
+            theme["field_text"], theme["field_background"]
+        )
+        theme["error_text"] = ensure_text_contrast(
+            0x9B3426, theme["dialog_background"]
+        )
+    return theme
+
+
+def _dialog_theme_from_peer(parent, toolkit):
+    """Read the current LibreOffice theme from a window peer, with safe fallbacks."""
+    candidates = [parent]
+    try:
+        candidates.append(toolkit.getDesktopWindow())
+    except Exception:
+        pass
+    for candidate in candidates:
+        getter = getattr(candidate, "getStyleSettings", None) if candidate is not None else None
+        if not callable(getter):
+            continue
+        try:
+            settings = getter()
+            if settings is not None:
+                return dialog_theme_from_style_settings(settings)
+        except Exception as error:
+            log_exception("ui.dialog.style_settings_unavailable", error)
+    return _default_dialog_theme()
+
+
+def _themed_control_properties(theme, properties):
+    """Translate legacy palette values into per-dialog host-theme semantic colors."""
+    result = dict(properties)
+    original_background = properties.get("BackgroundColor")
+    if original_background == WARM_BACKGROUND:
+        resolved_background = theme["dialog_background"]
+    elif original_background == WARM_SURFACE:
+        resolved_background = theme["surface_background"]
+    elif original_background == WHITE:
+        resolved_background = theme["field_background"]
+    elif original_background == BRAND_ORANGE:
+        resolved_background = theme["accent_background"]
+    else:
+        resolved_background = theme["dialog_background"]
+
+    for name, value in properties.items():
+        if name == "BackgroundColor":
+            if value == WARM_BACKGROUND:
+                result[name] = theme["dialog_background"]
+            elif value == WARM_SURFACE:
+                result[name] = theme["surface_background"]
+            elif value == WHITE:
+                result[name] = theme["field_background"]
+            elif value == BRAND_ORANGE:
+                result[name] = theme["accent_background"]
+        elif name == "TextColor":
+            if value == INK:
+                candidate = theme["field_text"] if original_background == WHITE else theme["dialog_text"]
+                result[name] = candidate if theme["high_contrast"] else ensure_text_contrast(candidate, resolved_background)
+            elif value == MUTED_INK:
+                candidate = theme["muted_text"]
+                result[name] = candidate if theme["high_contrast"] else ensure_text_contrast(candidate, resolved_background)
+            elif value == BRAND_ORANGE:
+                result[name] = theme["accent_label_text"]
+            elif value == WHITE:
+                result[name] = theme["accent_text"] if original_background == BRAND_ORANGE else (
+                    theme["selection_text"] if theme["high_contrast"] else ensure_text_contrast(WHITE, resolved_background)
+                )
+            elif value == 0x9B3426:
+                result[name] = theme["error_text"]
+        elif name == "HighlightColor":
+            result[name] = theme["selection_background"]
+        elif name == "HighlightTextColor":
+            result[name] = theme["selection_text"]
+    return result
+
+
+def apply_dialog_theme(dialog_model, control_model):
+    """Apply the dialog's active theme to a UNO model created outside _add_control."""
+    theme = _DIALOG_THEMES.get(id(dialog_model), _default_dialog_theme())
+    properties = {}
+    for name in ("BackgroundColor", "TextColor", "HighlightColor", "HighlightTextColor"):
+        try:
+            properties[name] = control_model.getPropertyValue(name)
+        except Exception:
+            try:
+                properties[name] = getattr(control_model, name)
+            except Exception:
+                pass
+    for name, value in _themed_control_properties(theme, properties).items():
+        _set(control_model, name, value)
+
+    try:
+        descriptor = control_model.getPropertyValue("FontDescriptor")
+        scale = float(_DIALOG_LAYOUT_SCALES.get(id(dialog_model), 1.0))
+        _set(control_model, "FontDescriptor", _scaled_font_descriptor(
+            descriptor, scale, theme.get("font_scale", 1.0),
+            _DIALOG_FONT_SCALES.get(id(dialog_model), 1.0)
+        ))
+    except Exception:
+        pass
+    return control_model
+
+
 def _font_descriptor(height=10, bold=False):
     import uno
     descriptor = uno.createUnoStruct("com.sun.star.awt.FontDescriptor")
     descriptor.Name = FONT_NAME
-    descriptor.Height = height
+    descriptor.Height = max(8, int(height))
     descriptor.Weight = 150.0 if bold else 100.0
     return descriptor
 
 
-def _scaled_font_descriptor(descriptor, scale):
-    """Scale a fresh UNO FontDescriptor alongside its dialog's control geometry."""
-    if descriptor is None or scale >= 1.0:
+def _scaled_font_descriptor(descriptor, scale, font_scale=1.0, dialog_font_scale=1.0):
+    """Scale type with dialog geometry while preserving larger host font preferences."""
+    if descriptor is None:
         return descriptor
     try:
-        descriptor.Height = max(6, int(round(float(descriptor.Height) * scale)))
+        original_height = max(8.0, float(descriptor.Height))
+        effective_scale = (
+            max(0.1, float(scale))
+            * max(1.0, float(font_scale))
+            * max(1.0, float(dialog_font_scale))
+        )
+        minimum = 7 if float(scale) < 1.0 else 8
+        descriptor.Height = max(minimum, int(round(original_height * effective_scale)))
     except Exception:
         pass
     return descriptor
@@ -66,6 +326,9 @@ def _scaled_font_descriptor(descriptor, scale):
 
 def _add_control(dialog_model, name, service, x, y, width, height, label="", **properties):
     scale = float(_DIALOG_LAYOUT_SCALES.get(id(dialog_model), 1.0))
+    theme = _DIALOG_THEMES.get(id(dialog_model), _default_dialog_theme())
+    dialog_font_scale = _DIALOG_FONT_SCALES.get(id(dialog_model), 1.0)
+    properties = _themed_control_properties(theme, properties)
     control = dialog_model.createInstance(service)
     _set(control, "Name", name)
     required_geometry = (
@@ -89,13 +352,17 @@ def _add_control(dialog_model, name, service, x, y, width, height, label="", **p
         _set(control, "Label", label)
     for key, value in properties.items():
         if key == "FontDescriptor":
-            value = _scaled_font_descriptor(value, scale)
+            value = _scaled_font_descriptor(
+                value, scale, theme.get("font_scale", 1.0), dialog_font_scale
+            )
         _set(control, key, value)
     if "FontDescriptor" not in properties:
         _set(
             control,
             "FontDescriptor",
-            _scaled_font_descriptor(_font_descriptor(), scale),
+            _scaled_font_descriptor(
+                _font_descriptor(), scale, theme.get("font_scale", 1.0), dialog_font_scale
+            ),
         )
     dialog_model.insertByName(name, control)
     return control
@@ -184,6 +451,62 @@ def _appfont_size_to_pixels(toolkit, width, height):
     return pixel_width, pixel_height
 
 
+
+def _resize_dialog(
+    dialog, toolkit, parent, width, height, layout_scale=1.0,
+    control_bounds=None, resize_window=True,
+):
+    """Resize a dialog and/or reposition children using AppFont-to-pixel conversion.
+
+    During live wizard or collapsible-panel updates, callers can reposition child
+    controls without resizing/recentering the native top-level window. This avoids
+    VCL peer reflow and the brief window flash it can produce.
+    """
+    scale = max(0.1, min(1.0, float(layout_scale)))
+    scaled_width = max(1, int(round(float(width) * scale)))
+    scaled_height = max(1, int(round(float(height) * scale)))
+    if resize_window:
+        pixel_width, pixel_height = _appfont_size_to_pixels(
+            toolkit, scaled_width, scaled_height
+        )
+        dialog_model = dialog.getModel()
+        _set(dialog_model, "Width", scaled_width)
+        _set(dialog_model, "Height", scaled_height)
+        dialog.setPosSize(0, 0, pixel_width, pixel_height, 15)
+
+    for name, bounds in (control_bounds or {}).items():
+        try:
+            x, y, control_width, control_height = bounds
+            scaled_x = int(round(float(x) * scale))
+            scaled_y = int(round(float(y) * scale))
+            scaled_control_width = max(1, int(round(float(control_width) * scale)))
+            scaled_control_height = max(1, int(round(float(control_height) * scale)))
+            pixel_x, pixel_y = _appfont_size_to_pixels(toolkit, scaled_x, scaled_y)
+            control_pixel_width, control_pixel_height = _appfont_size_to_pixels(
+                toolkit, scaled_control_width, scaled_control_height
+            )
+            dialog.getControl(name).setPosSize(
+                pixel_x, pixel_y, control_pixel_width, control_pixel_height, 15
+            )
+        except Exception as error:
+            log_exception("ui.dialog.resize_control_failed name={!r}".format(name), error)
+
+    if resize_window:
+        _center_dialog(dialog, toolkit, parent)
+        log_diagnostic(
+            "ui.dialog.resized appfont={}x{} pixels={}x{} scale={:.3f}".format(
+                scaled_width, scaled_height, pixel_width, pixel_height, scale
+            )
+        )
+    else:
+        log_diagnostic(
+            "ui.dialog.controls_repositioned count={} fixed_window=True scale={:.3f}".format(
+                len(control_bounds or {}), scale
+            )
+        )
+    return scaled_width, scaled_height
+
+
 def dialog_layout_scale(work_area, pixel_width, pixel_height, max_ratio=DIALOG_MAX_WORK_AREA_RATIO):
     """Return a downscale factor that leaves a margin inside the usable desktop area."""
     if work_area is None or pixel_width <= 0 or pixel_height <= 0:
@@ -263,6 +586,13 @@ def _create_dialog(context, frame, title, width=190, height=142):
         log_diagnostic("ui.create_dialog.parent_resolved source=frame_container")
 
     dialog_model = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialogModel", context)
+    theme = _dialog_theme_from_peer(parent, toolkit)
+    _DIALOG_THEMES[id(dialog_model)] = theme
+    log_diagnostic("ui.dialog.theme source={} high_contrast={} font_scale={:.2f}".format(
+        "libreoffice" if theme["host_theme"] else "majik_fallback",
+        theme["high_contrast"],
+        theme["font_scale"],
+    ))
     _set(dialog_model, "Title", title)
 
     # Dialog-model dimensions use Map AppFont units. Compute the layout scale
@@ -295,7 +625,7 @@ def _create_dialog(context, frame, title, width=190, height=142):
         "ui.dialog.model_size verified={}x{}".format(model_width, model_height)
     )
 
-    _set(dialog_model, "BackgroundColor", WARM_BACKGROUND)
+    _set(dialog_model, "BackgroundColor", theme["dialog_background"])
     _set(dialog_model, "Closeable", True)
     _set(dialog_model, "Moveable", True)
     dialog = manager.createInstanceWithContext("com.sun.star.awt.UnoControlDialog", context)
@@ -402,6 +732,7 @@ def _activate_dialog(dialog, dialog_model, toolkit, parent):
     )
     _center_dialog(dialog, toolkit, parent)
     _DIALOG_LAYOUT_SCALES.pop(id(dialog_model), None)
+    _DIALOG_THEMES.pop(id(dialog_model), None)
 
 
 def centered_dialog_position(area, window_width, window_height):
@@ -585,6 +916,63 @@ def choose_signed_output_conflict(
     ))
     try:
         log_diagnostic("ui.signed_output_conflict.execute.begin sidecar_exists={}".format(sidecar_exists))
+        dialog.execute()
+        return selection["value"]
+    finally:
+        dialog.dispose()
+
+
+def choose_sealed_output_conflict(context, frame, sealed_output_path):
+    """Ask before replacing an existing Sealed_ sidecar or choosing another folder."""
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Sealed output already exists", width=360, height=176
+    )
+    message = (
+        "A sealed signature file already exists:\n{}\n\n"
+        "Overwrite this Sealed_ file, or choose a different folder. "
+        "The original .mjksig file will always be preserved."
+    ).format(sealed_output_path)
+    _add_control(
+        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 10, 336, 14, "MAJIK SIGNATURE  ·  SEAL OUTPUT",
+        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(11, True),
+    )
+    _add_control(
+        model, "message", "com.sun.star.awt.UnoControlFixedTextModel",
+        12, 31, 336, 62, message,
+        TextColor=INK, MultiLine=True, WordBreak=True, VerticalAlign=1,
+    )
+    _add_control(
+        model, "replace", "com.sun.star.awt.UnoControlButtonModel",
+        12, 111, 132, 20, "Overwrite Sealed File",
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _add_control(
+        model, "different_folder", "com.sun.star.awt.UnoControlButtonModel",
+        152, 111, 148, 20, "Choose Different Folder",
+        BackgroundColor=BRAND_ORANGE, TextColor=WHITE,
+    )
+    _add_control(
+        model, "cancel", "com.sun.star.awt.UnoControlButtonModel",
+        308, 111, 40, 20, "Cancel",
+        BackgroundColor=WARM_SURFACE, TextColor=INK,
+    )
+    _activate_dialog(dialog, model, toolkit, parent)
+    selection = {"value": "cancel"}
+    dialog.getControl("replace").addActionListener(_listener(
+        dialog, lambda: selection.update(value="replace"),
+        context, frame, "sealed output replace choice",
+    ))
+    dialog.getControl("different_folder").addActionListener(_listener(
+        dialog, lambda: selection.update(value="folder"),
+        context, frame, "sealed output choose folder choice",
+    ))
+    dialog.getControl("cancel").addActionListener(_listener(
+        dialog, lambda: selection.update(value="cancel"),
+        context, frame, "sealed output conflict cancel",
+    ))
+    try:
+        log_diagnostic("ui.sealed_output_conflict.execute.begin")
         dialog.execute()
         return selection["value"]
     finally:
@@ -912,6 +1300,7 @@ def open_home(
     list_model.setPropertyValue("Border", 1)
     _set(list_model, "HighlightColor", HOME_HIGHLIGHT_COLOR)
     _set(list_model, "HighlightTextColor", HOME_HIGHLIGHT_TEXT_COLOR)
+    apply_dialog_theme(model, list_model)
     _insert_list_items(list_model, (_home_account_label(item) for item in accounts))
     model.insertByName("accounts", list_model)
 

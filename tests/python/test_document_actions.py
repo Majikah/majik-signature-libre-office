@@ -203,6 +203,53 @@ class DocumentActionsTests(unittest.TestCase):
             ],
         )
 
+    def test_seal_helper_forwards_an_alternate_folder_and_explicit_overwrite(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        output_directory = self.root / "alternate"
+        output_directory.mkdir()
+        self.client.responses["inspect_document_detached"] = {
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+            "can_be_sealed": True,
+        }
+        self.client.responses["seal_document_detached"] = {
+            "sealed": True,
+            "sealed_sidecar_path": str(output_directory / "Sealed_Signed_report.odt.mjksig"),
+        }
+        result = seal_detached_writer_sidecar(
+            self.client,
+            str(sidecar),
+            "issuer-fingerprint",
+            output_directory=str(output_directory),
+            overwrite_output=True,
+        )
+        self.assertTrue(result["sealed"])
+        self.assertEqual(
+            self.client.calls[-1],
+            (
+                "seal_document_detached",
+                {
+                    "sidecar_path": str(sidecar),
+                    "output_directory": str(output_directory),
+                    "overwrite_output": True,
+                },
+            ),
+        )
+
+    def test_sealed_sidecar_output_path_uses_selected_folder(self):
+        from majik_signature.document_actions import sealed_sidecar_output_path
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        output_directory = self.root / "alternate"
+        self.assertEqual(
+            sealed_sidecar_output_path(str(sidecar), str(output_directory)),
+            str(output_directory / "Sealed_Signed_report.odt.mjksig"),
+        )
+
     def test_seal_helper_explains_non_issuer_and_pending_signers(self):
         from majik_signature.document_actions import seal_detached_writer_sidecar
 

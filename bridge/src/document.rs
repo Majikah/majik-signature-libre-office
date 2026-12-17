@@ -676,6 +676,8 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
 pub(crate) fn seal_document_detached(
     sidecar_path: &str,
     sealed_by: &str,
+    output_directory: Option<&str>,
+    overwrite_output: bool,
 ) -> Result<Value, BridgeError> {
     if sealed_by.trim().is_empty() {
         return Err(BridgeError::new(
@@ -772,8 +774,12 @@ pub(crate) fn seal_document_detached(
             "The sealed envelope could not be serialized as an MJKSIG sidecar.",
         )
     })?;
-    let destination = sealed_sidecar_path_for(&source_path)?;
-    write_sidecar_noclobber(&destination, &sealed_bytes)?;
+    let destination = sealed_sidecar_path_for(&source_path, output_directory)?;
+    if overwrite_output {
+        write_sidecar_replace(&destination, &sealed_bytes)?;
+    } else {
+        write_sidecar_noclobber(&destination, &sealed_bytes)?;
+    }
 
     let sealed_info = sealed.get_envelope_info();
     let technical_envelope = serde_json::to_value(sealed.to_json()).map_err(|_| {
@@ -805,19 +811,46 @@ pub(crate) fn seal_document_detached(
     }))
 }
 
-fn sealed_sidecar_path_for(source: &Path) -> Result<PathBuf, BridgeError> {
+fn sealed_sidecar_path_for(
+    source: &Path,
+    output_directory: Option<&str>,
+) -> Result<PathBuf, BridgeError> {
     let file_name = source.file_name().ok_or_else(|| {
         BridgeError::new(
             "invalid_signature_sidecar_path",
             "The detached signature filename is invalid.",
         )
     })?;
+    let output_parent = if let Some(directory) = output_directory {
+        let requested = Path::new(directory);
+        if !requested.is_absolute() {
+            return Err(BridgeError::new(
+                "invalid_output_directory",
+                "Choose a valid absolute local folder for the sealed signature.",
+            ));
+        }
+        let canonical = fs::canonicalize(requested).map_err(|_| {
+            BridgeError::new(
+                "output_directory_unavailable",
+                "The selected sealed-signature folder could not be found or accessed.",
+            )
+        })?;
+        if !canonical.is_dir() {
+            return Err(BridgeError::new(
+                "invalid_output_directory",
+                "The selected sealed-signature location must be a folder.",
+            ));
+        }
+        canonical
+    } else {
+        source
+            .parent()
+            .ok_or_else(|| document_error("sidecar_write_failed"))?
+            .to_path_buf()
+    };
     let mut sealed_name = OsString::from("Sealed_");
     sealed_name.push(file_name);
-    Ok(source
-        .parent()
-        .ok_or_else(|| document_error("sidecar_write_failed"))?
-        .join(sealed_name))
+    Ok(output_parent.join(sealed_name))
 }
 
 fn resolve_source_path(source_path: &str) -> Result<PathBuf, BridgeError> {
@@ -2214,12 +2247,47 @@ mod tests {
                     issuer.fingerprint()
                 );
 
-                let seal_result = seal_document_detached(&sidecar, issuer.fingerprint())
-                    .expect("original issuer seals completed envelope");
+                let output_directory = directory.path().join("sealed output");
+                fs::create_dir(&output_directory).expect("create alternate seal output directory");
+                let sealed_filename = format!(
+                    "Sealed_{}",
+                    Path::new(&sidecar)
+                        .file_name()
+                        .expect("sidecar filename")
+                        .to_string_lossy()
+                );
+                let prior_output = output_directory.join(&sealed_filename);
+                fs::write(&prior_output, b"existing sealed file")
+                    .expect("write existing sealed output");
+
+                let conflict = seal_document_detached(
+                    &sidecar,
+                    issuer.fingerprint(),
+                    Some(output_directory.to_str().expect("UTF-8 output directory")),
+                    false,
+                )
+                .expect_err("existing sealed output must require a user decision");
+                assert_eq!(conflict.code, "sidecar_exists");
+                assert_eq!(
+                    fs::read(&prior_output).expect("read existing sealed output"),
+                    b"existing sealed file"
+                );
+
+                let seal_result = seal_document_detached(
+                    &sidecar,
+                    issuer.fingerprint(),
+                    Some(output_directory.to_str().expect("UTF-8 output directory")),
+                    true,
+                )
+                .expect("explicit overwrite seals to alternate folder");
                 let sealed_path = seal_result["sealed_sidecar_path"]
                     .as_str()
                     .expect("sealed sidecar path");
-                assert_ne!(sealed_path, sidecar);
+                assert_eq!(Path::new(sealed_path).file_name(), prior_output.file_name());
+                assert_eq!(
+                    fs::canonicalize(Path::new(sealed_path)).expect("canonical sealed path"),
+                    fs::canonicalize(&prior_output).expect("canonical expected sealed path")
+                );
                 assert_eq!(seal_result["sealed"], true);
                 assert!(Path::new(sealed_path).is_file());
 
@@ -2270,6 +2338,8 @@ mod tests {
                 let error = seal_document_detached(
                     result["sidecar_path"].as_str().expect("sidecar path"),
                     issuer.fingerprint(),
+                    None,
+                    false,
                 )
                 .expect_err("sealing must wait until all expected signers complete");
                 assert_eq!(error.code, "seal_signers_pending");

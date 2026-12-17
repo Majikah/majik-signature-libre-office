@@ -36,6 +36,24 @@ class BrandingTests(unittest.TestCase):
         self.assertIn('os.path.join(package_root, "assets", "icon.png")', UI_SOURCE)
         self.assertIn('Align=1', UI_SOURCE)
 
+    def test_shared_field_value_component_is_reused_by_sign_review_and_results(self):
+        field_ui = (ROOT / "extension/python/majik_signature/field_ui.py").read_text(encoding="utf-8")
+        sign_ui = (ROOT / "extension/python/majik_signature/sign_ui.py").read_text(encoding="utf-8")
+        result_ui = (ROOT / "extension/python/majik_signature/result_ui.py").read_text(encoding="utf-8")
+        self.assertIn("def add_field_value_pair(", field_ui)
+        self.assertIn("horizontal_padding=10", field_ui)
+        self.assertIn("add_field_value_pair(", sign_ui)
+        self.assertIn("add_field_value_pair(", result_ui)
+
+    def test_native_display_values_use_one_filled_text_control_with_inline_padding(self):
+        field_ui = (ROOT / "extension/python/majik_signature/field_ui.py").read_text(encoding="utf-8")
+        self.assertIn("BackgroundColor=surface_color", field_ui)
+        self.assertIn("format_field_value(value, horizontal_padding)", field_ui)
+        self.assertIn("return label_name, value_name", field_ui)
+        self.assertNotIn("surface_name", field_ui)
+        self.assertIn("\\u00a0", field_ui)
+
+
     def test_verification_technical_payload_uses_edit_control_text_property(self):
         result_ui = (ROOT / "extension/python/majik_signature/result_ui.py").read_text(encoding="utf-8")
         self.assertIn('"technical_table_heading"', result_ui)

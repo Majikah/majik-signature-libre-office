@@ -108,6 +108,10 @@ pub(crate) enum Operation {
     },
     SealDocumentDetached {
         sidecar_path: String,
+        #[serde(default)]
+        output_directory: Option<String>,
+        #[serde(default)]
+        overwrite_output: bool,
     },
     InspectDocumentDetached {
         sidecar_path: String,
@@ -364,9 +368,15 @@ pub(crate) fn dispatch(
                 valid_until.as_deref(),
                 existing_sidecar_path.as_deref(),
             ),
-            Operation::SealDocumentDetached { sidecar_path } => {
-                store.seal_document_detached(&sidecar_path)
-            }
+            Operation::SealDocumentDetached {
+                sidecar_path,
+                output_directory,
+                overwrite_output,
+            } => store.seal_document_detached(
+                &sidecar_path,
+                output_directory.as_deref(),
+                overwrite_output,
+            ),
             Operation::InspectDocumentDetached { sidecar_path } => {
                 store.inspect_document_detached(&sidecar_path)
             }

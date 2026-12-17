@@ -312,7 +312,7 @@ def choose_output_directory(context, initial_directory=None):
         "com.sun.star.ui.dialogs.FolderPicker", context
     )
     try:
-        picker.setTitle("Choose a different folder for the Signed_ document")
+        picker.setTitle("Choose a different folder for the signature output")
         if initial_directory:
             try:
                 picker.setDisplayDirectory(uno.systemPathToFileUrl(initial_directory))
@@ -485,8 +485,21 @@ def sign_active_writer_document(
     return result
 
 
-def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None):
-    """Seal only a completed envelope when the selected account is its original issuer."""
+def sealed_sidecar_output_path(sidecar_path, output_directory=None):
+    """Return the deterministic Sealed_ output path for a selected .mjksig file."""
+    source_path = os.path.abspath(str(sidecar_path))
+    directory = (
+        os.path.abspath(output_directory)
+        if output_directory else os.path.dirname(source_path)
+    )
+    return os.path.join(directory, "Sealed_" + os.path.basename(source_path))
+
+
+def seal_detached_writer_sidecar(
+    client, sidecar_path, selected_fingerprint=None,
+    output_directory=None, overwrite_output=False,
+):
+    """Seal a completed envelope, optionally selecting and replacing its output file."""
     _validate_selected_signature_sidecar(sidecar_path)
     if not selected_fingerprint:
         listing = client.request("account_list")
@@ -533,8 +546,13 @@ def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None
             "This signature envelope is not eligible for sealing.",
         )
 
+    parameters = {"sidecar_path": sidecar_path}
+    if output_directory is not None:
+        parameters["output_directory"] = os.path.abspath(output_directory)
+    if overwrite_output:
+        parameters["overwrite_output"] = True
     try:
-        result = client.request("seal_document_detached", sidecar_path=sidecar_path)
+        result = client.request("seal_document_detached", **parameters)
     except BridgeError as error:
         raise DocumentActionError(error.code, error.message)
     if not isinstance(result, dict) or result.get("sealed") is not True:

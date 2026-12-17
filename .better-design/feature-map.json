@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "product": "Majik Signature for LibreOffice",
+  "features": [
+    {
+      "id": "document-signing",
+      "name": "Document signing",
+      "description": "Create detached signatures for saved LibreOffice documents and review the signing envelope before signing.",
+      "flows": [
+        {
+          "id": "sign-a-document",
+          "name": "Sign a document",
+          "description": "Choose the saved file, configure expiration and expected signers, review the envelope, and create the detached signature.",
+          "steps": [
+            {
+              "name": "Choose document",
+              "screen": "Sign document — Choose",
+              "action": "Inspect the saved document name, local path, size, and any existing signature sidecar.",
+              "components": [
+                "Native dialog",
+                "Document summary",
+                "Shared field/value rows",
+                "Optional sidecar actions"
+              ],
+              "data": [
+                "Document title",
+                "Local file path",
+                "Normalized byte size",
+                "Existing sidecar state"
+              ]
+            },
+            {
+              "name": "Configure signature",
+              "screen": "Sign document — Configure",
+              "action": "Set expiration, add or remove expected signers, or manage contacts.",
+              "components": [
+                "Expiration toggle",
+                "Padded expiration preset and custom date/time",
+                "Expected signer lists",
+                "Contextual signer action"
+              ],
+              "data": [
+                "Expiration preset",
+                "Custom local date/time",
+                "Expected signer contact IDs"
+              ]
+            },
+            {
+              "name": "Review envelope",
+              "screen": "Sign document — Review",
+              "action": "Review the signing account, signature profile, output, expiration, and expected signer policy.",
+              "components": [
+                "Shared field/value rows",
+                "Expiration tooltip",
+                "Review summary"
+              ],
+              "data": [
+                "Account label and fingerprint",
+                "Signature profile",
+                "Output policy",
+                "Valid-until timestamp",
+                "Expected signers"
+              ]
+            },
+            {
+              "name": "Confirm signing",
+              "screen": "Sign document — Sign",
+              "action": "Confirm that the saved source remains unchanged and create the detached signature.",
+              "components": [
+                "Sign confirmation",
+                "Back and cancel actions"
+              ],
+              "data": [
+                "Signing configuration"
+              ]
+            },
+            {
+              "name": "Signing result",
+              "screen": "Signature created",
+              "action": "Review signing status and open the sidecar folder or technical details.",
+              "components": [
+                "Shared field/value summary",
+                "Normalized technical details",
+                "Open signature folder",
+                "Optional seal action"
+              ],
+              "data": [
+                "Signed output path",
+                "Sidecar path",
+                "Signing metadata"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Shared native field/value rows",
+        "Technical metadata formatter",
+        "File-size formatter",
+        "Padded native choice items",
+        "Committed numeric time fields"
+      ]
+    },
+    {
+      "id": "signature-verification",
+      "name": "Signature verification",
+      "description": "Select a trust source and inspect detached signature integrity, identity, seal, signer, and technical results.",
+      "flows": [
+        {
+          "id": "verify-a-document",
+          "name": "Verify a document",
+          "description": "Choose TOFU, local account, or trusted contact verification and inspect the result.",
+          "steps": [
+            {
+              "name": "Choose verification identity",
+              "screen": "Verify document",
+              "action": "Select embedded keys, a local Majik Key account, or a trusted signer contact.",
+              "components": [
+                "Verification mode picker",
+                "Account/contact selection",
+                "Empty-state actions"
+              ],
+              "data": [
+                "Verification mode",
+                "Selected account fingerprint",
+                "Selected contact ID"
+              ]
+            },
+            {
+              "name": "Verification result",
+              "screen": "Verification result",
+              "action": "Review integrity, identity trust, signatures, expiration, seal, signer statuses, and technical details.",
+              "components": [
+                "Shared field/value summary",
+                "Signer status table",
+                "Normalized technical details",
+                "Signature folder action when a local sidecar path is available"
+              ],
+              "data": [
+                "Integrity verdict",
+                "Identity trust",
+                "Signature records",
+                "Seal state",
+                "Technical metadata"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Verification mode dialog",
+        "Shared result dialog",
+        "Signer status table"
+      ]
+    },
+    {
+      "id": "signature-sealing",
+      "name": "Signature sealing",
+      "description": "Seal a completed detached signature envelope and inspect the resulting sealed sidecar.",
+      "flows": [
+        {
+          "id": "seal-a-signature",
+          "name": "Seal a signature",
+          "description": "Select or use the adjacent sidecar, seal it with the original issuer account, and review the sealed result.",
+          "steps": [
+            {
+              "name": "Select issuer and sidecar",
+              "screen": "Seal document",
+              "action": "Choose the original issuer identity and the detached signature sidecar.",
+              "components": [
+                "Account selector",
+                "Native file picker"
+              ],
+              "data": [
+                "Issuer fingerprint",
+                "Sidecar path"
+              ]
+            },
+            {
+              "name": "Sealing result",
+              "screen": "Signature sealed",
+              "action": "Review the sealed output, issuer, timestamp, signature count, and technical details.",
+              "components": [
+                "Shared field/value summary",
+                "Normalized technical details",
+                "Open signature folder"
+              ],
+              "data": [
+                "Input sidecar",
+                "Sealed sidecar",
+                "Issuer",
+                "Seal timestamp",
+                "Seal hash"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Seal flow",
+        "Shared result dialog"
+      ]
+    },
+    {
+      "id": "key-and-account-management",
+      "name": "Key and account management",
+      "description": "Create, import, unlock, inspect, and manage local Majik Key accounts.",
+      "flows": [
+        {
+          "id": "manage-majik-keys",
+          "name": "Manage Majik Keys",
+          "description": "Use the account manager to create or import accounts, unlock keys, and confirm recovery phrases.",
+          "steps": [
+            {
+              "name": "Account manager",
+              "screen": "Majik Key accounts",
+              "action": "Select a local account or start create/import actions.",
+              "components": [
+                "Account list",
+                "Account actions"
+              ],
+              "data": [
+                "Account labels",
+                "Fingerprints",
+                "Lock states"
+              ]
+            },
+            {
+              "name": "Key onboarding",
+              "screen": "Create or import account",
+              "action": "Follow the recovery phrase, confirmation, import, or unlock steps.",
+              "components": [
+                "Native forms",
+                "Recovery phrase display",
+                "Word confirmation"
+              ],
+              "data": [
+                "Recovery phrase handling",
+                "Account metadata"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Account manager",
+        "Native forms",
+        "Recovery phrase confirmation"
+      ]
+    },
+    {
+      "id": "trusted-contacts",
+      "name": "Trusted contacts",
+      "description": "Import, export, inspect, and remove trusted signer contacts stored locally.",
+      "flows": [
+        {
+          "id": "manage-trusted-contacts",
+          "name": "Manage trusted contacts",
+          "description": "Import JSON or PNG contact cards, export records, or remove an existing contact.",
+          "steps": [
+            {
+              "name": "Contact manager",
+              "screen": "Trusted signer contacts",
+              "action": "Browse contacts and choose import, export, remove, or refresh.",
+              "components": [
+                "Contact list",
+                "Empty state",
+                "Import/export/remove actions"
+              ],
+              "data": [
+                "Contact labels",
+                "Fingerprints",
+                "Algorithm identifiers"
+              ]
+            },
+            {
+              "name": "Confirm removal",
+              "screen": "Remove trusted contact",
+              "action": "Confirm that a selected trusted contact should be removed.",
+              "components": [
+                "Confirmation dialog"
+              ],
+              "data": [
+                "Selected contact"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Trusted contact manager",
+        "File picker",
+        "Confirmation dialog"
+      ]
+    },
+    {
+      "id": "home-appearance-and-diagnostics",
+      "name": "Home, appearance, and diagnostics",
+      "description": "Provide the extension's Home actions, host-adaptive appearance, and accessible error/support paths.",
+      "flows": [
+        {
+          "id": "use-the-home-panel",
+          "name": "Use the Home panel",
+          "description": "Select a local account and launch signing, verification, sealing, key management, or contacts.",
+          "steps": [
+            {
+              "name": "Home panel",
+              "screen": "Majik Signature Home",
+              "action": "Select an account and choose an available product action.",
+              "components": [
+                "Account quick selector",
+                "Primary actions",
+                "Management links"
+              ],
+              "data": [
+                "Local accounts",
+                "Selected account"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "recover-from-errors",
+          "name": "Recover from errors",
+          "description": "Understand an actionable error and open or copy diagnostic information.",
+          "steps": [
+            {
+              "name": "Error and diagnostics",
+              "screen": "Error details",
+              "action": "Read the stable error code and open the log folder or copy diagnostics.",
+              "components": [
+                "Error dialog",
+                "Technical details",
+                "Log folder action"
+              ],
+              "data": [
+                "Stable error code",
+                "Diagnostic log path"
+              ]
+            }
+          ]
+        }
+      ],
+      "components": [
+        "Host theme adapter",
+        "Home panel",
+        "Diagnostics dialog",
+        "Startup overlay"
+      ]
+    }
+  ]
+}

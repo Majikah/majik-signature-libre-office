@@ -107,6 +107,7 @@ The supported document extensions and LibreOffice versions will be declared only
 - [Rust bridge guide](./bridge/README.md) — build, operations, import semantics, and security boundaries.
 - [UNO shell](./docs/UNO_SHELL.md) — native dialog and menu implementation.
 - [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, Fira Sans behavior, and UI constraints.
+- [Accessibility and adaptive theme](./docs/BRANDING_AND_UI.md#adaptive-libreoffice-appearance) — host-theme adaptation, contrast handling, font scaling, and remaining interactive validation.
 - [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
 - [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
 - [OXT packaging](./docs/OXT_PACKAGING.md) — package builder, supported target identifiers, local build process, checksums, and remaining CI/install gates.

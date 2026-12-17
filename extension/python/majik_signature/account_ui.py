@@ -15,6 +15,7 @@ from .ui import (
     MUTED_INK,
     WARM_SURFACE,
     WHITE,
+    apply_dialog_theme,
     _listener,
     _activate_dialog,
     _add_control,
@@ -568,6 +569,7 @@ def _manager_dialog(context, frame, accounts, selected_fingerprint):
     list_model.setPropertyValue("TextColor", INK)
     list_model.setPropertyValue("FontDescriptor", _font_descriptor())
     list_model.setPropertyValue("Border", 1)
+    apply_dialog_theme(model, list_model)
     model.insertByName("accounts", list_model)
     _add_control(model, "empty", "com.sun.star.awt.UnoControlFixedTextModel",
         12, 58, 366, 24, "No local accounts yet. Create a new key or import a supported .mjkkey / JSON account.",

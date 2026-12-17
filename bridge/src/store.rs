@@ -558,7 +558,12 @@ impl AccountStore {
     }
 
     /// Seal a detached signature using the selected account's issuer identity.
-    pub(crate) fn seal_document_detached(&self, sidecar_path: &str) -> Result<Value, BridgeError> {
+    pub(crate) fn seal_document_detached(
+        &self,
+        sidecar_path: &str,
+        output_directory: Option<&str>,
+        overwrite_output: bool,
+    ) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
             BridgeError::new(
                 "no_account_selected",
@@ -571,7 +576,12 @@ impl AccountStore {
                 "The selected Majik Key account could not be found.",
             )
         })?;
-        crate::document::seal_document_detached(sidecar_path, account.fingerprint())
+        crate::document::seal_document_detached(
+            sidecar_path,
+            account.fingerprint(),
+            output_directory,
+            overwrite_output,
+        )
     }
 
     /// Import a Majik Contact or contact-card JSON record as an independent trusted signer.

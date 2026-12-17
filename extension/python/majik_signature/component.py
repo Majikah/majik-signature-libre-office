@@ -18,6 +18,7 @@ from majik_signature.ui import (
     open_information,
     open_information_action,
     choose_signed_output_conflict,
+    choose_sealed_output_conflict,
 )
 from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.startup_ui import start_startup_overlay
@@ -42,6 +43,7 @@ from majik_signature.document_actions import (
     can_verify_active_writer_document,
     choose_output_directory,
     choose_signature_sidecar,
+    sealed_sidecar_output_path,
     sign_active_writer_document,
     seal_detached_writer_sidecar,
     verify_active_writer_document,
@@ -605,12 +607,17 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     self._manage_trusted_signers()
                     continue
                 if action == "seal_existing":
-                    sealed = seal_detached_writer_sidecar(
-                        client,
-                        document_summary.get("sidecar_path") or sidecar_path,
-                        fingerprint,
-                    )
-                    open_sealing_result(self._context, self._frame, sealed)
+                    try:
+                        sealed = self._seal_sidecar_with_conflict(
+                            client,
+                            document_summary.get("sidecar_path") or sidecar_path,
+                            fingerprint,
+                        )
+                    except DocumentActionError as error:
+                        self._show_document_error("Cannot seal signature", error, "SealDocument")
+                        return
+                    if sealed:
+                        open_sealing_result(self._context, self._frame, sealed)
                     return
                 if action != "sign":
                     return
@@ -681,12 +688,15 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 current_contacts,
             )
             if action == "action":
-                sealed = seal_detached_writer_sidecar(
-                    client,
-                    result.get("sidecar_path") or "",
-                    fingerprint,
-                )
-                open_sealing_result(self._context, self._frame, sealed)
+                try:
+                    sealed = self._seal_sidecar_with_conflict(
+                        client, result.get("sidecar_path") or "", fingerprint
+                    )
+                except DocumentActionError as error:
+                    self._show_document_error("Cannot seal signature", error, "SealDocument")
+                    return
+                if sealed:
+                    open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
         except BridgeError as error:
@@ -718,6 +728,39 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 )
             else:
                 self._show_bridge_error("Could not sign document", error, "SignDocument")
+
+    def _seal_sidecar_with_conflict(self, client, sidecar_path, fingerprint):
+        """Seal once, prompting only when the generated Sealed_ output already exists."""
+        output_directory = None
+        overwrite_output = False
+        while True:
+            try:
+                return seal_detached_writer_sidecar(
+                    client,
+                    sidecar_path,
+                    fingerprint,
+                    output_directory=output_directory,
+                    overwrite_output=overwrite_output,
+                )
+            except DocumentActionError as error:
+                if error.code != "sidecar_exists":
+                    raise
+                output_path = sealed_sidecar_output_path(sidecar_path, output_directory)
+                choice = choose_sealed_output_conflict(
+                    self._context, self._frame, output_path
+                )
+                if choice == "replace":
+                    overwrite_output = True
+                    continue
+                if choice == "folder":
+                    output_directory = choose_output_directory(
+                        self._context, os.path.dirname(output_path)
+                    )
+                    if not output_directory:
+                        return None
+                    overwrite_output = False
+                    continue
+                return None
 
     def _seal_signature(self, selected_fingerprint=None):
         """Seal the adjacent or explicitly selected .mjksig using the original issuer account."""
@@ -755,8 +798,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             if not sidecar_path:
                 return
 
-            sealed = seal_detached_writer_sidecar(client, sidecar_path, fingerprint)
-            open_sealing_result(self._context, self._frame, sealed)
+            sealed = self._seal_sidecar_with_conflict(client, sidecar_path, fingerprint)
+            if sealed:
+                open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Cannot seal signature", error, "SealDocument")
         except BridgeError as error:
