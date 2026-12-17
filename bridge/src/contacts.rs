@@ -218,9 +218,33 @@ impl ContactStore {
                 guard
                     .execute(
                         "INSERT INTO contacts (id, fingerprint, json) VALUES (?1, ?2, ?3)",
-                        params![contact.id(), contact.fingerprint(), json],
+                        params![contact.id(), contact.fingerprint(), &json],
                     )
                     .map_err(|_| storage_error())?;
+
+                let stored_json: String = guard
+                    .query_row(
+                        "SELECT json FROM contacts WHERE id = ?1",
+                        params![contact.id()],
+                        |row| row.get(0),
+                    )
+                    .map_err(|_| storage_error())?;
+                if stored_json != json {
+                    return Err(BridgeError::new(
+                        "contact_storage_migration_failed",
+                        "The migrated contact record did not match the normalized source data.",
+                    ));
+                }
+                let stored_contact = parse_contact_json(stored_json.as_bytes())?;
+                validate_contact_signing_keys(&stored_contact)?;
+                if stored_contact.id() != contact.id()
+                    || stored_contact.fingerprint() != contact.fingerprint()
+                {
+                    return Err(BridgeError::new(
+                        "contact_storage_migration_failed",
+                        "The migrated contact record did not retain its validated identity.",
+                    ));
+                }
             }
 
             contacts.insert(id, contact);
