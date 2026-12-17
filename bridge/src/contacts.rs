@@ -1048,7 +1048,9 @@ mod tests {
                 )
                 .expect("read SQLCipher contact row")
         };
-        assert!(persisted.contains("\"schemaVersion\": 2"));
+        let persisted_value: Value =
+            serde_json::from_str(&persisted).expect("parse persisted contact JSON");
+        assert_eq!(persisted_value["schemaVersion"], 2);
         assert!(!serde_json::to_string(&store.list())
             .unwrap()
             .contains("public_key"));
@@ -1087,7 +1089,9 @@ mod tests {
                 )
                 .expect("read migrated contact row")
         };
-        assert!(stored.contains("\"schemaVersion\": 2"));
+        let stored_value: Value =
+            serde_json::from_str(&stored).expect("parse migrated contact JSON");
+        assert_eq!(stored_value["schemaVersion"], 2);
     }
 
     #[test]
