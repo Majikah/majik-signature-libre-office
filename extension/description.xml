@@ -7,6 +7,7 @@
     <default xlink:href="assets/icon.png"/>
   </icon>
   <publisher><name xlink:href="https://majikah.solutions" lang="en">Majikah Solutions</name></publisher>
+  <platform value="windows_x86_64,linux_x86_64"/>
   <dependencies>
     <OpenOffice.org-minimal-version value="2.4" dep:name="OpenOffice.org 2.4 or newer"/>
   </dependencies>

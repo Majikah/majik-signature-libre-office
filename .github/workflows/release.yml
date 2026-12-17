@@ -1,0 +1,168 @@
+name: Release Universal OXT
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Windows x64 bridge
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: Build the Windows bridge
+        shell: pwsh
+        run: .\scripts\build-windows.ps1
+
+      - name: Upload Windows bridge
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-windows-x86_64
+          path: bin/windows-x86_64/majik-signature-office-bridge.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    name: Build Linux x64 bridge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: Build the Linux bridge
+        shell: pwsh
+        run: ./scripts/build-linux.ps1
+
+      - name: Upload Linux bridge
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-linux-x86_64
+          path: bin/linux-x86_64/majik-signature-office-bridge
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Assemble, sign, and publish universal OXT
+    needs:
+      - build-windows
+      - build-linux
+    runs-on: ubuntu-latest
+    environment: release-signing
+    steps:
+      - name: Check out the exact tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install stable Rust for SBOM generation
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install release tooling
+        run: npm ci
+
+      - name: Download Windows bridge
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-windows-x86_64
+          path: bin/windows-x86_64
+
+      - name: Download Linux bridge
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-linux-x86_64
+          path: bin/linux-x86_64
+
+      - name: Set reproducible source timestamp
+        shell: bash
+        run: echo "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+
+      - name: Type-check release tooling
+        run: npm run typecheck
+
+      - name: Build and validate the universal OXT
+        shell: pwsh
+        run: ./scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory dist
+
+      - name: Generate SPDX SBOM and report
+        run: >
+          python scripts/generate_sbom.py
+          --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu
+          --output-directory dist
+
+      - name: Finalize and sign release assets
+        env:
+          GITHUB_REF_NAME: \${{ github.ref_name }}
+          MAJIK_RELEASE_KEY_JSON_BASE64: \${{ secrets.MAJIK_RELEASE_KEY_JSON_BASE64 }}
+          MAJIK_RELEASE_KEY_PASSPHRASE: \${{ secrets.MAJIK_RELEASE_KEY_PASSPHRASE }}
+        run: npm run release:finalize
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ github.ref_name }}
+          name: Majik Signature for LibreOffice \${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.oxt
+            dist/*.sha256
+            dist/SBOM.spdx.json
+            dist/SBOM_REPORT.md
+            dist/release-manifest.json
+            dist/SHA256SUMS.txt
+            dist/MAJIK-SIGNATURE.mjksmap
