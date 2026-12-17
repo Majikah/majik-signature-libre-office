@@ -99,7 +99,7 @@ def _manager_dialog(context, frame, contacts):
     )
     add_description(
         model, "subtitle",
-        "Import a Majik Contact JSON record or a MajikBytes PNG contact card. Contacts are validated and stored locally as JSON.",
+        "Import and export individual trusted contacts as portable JSON. Contacts are validated and stored inside the encrypted SQLCipher database.",
         12, 26, 318, 25,
     )
     searchable = add_searchable_list(

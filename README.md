@@ -16,7 +16,7 @@ Majik Signature for LibreOffice integrates the Majik Key and Majik Signature Rus
 - **Multi-signer envelopes:** let an issuer define expected Majik Contact signers, collect their signatures sequentially, and seal the completed envelope.
 - **Verification:** checks document bytes, signature records, envelope policy, revisions, and optional seal integrity.
 - **Explicit identity checks:** verify using embedded envelope keys (TOFU), one local Majik Key account, or one imported Majik Contact.
-- **Local key management:** create or import supported Majik Keys, select an account, and unlock or lock it for signing.
+- **Local key management:** create or import supported Majik Keys, select an account, and unlock or lock it for signing. Export a selected key as MJKKEY or export all data, keys only, or contacts only as a portable ZIP.
 - **Revision history:** verify historical signature commitments and, when retained earlier document files are supplied, check the actual historical file bytes.
 
 The extension uses a Python/UNO integration layer and a local Rust bridge. Signing and verification operate on local files; the bridge is not a network service and does not upload document contents to Majikah.
@@ -117,7 +117,11 @@ The final OXT packager requires Windows x64 and Linux x64 bridge binaries under 
 
 ## Current implementation notes
 
-The default hybrid signing profile requires both classic:ed25519 and pq:ml-dsa-87. Majik Contact identities are public verification identities and are stored separately from local Majik Key accounts.
+The default hybrid signing profile requires both classic:ed25519 and pq:ml-dsa-87. Majik Contact identities are public verification identities stored in the `contacts` table, alongside account records, in the same SQLCipher-encrypted database. Account records are stored as passphrase-protected MJKKEY binary BLOBs rather than `MajikKeyJSON`.
+
+The local database key follows the machine-identifier approach used by Majik Signature Desktop, with an application-specific domain string. A machine ID is not a secret: this is machine-bound at-rest encryption, not protection against a local attacker who can read that ID. The database may become inaccessible if the machine identifier changes; export portable data before moving to another device or reinstalling an operating system.
+
+The Manager panel supports ZIP export of all data, keys only, or contacts only, and standalone export of one selected MJKKEY. The trusted-contact manager supports standalone JSON export for one contact. MJKKEY files retain their account passphrase protection. Bulk ZIP archives are not themselves password-encrypted and contain public contact metadata, so keep them secure.
 
 Majik Key import currently supports 12- or 24-word recovery phrases, mnemonic recovery JSON, JSON-only backup ZIP archives, encrypted account JSON, and portable .mjkkey files. **Majik Key PNG recovery files and ZIP archives containing PNG are not supported yet.** This does not apply to Majik Contact PNG cards, which are supported as contact imports.
 

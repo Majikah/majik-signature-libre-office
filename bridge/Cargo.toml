@@ -15,7 +15,11 @@ path = "src/main.rs"
 base64 = "0.23.1"
 directories = "6.0"
 flate2 = "1.1"
+hex = "0.4.3"
+machine-uid = "0.6.0"
 png = "0.18"
+rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+sha2 = "0.11.3"
 sha3 = "0.10"
 majik-key = "=1.4.0"
 majik-contact = { version = "1.0.0", default-features = false }

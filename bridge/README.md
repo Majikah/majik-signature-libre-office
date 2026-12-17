@@ -10,7 +10,8 @@ The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/ver
 - Create a new encrypted local account from a user-supplied or generated phrase.
 - Import mnemonic recovery JSON and ZIP archives containing JSON but no PNG.
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
-- List, select, unlock, lock, export, and remove local accounts.
+- List, select, unlock, lock, export a selected account as a locked `.mjkkey`, and remove local accounts.
+- Export all data, keys only, or contacts only as a portable ZIP backup; export one trusted contact as portable JSON.
 - Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
 - Sign the exact saved bytes of a supported local Writer, Calc, Impress, or Draw document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
 - Append each outstanding expected signer to the existing detached V2 envelope using bounded-memory reader hashing; verify the document still matches the issuer's original signed bytes before atomically replacing the sidecar.
@@ -20,8 +21,8 @@ The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/ver
 - Optionally verify retained historical revisions by matching streaming digests to the sidecar revision chain and verifying the associated signatures.
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact. When continuing a multi-signer envelope, append to the explicitly selected `.mjksig` path; it may be stored separately from the document.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
-- Persist only passphrase-encrypted account JSON for key accounts; keep explicitly trusted public signer descriptors in a separate public-only directory.
-- Store public-only Majik Contact identities independently of local Majik Key accounts; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
+- Persist passphrase-encrypted Majik Key accounts as canonical MJKKEY binary BLOBs in one SQLCipher database; do not store `MajikKeyJSON` as the account persistence format.
+- Store validated public-only Majik Contact records in the same encrypted database; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
 
 Not yet implemented: MajikByte PNG account-recovery codec, ZIP files containing PNG, live progress and in-flight cancellation, and OS credential-store integration. The Python document adapter recognizes Writer, Calc, Impress, and Draw; the project owner has confirmed installed signing/verification for Writer and Calc, while Impress and Draw still need interactive validation. OXT packaging tools exist, but the current CI does not build a three-target OXT matrix or run installed-LibreOffice integration tests; see `docs/OXT_PACKAGING.md`.
 
@@ -34,7 +35,7 @@ Run from this directory:
     cargo clippy --all-targets -- -D warnings
     cargo build --release
 
-The GitHub Actions workflow runs these checks on Linux and Windows.
+The GitHub Actions workflow runs these checks on Linux, Windows, and macOS.
 
 ## Process lifecycle
 
@@ -74,6 +75,7 @@ Other operations:
     {"protocol_version":1,"op":"account_unlock","fingerprint":"<fingerprint>","passphrase":"<existing passphrase>"}
     {"protocol_version":1,"op":"account_lock","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"account_export","fingerprint":"<fingerprint>","format":"mjkkey"}
+    {"protocol_version":1,"op":"data_export","scope":"all","output_path":"/absolute/local/path/majik-signature-backup.zip"}
     {"protocol_version":1,"op":"account_remove","fingerprint":"<fingerprint>"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/report.odt"}
     {"protocol_version":1,"op":"sign_document_detached","source_path":"/absolute/local/path/Signed_report.odt","existing_sidecar_path":"/absolute/local/path/Signed_report.odt.mjksig"}
@@ -124,22 +126,25 @@ The bridge reports both key presence and whether the account is unlocked. It rep
 
 The verify_document_detached operation streams the saved local document against its adjacent .mjksig sidecar by default. The optional sidecar_path request field allows an individual recovery attempt to use a user-selected moved or renamed sidecar. The selected path must be a separate regular local file; links/reparse points, special files, and the document itself are rejected. The candidate is still verified cryptographically against the exact saved document bytes, and verification never moves or overwrites it. The operation verifies the latest revision's actual bytes and checks older signer records as signed commitments; those historical records are not described as content-verified without their original files. The verify_document_revision_history operation accepts paths selected by the user, streams each retained file using the revision chain's hash algorithms, matches the digest to its signed revision, and verifies the corresponding signature records. The sidecar does not contain old document bytes, so the owner must retain and select prior copies. Historical inputs are bounded to 127 files and 100 GiB aggregate.
 
-Verification takes one explicit mode: "tofu" uses only the envelope's embedded keys; "account" uses only the selected local Majik Key account; "contact" uses only the selected trusted contact. Signers that do not match the selected identity can still be cryptographically checked using envelope keys, but are not identity-trusted. The contact manager imports/exports Majik Contact records and card JSON, normalized and stored locally as JSON through the majik-contact crate. It never creates contacts by copying a local account. The bridge rejects any contact whose fingerprint or supported signing public key matches a local account.
+Verification takes one explicit mode: "tofu" uses only the envelope's embedded keys; "account" uses only the selected local Majik Key account; "contact" uses only the selected trusted contact. Signers that do not match the selected identity can still be cryptographically checked using envelope keys, but are not identity-trusted. The contact manager imports/exports Majik Contact records and card JSON, normalized through the majik-contact crate and stored as JSON text inside the SQLCipher-encrypted database. It never creates contacts by copying a local account. The bridge rejects any contact whose fingerprint or supported signing public key matches a local account.
 
 ## Security boundaries
 
 - Secret fields deserialize into a wrapper without Debug or Serialize and are zeroized when dropped.
 - Raw JSONL request, decoded import, and serialized response buffers use zeroizing storage.
 - The generated mnemonic response is plaintext by design; the UI must keep it transient and clear it when the recovery flow ends.
-- New local account vaults are persisted as passphrase-encrypted `.mjkkey` binary containers. Legacy encrypted account JSON files remain readable and are migrated after the replacement MJKKEY file is safely committed.
-- Trusted contacts are validated Majik Contact JSON records containing public verification keys only. They are stored separately from account vaults, written atomically with owner-only POSIX permissions, and are never inferred from embedded signature data.
+- Account rows store the canonical binary output of `MajikKey::to_mjkkey()` in the `accounts.mjkey` BLOB column. The bridge does not persist `MajikKeyJSON`; the MJKKEY payload remains protected by the account passphrase, with SQLCipher adding whole-database encryption.
+- Trusted contacts are validated Majik Contact JSON records containing public verification keys only. Their normalized JSON representation is stored in the encrypted database and is never inferred from embedded signature data.
+- Accounts, contacts, and application state share one bridge-owned SQLCipher connection. The database uses WAL mode, secure-delete, a versioned schema, and owner-only POSIX directory/file permissions.
+- The database key is derived from the OS machine identifier using SHA-256 and the application-specific domain `majikah-signature-libreoffice-sqlcipher-v1`. A machine identifier is not a secret: this is machine-bound encryption, not protection against a local attacker who can read the ID. A machine-ID change can make the database inaccessible; the bridge fails closed and does not fall back to plaintext storage.
 - Contact imports reject the user's own account fingerprint or any matching signing public key. A selected contact is rechecked against local accounts before every verification.
 - The bridge does not write mnemonics or passphrases to disk.
 - Never put secrets in argv, environment variables, UNO preferences, logs, or temporary files.
-- POSIX account directories are set to 0700 and files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
-- Removing an account unlinks the encrypted account file but does not promise forensic erasure from snapshots, journals, backups, or SSDs.
+- POSIX database directories are set to 0700 and database files to 0600. Windows files inherit the user-local directory ACL; no custom Windows ACL is claimed.
+- Removing an account deletes its database row but does not promise forensic erasure from WAL files, snapshots, backups, filesystem journals, or SSD wear-leveling.
+- Standalone `.mjkkey` and ZIP exports are created without overwriting an existing file. MJKKEY account blobs remain protected by their existing passphrase. ZIP archives themselves are not password-encrypted; contacts export as public JSON records.
 
-Limits: 44 MiB JSONL line, 32 MiB decoded account import, 16 MiB decoded contact JSON import, 32 MiB MJKKEY vault files; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
+Limits: 44 MiB JSONL line, 32 MiB decoded account import, 16 MiB decoded contact JSON import, 32 MiB MJKKEY vault files, 512 records and 256 MiB uncompressed data per bulk ZIP export; 5 MiB legacy encrypted account JSON inputs, 100 GiB per signed/verified document, 100 GiB aggregate historical inputs, 127 historical files, 16 MiB per detached sidecar, and 32 signer records per sidecar. Writer signing and verification are bounded-memory; the current request/response contract does not provide live progress events or in-flight cancellation. No network listener is opened.
 
 
 ## LibreOffice bundle layout

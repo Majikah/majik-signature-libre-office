@@ -1,14 +1,20 @@
 """Tests for recovery phrase confirmation logic."""
 
+import base64
 import sys
+import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from majik_signature.bridge_client import BridgeError
 
 from majik_signature.account_ui import (
     _account_label,
+    _export_data_archive,
+    _export_selected_key,
+    _write_new_binary,
     confirmation_phrase_matches,
     choose_confirmation_positions,
     uppercase_confirmation_text,
@@ -38,6 +44,104 @@ class AccountUiTests(unittest.TestCase):
         self.assertIn("Production Signing Key", label)
         self.assertIn("abcdef012345", label)
         self.assertIn("Locked", label)
+
+    def test_binary_export_writes_mjkkey_and_never_overwrites_existing_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            requested_path = str(Path(directory) / "single-key")
+            saved_path = _write_new_binary(requested_path, b"MJKKEY-test")
+            self.assertTrue(saved_path.endswith(".mjkkey"))
+            self.assertEqual(Path(saved_path).read_bytes(), b"MJKKEY-test")
+            with self.assertRaises(FileExistsError):
+                _write_new_binary(saved_path, b"replacement")
+
+    def test_single_key_export_requests_mjkkey_and_confirms_locked_state(self):
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, operation, **parameters):
+                self.calls.append((operation, parameters))
+                return {
+                    "format": "application/vnd.majikah.mjkkey",
+                    "data_base64": base64.b64encode(b"MJKKEY-synthetic").decode("ascii"),
+                    "locked_after_export": True,
+                }
+
+        client = FakeClient()
+        with tempfile.TemporaryDirectory() as directory:
+            destination = str(Path(directory) / "key.mjkkey")
+            with (
+                mock.patch("majik_signature.account_ui._choose_export_path", return_value=destination),
+                mock.patch("majik_signature.account_ui._show") as show,
+            ):
+                self.assertTrue(_export_selected_key(
+                    object(),
+                    None,
+                    client,
+                    {"fingerprint": "fingerprint-123456"},
+                ))
+            self.assertEqual(
+                client.calls,
+                [("account_export", {"fingerprint": "fingerprint-123456", "format": "mjkkey"})],
+            )
+            self.assertEqual(Path(destination).read_bytes(), b"MJKKEY-synthetic")
+            self.assertIn("now locked", show.call_args.args[3])
+
+    def test_single_key_export_rejects_bridge_that_does_not_confirm_locking(self):
+        class FakeClient:
+            def request(self, operation, **parameters):
+                return {
+                    "data_base64": base64.b64encode(b"MJKKEY-synthetic").decode("ascii"),
+                    "locked_after_export": False,
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            destination = str(Path(directory) / "key.mjkkey")
+            with mock.patch("majik_signature.account_ui._choose_export_path", return_value=destination):
+                with self.assertRaises(BridgeError):
+                    _export_selected_key(
+                        object(), None, FakeClient(), {"fingerprint": "fingerprint-123456"}
+                    )
+            self.assertFalse(Path(destination).exists())
+
+    def test_bulk_export_uses_selected_scope_and_destination(self):
+        class FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, operation, **parameters):
+                self.calls.append((operation, parameters))
+                return {
+                    "exported": True,
+                    "scope": parameters["scope"],
+                    "path": parameters["output_path"],
+                    "accounts_exported": 2,
+                    "contacts_exported": 3,
+                }
+
+        client = FakeClient()
+        with (
+            mock.patch("majik_signature.account_ui._export_scope_dialog", return_value="all"),
+            mock.patch(
+                "majik_signature.account_ui._choose_export_path",
+                return_value="/tmp/majik-signature-all-backup.zip",
+            ),
+            mock.patch("majik_signature.account_ui._show") as show,
+        ):
+            self.assertTrue(_export_data_archive(object(), None, client))
+
+        self.assertEqual(
+            client.calls,
+            [(
+                "data_export",
+                {
+                    "scope": "all",
+                    "output_path": "/tmp/majik-signature-all-backup.zip",
+                },
+            )],
+        )
+        self.assertIn("Keys exported: 2", show.call_args.args[3])
+        self.assertIn("Contacts exported: 3", show.call_args.args[3])
 
     def test_destructive_confirmation_requires_exact_uppercase_phrase(self):
         self.assertTrue(confirmation_phrase_matches("DELETE MY KEY", "DELETE MY KEY"))

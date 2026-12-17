@@ -31,9 +31,9 @@ LibreOffice Writer / Calc / Impress / Draw
       account lifecycle, sign, verify,
        inspect envelope, append, seal
                   |
-      encrypted local account vaults
+      SQLCipher database (accounts + contacts)
+      passphrase-encrypted MJKKEY BLOBs
       detached .mjksig evidence
-      public-only trusted contacts
 ```
 
 The bridge is a local child process, not a network service. The Python client resolves the executable from the installed extension package through LibreOffice's package information provider. It uses a fixed executable path, fixed argument list, and `shell=False`; it does not search PATH.
@@ -46,10 +46,33 @@ The native account manager and Rust bridge currently support:
 - Restore directly from a user-provided phrase.
 - Import mnemonic recovery JSON and JSON-only recovery ZIP files.
 - Import encrypted account JSON and portable `.mjkkey` files, preserving the existing encrypted account identity and passphrase.
-- List, select, rename, unlock, lock, export encrypted account formats, and remove accounts.
+- List, select, rename, unlock, lock, export an individual encrypted MJKKEY account, export all data/keys-only/contacts-only ZIP backups, and remove accounts.
 - Enforce the default Ed25519 + ML-DSA-87 signing-key readiness check.
 
 Recovery backups create a new encrypted local vault and require a new passphrase. Existing encrypted account JSON and MJKKEY preserve the account and are imported locked; they require the existing passphrase to unlock.
+
+## Unified SQLCipher storage
+
+The Rust bridge owns one SQLCipher database at the operating-system-specific application data directory:
+
+`majik-signature.sqlite3`
+
+| Table | Stored data |
+| --- | --- |
+| `accounts` | Account ID, fingerprint, and canonical MJKKEY binary bytes in the `mjkey` BLOB column |
+| `contacts` | Validated public-only Majik Contact records as normalized JSON text |
+| `app_state` | Reserved for future persistent application settings; current account selection remains session state |
+| `schema_migrations` | Applied schema versions |
+
+The account persistence boundary is binary: the bridge serializes a locked account snapshot through `MajikKey::to_mjkkey()` and stores those bytes directly. It does not store `MajikKeyJSON` as its local account format. The MJKKEY payload retains its existing account-passphrase protection; SQLCipher adds encryption for the complete database, including public contacts and metadata.
+
+The bridge opens and keys the database in Rust before any schema or application query. Accounts and contacts share one `Arc<Mutex<rusqlite::Connection>>`. The bridge enables SQLCipher memory security, WAL, secure-delete, and foreign-key enforcement, and uses a versioned schema. On POSIX systems the database directory/file receive 0700/0600 permissions; on Windows, the database inherits the user-local directory ACL.
+
+The database key follows the machine-identifier approach used by Majik Signature Desktop: SHA-256 over an application-specific domain string followed by the operating-system machine ID. LibreOffice uses the distinct domain `majikah-signature-libreoffice-sqlcipher-v1`. This is deterministic machine binding, not a strong secret—the machine ID can generally be obtained by a local attacker. A machine-ID change can also make the database inaccessible. The bridge fails closed when the ID is unavailable or the database cannot be opened; it does not fall back to plaintext SQLite or a key stored beside the database.
+
+The manager exposes portable exports because accounts and contacts no longer exist as independently browsable files. Users can export all records, keys only, or contacts only as a ZIP, and can export an individual key as a locked `.mjkkey` or an individual contact as JSON. ZIP key entries retain their account passphrase encryption; the ZIP container itself is not encrypted and includes public contact JSON, so the user must protect the resulting archive.
+On first open, the bridge migrates legacy encrypted account JSON, standalone MJKKEY files, and contact JSON files. Each record is validated and committed to SQLCipher before its source file is removed. The migration is repeatable after interruption: already-committed rows are checked before stale source files are cleaned up. Existing account import/export formats remain supported; the database is the only ongoing local persistence target.
+
 
 Majik Key account-recovery PNG import/export and ZIP archives containing PNG are not implemented. The compatible MajikByte Rust codec and TypeScript/Rust interoperability fixtures are still required. Majik Contact PNG card import is a separate, implemented contact format and must not be confused with Majik Key recovery PNG.
 

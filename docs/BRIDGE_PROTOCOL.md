@@ -30,20 +30,21 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 | mnemonic_generate | word_count, language | Generates a 12- or 24-word recovery phrase. The response is sensitive. |
 | account_create | mnemonic, passphrase, language | Derives and stores a new encrypted account. Optional label. |
 | account_import | data_base64 | Imports mnemonic recovery JSON, JSON-only ZIP, encrypted account JSON, or MJKKEY. Recovery sources also require new_passphrase; optional label and language. |
-| account_list | — | Lists non-secret local account summaries, current selection, and the encrypted account storage directory. |
+| account_list | — | Lists non-secret local account summaries and current selection. |
 | account_select | fingerprint | Selects an account without unlocking it. |
 | account_rename | fingerprint, label | Renames the non-secret local account label and persists the encrypted vault without unlocking it. |
 | account_readiness | optional fingerprint | Reports lock state, available key IDs, missing default-hybrid signing keys, and readiness. |
 | account_unlock | fingerprint, passphrase | Unlocks one local account in memory. |
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
-| account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. |
-| account_remove | fingerprint | Removes the local encrypted account file. |
+| account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. MJKKEY export locks the account first and confirms the resulting lock state. |
+| data_export | scope, output_path | Writes a no-overwrite ZIP backup containing all data, keys only, or contacts only. Key entries are locked passphrase-protected MJKKEY binaries; contacts are normalized public-only JSON. Includes a manifest. |
+| account_remove | fingerprint | Locks the account and deletes its encrypted MJKKEY database row. |
 | sign_document_detached | source_path, optional overwrite_sidecar, expected_contact_ids, valid_until, existing_sidecar_path | Creates a new detached V2 envelope using the selected unlocked default-hybrid issuer and optional Majik Contact allowlist/expiry, or appends the selected key to an explicitly supplied unsealed envelope when existing_sidecar_path is supplied. The sidecar may be stored separately from the document. Append requires the exact original document bytes and an outstanding allowlisted signer; only the selected sidecar is replaced atomically. |
 | inspect_document_detached | sidecar_path | Reads and validates a detached envelope and returns the issuer, signed/pending expected signer state, seal state, and technical envelope information without modifying the sidecar. |
 | seal_document_detached | sidecar_path | Seals only a completed, unsealed envelope when the selected local account is the original issuer. Creates a separate non-overwriting Sealed_ sidecar and preserves the original. |
 | contact_list | — | Lists locally stored Majik Contact identities without exposing their public-key bytes. |
 | contact_import | data_base64 | Validates and imports a Majik Contact record/contact-card JSON or a MajikBytes PNG contact card (integrity-checked PNG, Base64 gzip invite, bounded decompression, then strict card validation). Rejects local-account fingerprints and signing public keys. |
-| contact_export | id | Exports the normalized Majik Contact record as JSON. |
+| contact_export | id | Exports one normalized Majik Contact record as portable JSON. |
 | contact_remove | id | Removes the trusted contact without changing any local Majik Key account. |
 | verify_document_detached | source_path, optional sidecar_path, verification_mode | Verifies the document using exactly one selected identity source: embedded envelope keys (tofu), one local account (account), or one contact (contact). |
 | verify_document_revision_history | source_path, revision_paths, optional sidecar_path, verification_mode | Performs archive-assisted revision verification using the same explicit identity source. |
@@ -56,6 +57,14 @@ Mnemonic backup JSON and supported ZIP recovery backups contain plaintext recove
 Encrypted account JSON and MJKKEY contain an existing encrypted vault. They preserve account identity and encrypted key material, import locked, and require the existing passphrase in a separate unlock operation.
 
 The bridge detects these types using magic bytes and validated content shape, not filename suffix. A JSON object with both or neither supported schema is rejected.
+
+## Portable data exports
+
+The account manager offers three bulk ZIP scopes: all data, keys only, and contacts only. A backup contains a `manifest.json`, one `.mjkkey` entry per account under `keys/`, and one normalized contact JSON entry per contact under `contacts/`. Archive paths are opaque URL-safe encodings of the key fingerprint/contact ID, not user-controlled labels.
+
+Each key is explicitly locked before its MJKKEY bytes are serialized. The MJKKEY container remains protected by that key's existing account passphrase. Contact JSON contains public verification keys and contact metadata. The ZIP archive itself is not password-encrypted, so users should protect the exported archive as they would any backup containing contact information.
+
+The Rust bridge writes ZIP exports to a user-selected absolute local path using a private temporary file and an atomic no-overwrite commit. It validates the destination directory, rejects existing destinations, and limits exports to 512 records and 256 MiB of combined uncompressed record data. A failed or cancelled export does not replace an existing destination. Single-key export remains available as a standalone `.mjkkey`; single-contact export remains available as a standalone JSON file.
 
 ## PNG and ZIP integrity
 
@@ -168,11 +177,11 @@ Clients branch on stable error codes, not English error messages.
 
 ## Key storage and removal
 
-The bridge stores each local account as a passphrase-encrypted `.mjkkey` binary container in the operating system's user-local application-data directory under `MajikSignatureLibreOffice/accounts`. Account filenames are opaque URL-safe encodings of the account fingerprint with a `.mjkkey` suffix. The MJKKEY container preserves the vault's existing encrypted secret blobs; it is not a second encryption layer. Existing encrypted account `.json` files remain supported: the bridge reads them, writes and syncs a validated MJKKEY replacement, then removes the JSON file. When both formats are present for one identity after an interrupted migration, the valid MJKKEY file takes precedence and the redundant JSON file is cleaned up.
+The bridge stores all local accounts, contacts, and application persistence in the SQLCipher database `majik-signature.sqlite3` under the operating-system-specific user-local application-data directory. Account rows contain canonical MJKKEY binary BLOBs; they are not stored as `MajikKeyJSON`. Existing encrypted account JSON, standalone `.mjkkey`/`.mjkey` files, and contact JSON files are validated and migrated on startup before legacy sources are removed.
 
-The `account_list` response includes `storage_directory` so the extension can expose an Open Key Directory action. Removing an account locks it in memory and removes its local encrypted account snapshot; it works for both locked and unlocked accounts. This is not forensic erasure and does not remove exported `.mjkkey` files, recovery phrases, external backups, or independently stored trusted-contact JSON records.
+Removing an account locks it in memory and deletes its database row. This is not forensic erasure from WAL files, snapshots, backups, filesystem journals, or SSD wear-leveling. It does not delete any exports, recovery phrases, or external backups.
 
-Uninstalling the LibreOffice extension does not remove this separate user-data directory. LibreOffice's `ExtensionManager` exposes `XModifyBroadcaster` notifications for changes to the deployed extension set, but the broadcaster documents that notifications are posted immediately after the modification; it is not a pre-removal veto hook. The `XExtensionManager.removeExtension()` API likewise exposes no extension-provided cancellation callback. A reliable deletion prompt during the Remove action therefore cannot be implemented by this extension. Users should delete keys in Manage Keys before uninstalling, or retain the directory for a later reinstall. See the [LibreOffice ExtensionManager API](https://api.libreoffice.org/docs/idl/ref/singletoncom_1_1sun_1_1star_1_1deployment_1_1ExtensionManager.html) and [XModifyBroadcaster API](https://api.libreoffice.org/docs/idl/ref/interfacecom_1_1sun_1_1star_1_1util_1_1XModifyBroadcaster.html).
+Uninstalling the LibreOffice extension does not remove the SQLCipher database. LibreOffice's `ExtensionManager` exposes `XModifyBroadcaster` notifications for changes to the deployed extension set, but the broadcaster documents that notifications are posted immediately after the modification; it is not a pre-removal veto hook. The `XExtensionManager.removeExtension()` API likewise exposes no extension-provided cancellation callback. Users should export a backup before uninstalling or moving to another machine. See the [LibreOffice ExtensionManager API](https://api.libreoffice.org/docs/idl/ref/singletoncom_1_1sun_1_1star_1_1deployment_1_1ExtensionManager.html) and [XModifyBroadcaster API](https://api.libreoffice.org/docs/idl/ref/interfacecom_1_1sun_1_1star_1_1util_1_1XModifyBroadcaster.html).
 
 ## Secret handling
 
@@ -181,10 +190,10 @@ Uninstalling the LibreOffice extension does not remove this separate user-data d
 - Decoded import bytes and response buffers use zeroizing storage where available.
 - Mnemonic generation returns recovery words by design; the UI must keep them transient and clear them when the recovery flow ends.
 - New account vaults are stored as passphrase-encrypted MJKKEY binary containers; legacy encrypted account JSON remains readable and is migrated on load.
-- The separate trusted-contact directory stores validated Majik Contact JSON identities with public verification keys only. Contact records are written atomically, bounded, schema-validated, and are never populated automatically from embedded signature data.
+- The SQLCipher contacts table stores validated Majik Contact JSON identities with public verification keys only. Contact records are bounded, schema-validated, and are never populated automatically from embedded signature data.
 - The bridge rejects a contact when its fingerprint or any supported signing public key matches one of the user's locally stored accounts. Verification rechecks this rule if a new account is imported after a contact was saved.
 - The upstream MJKKEY serializer locks the account before export.
-- Removing an encrypted file is not forensic erasure.
+- Removing an account row is not forensic erasure. Standalone MJKKEY exports remain protected by their existing account passphrase; contact JSON exports contain public identity data. The bulk ZIP is not password-encrypted.
 
 
 ## Trusted contact public-key search

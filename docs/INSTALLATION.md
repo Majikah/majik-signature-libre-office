@@ -83,7 +83,7 @@ For the complete key setup and signing workflow, see the [How to Use Guide](./US
 6. Restart LibreOffice.
 7. Open **About** and confirm the installed version.
 
-Do not delete the extension's local data directory when updating unless you intentionally want to remove its locally stored account and contact data. Keep a separately secured account backup before making major changes.
+Updating the OXT should not require deleting the operating-system-specific application-data directory. The local Majik Signature SQLCipher database in that directory contains both account and contact records. Before major updates or moving to another computer, use **Manage Keys → Export Data** to create a portable backup and store it separately. MJKKEY entries remain protected by their account passphrases; the ZIP itself is not password-encrypted.
 
 ## 7. Remove the extension
 
@@ -93,7 +93,7 @@ Do not delete the extension's local data directory when updating unless you inte
 4. Choose **Remove**.
 5. Confirm the removal and restart LibreOffice if requested.
 
-Removing the OXT removes the LibreOffice integration. It should not be treated as a secure-erasure procedure for files or backups that you previously created. Separately manage local account data only when you understand the consequences and have retained any recovery material you need.
+Removing the OXT removes the LibreOffice integration but does not automatically delete the SQLCipher database in the user-local application-data directory. It is not a secure-erasure procedure. The database key is derived from the machine identifier, so export your keys and contacts before moving to another machine or reinstalling an operating system; do not rely on copying the database file alone. Use **Manage Keys → Export Data** and retain your recovery phrases separately.
 
 ## 8. Build the universal OXT from source
 

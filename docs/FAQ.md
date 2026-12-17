@@ -74,7 +74,7 @@ A passing integrity result in TOFU mode is not an identity credential.
 
 A Majik Key is a local account with private signing material and is used to sign.
 
-A Majik Contact is a public verification identity imported from a contact record/card. It is used to recognize or select an expected/trusted signer. Contacts are stored separately and do not contain private signing keys.
+A Majik Contact is a public verification identity imported from a contact record/card. It is used to recognize or select an expected/trusted signer. Contacts contain no private signing keys and, like local account records, are stored inside the SQLCipher-encrypted application database.
 
 ## Which Majik Key import formats are supported?
 
@@ -90,7 +90,13 @@ Majik Key PNG recovery files are not supported yet. ZIP archives containing PNG 
 
 ## Can I import a Majik Contact PNG card?
 
-Yes. The trusted-contact manager accepts Majik Contact JSON records and MajikBytes PNG contact cards. These contact cards are validated and stored as local public-only contact records.
+Yes. The trusted-contact manager accepts Majik Contact JSON records and MajikBytes PNG contact cards. These contact cards are validated and stored as public-only records in the SQLCipher database.
+
+## How do I export my keys and contacts?
+
+Open **Manage Keys** and choose **Export Data**. You can export all data (keys and contacts), keys only, or contacts only as a ZIP archive. You can also export the selected key as a standalone locked `.mjkkey` file. The trusted-contact manager can export one selected contact as JSON.
+
+Each exported MJKKEY retains its existing account passphrase protection. Bulk ZIP archives are not password-encrypted; they also contain contact names, fingerprints, and public-key records, so protect the archive accordingly. Exporting keys locks those accounts in the current LibreOffice session. Contacts-only export does not change account lock state.
 
 ## Why does the account manager ask for a passphrase?
 
@@ -138,7 +144,7 @@ No. The extension provides cryptographic signing, sealing, and verification evid
 
 ## Does removing the extension delete my keys?
 
-Removing the OXT removes the LibreOffice integration. Do not assume it securely erases local account data, backups, or other files. Keep recovery material and encrypted account exports safe, and review the security policy before managing local data.
+Removing the OXT removes the LibreOffice integration, but it does not automatically delete the SQLCipher database in the operating-system-specific user-local application-data directory. This is not forensic erasure. Before moving to another computer or making major changes, export a backup from **Manage Keys → Export Data** and keep it somewhere safe. The local database key is derived from the machine identifier, so the database may not open on another machine or after that identifier changes.
 
 ## Where can I report a problem?
 

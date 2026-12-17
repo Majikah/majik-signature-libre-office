@@ -13,6 +13,7 @@ from majik_signature.trusted_signer_ui import (
     _account_label,
     _read_contact_import_file,
     _trusted_signer_label,
+    _write_new_json,
 )
 
 
@@ -74,6 +75,18 @@ class TrustedSignerUiTests(unittest.TestCase):
             path.write_bytes(b"not a png")
             with self.assertRaisesRegex(ValueError, "PNG signature"):
                 _read_contact_import_file(str(path))
+
+    def test_single_contact_export_writes_json_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contact-export"
+            saved_path = _write_new_json(str(path), '{"schemaVersion":2}')
+            self.assertTrue(saved_path.endswith(".json"))
+            self.assertEqual(
+                Path(saved_path).read_text(encoding="utf-8"),
+                '{"schemaVersion":2}',
+            )
+            with self.assertRaises(FileExistsError):
+                _write_new_json(saved_path, '{"schemaVersion":3}')
 
     def test_contact_import_rejects_unsupported_file_extension(self):
         with tempfile.TemporaryDirectory() as directory:
