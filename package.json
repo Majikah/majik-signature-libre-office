@@ -11,7 +11,8 @@
     "build:current": "tsx scripts/build.ts current",
     "build:final-oxt": "tsx scripts/build.ts final-oxt",
     "test:python": "python -m unittest discover -s tests/python -v",
-    "release:finalize": "tsx scripts/finalize-release.ts"
+    "release:finalize": "tsx scripts/finalize-release.ts",
+    "release:sbom": "tsx scripts/build.ts sbom"
   },
   "engines": {
     "node": ">=22"

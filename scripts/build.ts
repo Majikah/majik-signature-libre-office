@@ -15,6 +15,27 @@ const scripts: Record<string, string> = {
   "final-oxt": "build-final-oxt.ps1",
 };
 
+if (action === "sbom") {
+  const candidates = process.platform === "win32" ? ["python"] : ["python3", "python"];
+  let lastError: Error | undefined;
+
+  for (const executable of candidates) {
+    const result = spawnSync(
+      executable,
+      ["scripts/generate_sbom.py", ...forwardedArguments],
+      { cwd: repositoryRoot, stdio: "inherit", env: process.env },
+    );
+    if (!result.error) {
+      process.exit(result.status ?? 1);
+    }
+    lastError = result.error;
+  }
+
+  console.error("Could not start Python 3.11 or newer.");
+  if (lastError) console.error(lastError.message);
+  process.exit(1);
+}
+
 function detectCurrentBuild(): string {
   if (process.platform === "win32" && process.arch === "x64") return "windows";
   if (process.platform === "linux" && process.arch === "x64") return "linux";
@@ -31,7 +52,7 @@ const scriptName = selectedAction ? scripts[selectedAction] : undefined;
 
 if (!scriptName) {
   console.error(
-    "Usage: npm run build:windows | build:linux | build:macos | build:current | build:final-oxt",
+    "Usage: npm run build:windows | build:linux | build:macos | build:current | build:final-oxt | release:sbom",
   );
   process.exit(2);
 }

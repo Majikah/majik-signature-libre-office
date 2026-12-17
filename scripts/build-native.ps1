@@ -96,21 +96,29 @@ $OutputRoot = if ([System.IO.Path]::IsPathRooted($BinDirectory)) {
     [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $BinDirectory))
 }
 
-$ProtectedPaths = @(
-    [System.IO.Path]::GetFullPath($RepositoryRoot),
-    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot ".git")),
-    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot "bridge")),
-    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot "extension")),
-    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot "scripts")),
-    [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot "tests"))
-)
+$OutputRootComparison = $OutputRoot.TrimEnd([char[]]@("\", "/"))
+$RepositoryComparison = [System.IO.Path]::GetFullPath($RepositoryRoot).TrimEnd([char[]]@("\", "/"))
+if ([string]::Equals($OutputRootComparison, $RepositoryComparison, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "BinDirectory cannot be the repository root."
+}
+if ($RepositoryComparison.StartsWith(
+    ($OutputRootComparison + [System.IO.Path]::DirectorySeparatorChar),
+    [System.StringComparison]::OrdinalIgnoreCase
+)) {
+    throw "BinDirectory cannot be a parent of the repository root."
+}
+
+$ProtectedPaths = @(".git", "bridge", "extension", "scripts", "tests") |
+    ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $_)).TrimEnd([char[]]@("\", "/")) }
 foreach ($ProtectedPath in $ProtectedPaths) {
-    if ([string]::Equals(
-        $OutputRoot.TrimEnd([char[]]@("\", "/")),
-        $ProtectedPath.TrimEnd([char[]]@("\", "/")),
-        [System.StringComparison]::OrdinalIgnoreCase
-    )) {
-        throw "BinDirectory cannot point to a protected source or repository directory."
+    if (
+        [string]::Equals($OutputRootComparison, $ProtectedPath, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $OutputRootComparison.StartsWith(
+            ($ProtectedPath + [System.IO.Path]::DirectorySeparatorChar),
+            [System.StringComparison]::OrdinalIgnoreCase
+        )
+    ) {
+        throw "BinDirectory cannot be inside a protected source or repository metadata directory."
     }
 }
 

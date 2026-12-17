@@ -25,6 +25,10 @@ $PythonCommand = if ($HostOS -eq "windows") { "python" } else { "python3" }
 if (-not (Get-Command $PythonCommand -ErrorAction SilentlyContinue)) {
     throw "Python 3.11+ is required. Could not find '$PythonCommand' on PATH."
 }
+$PythonVersion = (& $PythonCommand -c "import sys; print('.'.join(map(str, sys.version_info[:3])))").Trim()
+if ($LASTEXITCODE -ne 0 -or [version]$PythonVersion -lt [version]"3.11") {
+    throw "Python 3.11 or newer is required. Found: $PythonVersion"
+}
 
 $BinPath = if ([System.IO.Path]::IsPathRooted($BinDirectory)) {
     [System.IO.Path]::GetFullPath($BinDirectory)

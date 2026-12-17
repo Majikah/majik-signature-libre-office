@@ -139,10 +139,7 @@ jobs:
         run: ./scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory dist
 
       - name: Generate SPDX SBOM and report
-        run: >
-          python scripts/generate_sbom.py
-          --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu
-          --output-directory dist
+        run: npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory dist
 
       - name: Finalize and sign release assets
         env:
