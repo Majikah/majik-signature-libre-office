@@ -1,6 +1,14 @@
 name: Build Windows OXT
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-windows-oxt.yml"
+      - "bridge/**"
+      - "extension/**"
+      - "scripts/build-windows.ps1"
+      - "scripts/package_oxt.py"
+      - "tests/python/**"
   workflow_dispatch:
   push:
     tags:
