@@ -1041,7 +1041,10 @@ impl AccountStore {
         }
 
         if include_contacts {
-            for contact in self.contacts_list() {
+            // Export every validated record in storage. contacts_list() intentionally hides a
+            // contact that collides with a local account for trust/UI purposes, but a full data
+            // export must preserve all saved contact records.
+            for contact in self.contacts.list() {
                 if record_count >= MAX_EXPORT_RECORDS {
                     return Err(BridgeError::new(
                         "data_export_limit",
