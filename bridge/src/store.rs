@@ -80,6 +80,13 @@ impl AccountStore {
             Arc::clone(&connection),
             &legacy_root.join("contacts"),
         )?;
+        if fs::read_dir(legacy_root)
+            .map_err(|_| account_database_error())?
+            .next()
+            .is_none()
+        {
+            fs::remove_dir(legacy_root).map_err(|_| account_database_error())?;
+        }
         let accounts = Self::load_accounts(&connection)?;
 
         Ok(Self {
@@ -193,17 +200,40 @@ impl AccountStore {
         let mut identities = {
             let guard = lock_connection(connection)?;
             let mut statement = guard
-                .prepare("SELECT account_id, fingerprint FROM accounts")
+                .prepare("SELECT account_id, fingerprint, mjkey FROM accounts")
                 .map_err(|_| account_database_error())?;
             let rows = statement
                 .query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
                 })
                 .map_err(|_| account_database_error())?;
             let mut known = BTreeMap::new();
             for row in rows {
-                let (account_id, fingerprint) = row.map_err(|_| account_database_error())?;
-                known.insert(fingerprint, account_id);
+                let (account_id, fingerprint, blob) =
+                    row.map_err(|_| account_database_error())?;
+                let mut account = MajikKey::from_mjkkey(&blob).map_err(|_| {
+                    BridgeError::new(
+                        "account_storage_invalid",
+                        "An existing encrypted MJKKEY database record failed validation.",
+                    )
+                })?;
+                account.lock();
+                if account.id() != account_id || account.fingerprint() != fingerprint {
+                    return Err(BridgeError::new(
+                        "account_storage_invalid",
+                        "An existing encrypted MJKKEY database record does not match its stored identity.",
+                    ));
+                }
+                if known.insert(fingerprint, account_id).is_some() {
+                    return Err(BridgeError::new(
+                        "account_storage_invalid",
+                        "The encrypted account database contains duplicate fingerprints.",
+                    ));
+                }
             }
             known
         };
