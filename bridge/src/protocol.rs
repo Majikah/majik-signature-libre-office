@@ -320,9 +320,7 @@ pub(crate) fn dispatch(
                 fingerprint,
                 format,
             } => store.export(&fingerprint, &format),
-            Operation::DataExport { scope, output_path } => {
-                store.export_data(&scope, &output_path)
-            }
+            Operation::DataExport { scope, output_path } => store.export_data(&scope, &output_path),
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
