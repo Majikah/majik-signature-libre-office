@@ -1059,7 +1059,10 @@ impl AccountStore {
                     ));
                 }
                 total_bytes = total_bytes.checked_add(bytes.len()).ok_or_else(|| {
-                    BridgeError::new("data_export_limit", "The export archive exceeds its size limit.")
+                    BridgeError::new(
+                        "data_export_limit",
+                        "The export archive exceeds its size limit.",
+                    )
                 })?;
                 if total_bytes > MAX_EXPORT_TOTAL_BYTES {
                     return Err(BridgeError::new(
