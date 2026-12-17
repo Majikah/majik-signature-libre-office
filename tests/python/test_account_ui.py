@@ -80,11 +80,13 @@ class AccountUiTests(unittest.TestCase):
         awt = types.ModuleType("com.sun.star.awt")
         awt.XTextListener = type("XTextListener", (), {})
 
+        selection = object()
+
         class FakeControl:
             def __init__(self):
                 self.value = "delete my key"
                 self.listeners = []
-                self.selection = object()
+                self.selection = selection
 
             def addTextListener(self, listener):
                 self.listeners.append(listener)
@@ -113,7 +115,7 @@ class AccountUiTests(unittest.TestCase):
             listener.textChanged(types.SimpleNamespace(Source=control))
 
         self.assertEqual(control.getText(), "DELETE MY KEY")
-        self.assertIs(control.selection, control.selection)
+        self.assertIs(control.selection, selection)
 
     def test_challenge_uses_one_based_positions(self):
         positions = choose_confirmation_positions(["w{}".format(i) for i in range(12)], FixedRandom())
@@ -264,9 +266,6 @@ class SignUnlockTests(unittest.TestCase):
         self.assertEqual(show.call_args.args[2], "Key not ready for signing")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 
 class DocumentActionAccountOnboardingTests(unittest.TestCase):
@@ -335,3 +334,7 @@ class DocumentActionAccountOnboardingTests(unittest.TestCase):
         manager.assert_not_called()
         self.assertEqual(fingerprint, "existing")
         self.assertEqual(account["label"], "Existing Key")
+
+
+if __name__ == "__main__":
+    unittest.main()

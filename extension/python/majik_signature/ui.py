@@ -1339,11 +1339,6 @@ def open_home(
         HighlightTextColor=HOME_HIGHLIGHT_TEXT_COLOR,
     )
 
-    add_button(
-        model, "setup_account", "Click here to setup your account",
-        12, 72, 278, 30, variant="primary",
-        default=not accounts and bool(account_setup_available),
-    )
     add_description(
         model, "status_panel", status_text or (
             "LOCAL SIGNING  ·  PRIVATE KEYS STAY ON THIS DEVICE"
@@ -1363,15 +1358,22 @@ def open_home(
         )
     else:
         empty_actions = []
+        if show_setup:
+            empty_actions.append(
+                ("setup_account", "Click here to setup your account", 12, 72, 278, 30, True)
+            )
+            verify_y, utility_y = 116, 150
+        else:
+            verify_y, utility_y = 165, 198
         if verify_document_callback is not None:
             empty_actions.append(
-                ("verify_document", "Verify", 12, 116, 278, 24, True)
+                ("verify_document", "Verify", 12, verify_y, 278, 24, True)
             )
         if manage_trust_callback is not None:
             empty_actions.append(
-                ("manage_trust", "Manage Contacts", 12, 150, 133, 22, True)
+                ("manage_trust", "Manage Contacts", 12, utility_y, 133, 22, True)
             )
-        empty_actions.append(("about", "About", 157, 150, 133, 22, True))
+        empty_actions.append(("about", "About", 157, utility_y, 133, 22, True))
         actions = tuple(empty_actions)
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda fingerprint=None: open_information(
@@ -1409,7 +1411,7 @@ def open_home(
         _activate_dialog(dialog, model, toolkit, parent)
         account_control = dialog.getControl("accounts")
         status_control = dialog.getControl("status_panel")
-        setup_control = dialog.getControl("setup_account")
+        setup_control = dialog.getControl("setup_account") if show_setup else None
         selected_index = _home_selected_index(accounts, selected_fingerprint)
 
         def current_account():
@@ -1424,7 +1426,6 @@ def open_home(
             status_control.setText(_home_account_status(account, status_text))
 
         if accounts:
-            setup_control.setVisible(False)
             account_control.setVisible(True)
             dialog.getControl("key_selector_label").setVisible(True)
             status_control.setVisible(True)
@@ -1463,7 +1464,8 @@ def open_home(
         else:
             account_control.setVisible(False)
             dialog.getControl("key_selector_label").setVisible(False)
-            setup_control.setVisible(show_setup)
+            if setup_control is not None:
+                setup_control.setVisible(True)
             status_control.setVisible(not show_setup)
 
         def selected_fingerprint_for_action():
