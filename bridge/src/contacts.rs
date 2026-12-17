@@ -413,7 +413,6 @@ impl ContactStore {
 }
 
 /// Accept contact JSON/card JSON or a MajikBytes PNG contact invite.
-
 fn parse_contact_input(bytes: &[u8]) -> Result<MajikContact, BridgeError> {
     if !bytes.starts_with(PNG_SIGNATURE) {
         return parse_contact_json(bytes);
