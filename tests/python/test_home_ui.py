@@ -1,5 +1,6 @@
 """Regression tests for the Home panel's local account selector and product copy."""
 
+import pathlib
 import unittest
 
 from majik_signature.ui import (
@@ -8,6 +9,30 @@ from majik_signature.ui import (
     _home_selected_index,
     about_message,
 )
+
+
+UI_SOURCE = (
+    pathlib.Path(__file__).resolve().parents[2]
+    / "extension/python/majik_signature/ui.py"
+).read_text(encoding="utf-8")
+
+
+class HomeOnboardingUxTests(unittest.TestCase):
+    def test_empty_home_offers_account_setup_instead_of_empty_key_warning(self):
+        self.assertIn("Click here to setup your account", UI_SOURCE)
+        self.assertIn('callbacks["setup_account"]()', UI_SOURCE)
+        self.assertNotIn("No local keys yet.", UI_SOURCE)
+        self.assertIn("show_setup = not accounts and bool(account_setup_available)", UI_SOURCE)
+
+    def test_file_menu_sign_and_seal_share_account_onboarding(self):
+        component_source = (
+            pathlib.Path(__file__).resolve().parents[2]
+            / "extension/python/majik_signature/component.py"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(
+            component_source.count("select_account_for_document_action("),
+            2,
+        )
 
 
 class HomeAccountSelectorTests(unittest.TestCase):

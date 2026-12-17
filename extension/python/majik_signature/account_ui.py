@@ -55,8 +55,57 @@ def verify_word_challenge(words, positions, answers):
     )
 
 
+def uppercase_confirmation_text(value):
+    """Normalize deliberate typed confirmation input to uppercase."""
+    return str(value or "").upper()
+
+
+def _attach_uppercase_text_listener(control):
+    """Keep a confirmation edit control uppercase while the user types."""
+    import unohelper
+    from com.sun.star.awt import XTextListener
+
+    class UppercaseTextListener(unohelper.Base, XTextListener):
+        def __init__(self):
+            self._updating = False
+
+        def textChanged(self, event):
+            if self._updating:
+                return
+            source = getattr(event, "Source", None) or control
+            current = source.getText()
+            uppercased = uppercase_confirmation_text(current)
+            if current == uppercased:
+                return
+            try:
+                selection = source.getSelection()
+            except Exception:
+                selection = None
+            self._updating = True
+            try:
+                source.setText(uppercased)
+                if selection is not None:
+                    try:
+                        source.setSelection(selection)
+                    except Exception:
+                        pass
+            finally:
+                self._updating = False
+
+        def disposing(self, event):
+            return None
+
+    listener = UppercaseTextListener()
+    control.addTextListener(listener)
+    return listener
+
+
 def _form(context, frame, title, fields, width=216, instructions=None):
     """Show a native form and return its text values, or None when cancelled."""
+    fields = [
+        (field[0], field[1], field[2], field[3], bool(field[4]) if len(field) > 4 else False)
+        for field in fields
+    ]
     log_diagnostic(
         "ui.form.begin title={!r} field_count={}".format(title, len(fields))
     )
@@ -67,10 +116,11 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         add_description(model, "instructions", instructions, 12, 10, width - 24, 20)
     first_y = 36 if instructions else 16
     for index, field in enumerate(fields):
-        key, label, secret, initial = field
+        key, label, secret, initial, uppercase = field
         y = first_y + index * 25
         add_heading(model, "label_" + key, label, 12, y, width - 24, 10)
-        props = {"Text": initial or "", "Border": 1}
+        initial_text = uppercase_confirmation_text(initial) if uppercase else (initial or "")
+        props = {"Text": initial_text, "Border": 1}
         if secret:
             props["EchoChar"] = 9679
         _add_control(model, key, "com.sun.star.awt.UnoControlEditModel",
@@ -90,6 +140,12 @@ def _form(context, frame, title, fields, width=216, instructions=None):
         variant="primary", default=True,
     )
     _activate_dialog(dialog, model, toolkit, parent)
+    uppercase_listeners = []
+    for key, _, _, _, uppercase in fields:
+        if uppercase:
+            uppercase_listeners.append(
+                _attach_uppercase_text_listener(dialog.getControl(key))
+            )
     dialog.getControl("cancel").addActionListener(_listener(dialog, lambda: None, context, frame, "account form cancel"))
     dialog.getControl("continue").addActionListener(_listener(dialog, accept, context, frame, "account form submit"))
     values = None
@@ -97,7 +153,13 @@ def _form(context, frame, title, fields, width=216, instructions=None):
     try:
         execute_result = dialog.execute()
         if action["accepted"]:
-            values = {key: dialog.getControl(key).getText() for key, _, _, _ in fields}
+            values = {
+                key: (
+                    uppercase_confirmation_text(dialog.getControl(key).getText())
+                    if uppercase else dialog.getControl(key).getText()
+                )
+                for key, _, _, _, uppercase in fields
+            }
         log_diagnostic(
             "ui.form.execute.complete title={!r} result={} accepted={}".format(
                 title, execute_result, action["accepted"]
@@ -532,7 +594,7 @@ def _confirm_typed_phrase(context, frame, title, expected, instructions):
         context,
         frame,
         title,
-        [("confirmation", "Type {} exactly".format(expected), False, "")],
+        [("confirmation", "Type {} exactly".format(expected), False, "", True)],
         width=238,
         instructions=instructions,
     )
@@ -885,3 +947,41 @@ def open_account_manager(context, frame, client):
                 "The account manager sends requests to the bundled Rust helper "
                 "through the local JSONL bridge.".format(error.code),
             )
+
+
+
+def select_account_for_document_action(context, frame, client, selected_fingerprint=None):
+    """Open onboarding when needed, then select a local account for Sign or Seal."""
+    listing = client.request("account_list")
+    accounts = list(listing.get("accounts") or [])
+    if not accounts:
+        log_diagnostic("account.document_action.onboarding_required")
+        open_account_manager(context, frame, client)
+        listing = client.request("account_list")
+        accounts = list(listing.get("accounts") or [])
+
+    if not accounts:
+        log_diagnostic("account.document_action.onboarding_cancelled")
+        return None, None
+
+    fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
+    account = next(
+        (
+            item for item in accounts
+            if item.get("fingerprint") == fingerprint
+        ),
+        None,
+    )
+    if account is None:
+        account = accounts[0]
+        fingerprint = account.get("fingerprint")
+
+    if not fingerprint:
+        log_diagnostic("account.document_action.no_selectable_fingerprint")
+        return None, None
+
+    client.request("account_select", fingerprint=fingerprint)
+    log_diagnostic(
+        "account.document_action.account_selected fingerprint={!r}".format(fingerprint)
+    )
+    return fingerprint, account

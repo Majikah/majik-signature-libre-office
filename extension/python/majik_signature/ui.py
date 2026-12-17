@@ -1297,6 +1297,7 @@ def open_home(
     accounts=None,
     selected_fingerprint=None,
     account_select_callback=None,
+    account_setup_available=True,
 ):
     """Show the Majik command center with one primary action row and stacked utilities."""
     from .ui_components import (
@@ -1338,10 +1339,10 @@ def open_home(
         HighlightTextColor=HOME_HIGHLIGHT_TEXT_COLOR,
     )
 
-    add_description(
-        model, "key_empty",
-        "No local keys yet. Create or import a Majik Key to enable signing and sealing.",
-        12, 73, 278, 40,
+    add_button(
+        model, "setup_account", "Click here to setup your account",
+        12, 72, 278, 30, variant="primary",
+        default=not accounts and bool(account_setup_available),
     )
     add_description(
         model, "status_panel", status_text or (
@@ -1350,14 +1351,28 @@ def open_home(
         12, 122, 278, 32, BackgroundColor=WARM_SURFACE,
     )
 
-    actions = (
-        ("sign_document", "Sign", 12, 165, 88, 24, sign_document_callback is not None),
-        ("verify_document", "Verify", 107, 165, 88, 24, verify_document_callback is not None),
-        ("seal_document", "Seal", 202, 165, 88, 24, seal_document_callback is not None),
-        ("manage_keys", "Manage Keys", 12, 198, 133, 22, True),
-        ("manage_trust", "Manage Contacts", 157, 198, 133, 22, manage_trust_callback is not None),
-        ("about", "About", 101, 229, 100, 22, True),
-    )
+    show_setup = not accounts and bool(account_setup_available)
+    if accounts:
+        actions = (
+            ("sign_document", "Sign", 12, 165, 88, 24, sign_document_callback is not None),
+            ("verify_document", "Verify", 107, 165, 88, 24, verify_document_callback is not None),
+            ("seal_document", "Seal", 202, 165, 88, 24, seal_document_callback is not None),
+            ("manage_keys", "Manage Keys", 12, 198, 133, 22, True),
+            ("manage_trust", "Manage Contacts", 157, 198, 133, 22, manage_trust_callback is not None),
+            ("about", "About", 101, 229, 100, 22, True),
+        )
+    else:
+        empty_actions = []
+        if verify_document_callback is not None:
+            empty_actions.append(
+                ("verify_document", "Verify", 12, 116, 278, 24, True)
+            )
+        if manage_trust_callback is not None:
+            empty_actions.append(
+                ("manage_trust", "Manage Contacts", 12, 150, 133, 22, True)
+            )
+        empty_actions.append(("about", "About", 157, 150, 133, 22, True))
+        actions = tuple(empty_actions)
     callbacks = {
         "manage_keys": manage_keys_callback or (lambda fingerprint=None: open_information(
             context, frame, "Key management", "The local key service is not connected."
@@ -1366,6 +1381,8 @@ def open_home(
             context, frame, "About Majik Signature", about_message()
         )),
     }
+    if show_setup:
+        callbacks["setup_account"] = lambda: callbacks["manage_keys"](None)
     if sign_document_callback is not None:
         callbacks["sign_document"] = sign_document_callback
     if verify_document_callback is not None:
@@ -1376,28 +1393,23 @@ def open_home(
         callbacks["manage_trust"] = manage_trust_callback
 
     for name, label, x, y, button_width, button_height, enabled in actions:
-        primary = name in ("sign_document", "verify_document", "seal_document")
-        background = BRAND_ORANGE if name == "sign_document" and enabled else WARM_SURFACE
-        foreground = WHITE if name == "sign_document" and enabled else (
-            INK if enabled else MUTED_INK
-        )
         add_button(
             model, name, label, x, y, button_width, button_height,
-            variant="primary" if name == "sign_document" and enabled else "secondary",
+            variant="primary" if name in ("sign_document", "setup_account") and enabled else "secondary",
             enabled=enabled,
-            default=name == "sign_document",
+            default=name in ("sign_document", "setup_account"),
         )
 
     add_description(
         model, "footer", "YOUR KEYS STAY LOCAL  ·  VERIFY ANYWHERE",
-        12, 260, 278, 11, Align=1,
+        12, 260 if accounts else 204, 278, 11, Align=1,
     )
 
     try:
         _activate_dialog(dialog, model, toolkit, parent)
         account_control = dialog.getControl("accounts")
         status_control = dialog.getControl("status_panel")
-        empty_control = dialog.getControl("key_empty")
+        setup_control = dialog.getControl("setup_account")
         selected_index = _home_selected_index(accounts, selected_fingerprint)
 
         def current_account():
@@ -1412,8 +1424,11 @@ def open_home(
             status_control.setText(_home_account_status(account, status_text))
 
         if accounts:
+            setup_control.setVisible(False)
+            account_control.setVisible(True)
+            dialog.getControl("key_selector_label").setVisible(True)
+            status_control.setVisible(True)
             account_control.selectItemPos(selected_index, True)
-            empty_control.setVisible(False)
             sync_account_status()
             try:
                 import unohelper
@@ -1448,7 +1463,8 @@ def open_home(
         else:
             account_control.setVisible(False)
             dialog.getControl("key_selector_label").setVisible(False)
-            empty_control.setVisible(True)
+            setup_control.setVisible(show_setup)
+            status_control.setVisible(not show_setup)
 
         def selected_fingerprint_for_action():
             account = current_account()
@@ -1467,6 +1483,9 @@ def open_home(
         def run_manage_keys():
             callbacks["manage_keys"](selected_fingerprint_for_action())
 
+        def run_setup_account():
+            callbacks["setup_account"]()
+
         def run_sign():
             fingerprint = require_selected_key("signing")
             if fingerprint:
@@ -1482,6 +1501,7 @@ def open_home(
             "verify_document": callbacks.get("verify_document"),
             "seal_document": run_seal,
             "manage_keys": run_manage_keys,
+            "setup_account": run_setup_account if show_setup else None,
             "manage_trust": callbacks.get("manage_trust"),
             "about": callbacks["about"],
         }
