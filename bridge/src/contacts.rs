@@ -31,6 +31,7 @@ use majik_signature::{
 };
 use rusqlite::params;
 use serde_json::{json, Value};
+use sha3::{Digest, Sha3_512};
 
 use crate::{
     database::{lock_connection, SharedConnection},
@@ -38,7 +39,7 @@ use crate::{
 };
 
 const MAX_CONTACTS: usize = 256;
-const MAX_CONTACT_JSON_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_CONTACT_JSON_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONTACT_PNG_RGBA_BYTES: usize = 64 * 1024 * 1024;
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
@@ -54,7 +55,7 @@ impl ContactStore {
         connection: SharedConnection,
         legacy_root: &Path,
     ) -> Result<Self, BridgeError> {
-        let mut contacts = BTreeMap::new();
+        let mut contacts: BTreeMap<String, MajikContact> = BTreeMap::new();
         {
             let guard = lock_connection(&connection)?;
             let mut statement = guard
