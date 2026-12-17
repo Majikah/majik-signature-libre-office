@@ -17,6 +17,7 @@ from majik_signature.ui import (
     open_home,
     open_information,
     open_information_action,
+    confirm_save_before_signing,
     choose_signed_output_conflict,
     choose_sealed_output_conflict,
 )
@@ -40,7 +41,10 @@ from majik_signature.trusted_signer_ui import open_trusted_signer_manager
 from majik_signature.verify_ui import open_verify_panel
 from majik_signature.document_actions import (
     DocumentActionError,
+    can_sign_active_writer_document,
     can_verify_active_writer_document,
+    can_seal_active_writer_document,
+    ensure_local_document_saved_for_signing,
     choose_output_directory,
     choose_signature_sidecar,
     sealed_sidecar_output_path,
@@ -137,6 +141,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         self._frame = None
         self._startup_in_progress = False
         self._startup_command = None
+        self._status_listeners = {}
 
     def initialize(self, arguments):
         # ProtocolHandler.XInitialization supplies the XFrame directly as
@@ -178,7 +183,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         try:
             bridge_commands = {
                 "Home", "Open", "ManageKeys", "ManageTrust",
-                "SignDocument", "VerifyDocument",
+                "SignDocument", "VerifyDocument", "SealDocument",
             }
             if command in bridge_commands:
                 client = get_bridge_client(self._context)
@@ -202,6 +207,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         raise
                     return
             self._dispatch_command(command)
+            self._notify_all_menu_statuses()
             log_diagnostic("callback.complete command={}".format(command))
         except BridgeError as error:
             log_diagnostic("callback.bridge_failed command={}".format(command))
@@ -415,6 +421,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._sign_active_document()
         elif command == "VerifyDocument":
             self._verify_active_document()
+        elif command == "SealDocument":
+            self._seal_signature()
         elif command == "About":
             open_information(
                 self._context, self._frame, "About Majik Signature", about_message()
@@ -453,8 +461,31 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except BridgeError as error:
             self._show_bridge_error("Trusted signers unavailable", error, "ManageTrust")
 
+    def _save_as_active_document(self):
+        """Invoke LibreOffice's native Save As flow for a new active document."""
+        import uno
+
+        if self._frame is None:
+            raise DocumentActionError(
+                "save_dialog_unavailable",
+                "LibreOffice could not open its Save As dialog for this document.",
+            )
+        transformer = self._context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.util.URLTransformer", self._context
+        )
+        command = uno.createUnoStruct("com.sun.star.util.URL")
+        command.Complete = ".uno:SaveAs"
+        _, command = transformer.parseStrict(command)
+        dispatch = self._frame.queryDispatch(command, "_self", 0)
+        if dispatch is None:
+            raise DocumentActionError(
+                "save_dialog_unavailable",
+                "LibreOffice could not open its Save As dialog for this document.",
+            )
+        dispatch.dispatch(command, tuple())
+
     def _sign_active_document(self, selected_fingerprint=None):
-        """Run the desktop-equivalent four-stage Writer signing wizard."""
+        """Save a new document with explicit consent, then run the four-stage signing wizard."""
         try:
             client = get_bridge_client(self._context)
             listing = client.request("account_list")
@@ -505,6 +536,21 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     "Open Manage Keys to review the account.\n\n{}"
                     .format(missing or "Required key material is unavailable."),
                 )
+                return
+
+            def confirm_save(document):
+                try:
+                    title = document.getTitle() or "Untitled document"
+                except Exception:
+                    title = "Untitled document"
+                return confirm_save_before_signing(
+                    self._context, self._frame, title
+                )
+
+            if not ensure_local_document_saved_for_signing(
+                self._frame, confirm_save, self._save_as_active_document
+            ):
+                log_diagnostic("sign.pre_wizard_save.cancelled_or_not_saved")
                 return
 
             try:
@@ -959,11 +1005,72 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except BridgeError as error:
             self._show_bridge_error("Could not verify document", error, "VerifyDocument")
 
+    @staticmethod
+    def _command_for_url(url):
+        """Extract a protocol-handler command from a UNO URL."""
+        command = (getattr(url, "Path", "") or "").strip("/")
+        if not command:
+            command = (getattr(url, "Name", "") or "").strip("/")
+        return command
+
+    def _menu_command_enabled(self, command):
+        """Compute context-sensitive enabled state for File > Digital Signatures actions."""
+        if command in ("Home", "Open", "ManageKeys", "About"):
+            return True
+        if command == "SignDocument":
+            # A new unsaved document is eligible: the command performs an explicit
+            # Save As confirmation before the signing wizard is displayed.
+            return can_sign_active_writer_document(self._frame)
+        if command == "VerifyDocument":
+            return can_verify_active_writer_document(self._frame)
+        if command == "SealDocument":
+            try:
+                client = get_bridge_client(self._context)
+                return can_seal_active_writer_document(self._frame, client)
+            except Exception as error:
+                log_exception("menu.seal_eligibility_unavailable", error)
+                return False
+        return False
+
+    def _notify_menu_status(self, listener, url, command):
+        """Push one XDispatch status event to LibreOffice's menu controller."""
+        try:
+            import uno
+
+            event = uno.createUnoStruct("com.sun.star.frame.FeatureStateEvent")
+            event.Source = self
+            event.FeatureURL = url
+            event.IsEnabled = bool(self._menu_command_enabled(command))
+            event.Requery = False
+            listener.statusChanged(event)
+        except Exception as error:
+            log_exception(
+                "menu.status_update_failed command={!r}".format(command), error
+            )
+
+    def _notify_all_menu_statuses(self):
+        """Refresh currently subscribed menu items after a bridge/document action."""
+        for command, registrations in list(self._status_listeners.items()):
+            for listener, url in list(registrations):
+                self._notify_menu_status(listener, url, command)
+
     def addStatusListener(self, listener, url):
-        return None
+        command = self._command_for_url(url)
+        registrations = self._status_listeners.setdefault(command, [])
+        if not any(existing is listener for existing, _ in registrations):
+            registrations.append((listener, url))
+        self._notify_menu_status(listener, url, command)
 
     def removeStatusListener(self, listener, url):
-        return None
+        command = self._command_for_url(url)
+        registrations = self._status_listeners.get(command, [])
+        registrations[:] = [
+            (existing, existing_url)
+            for existing, existing_url in registrations
+            if existing is not listener
+        ]
+        if not registrations:
+            self._status_listeners.pop(command, None)
 
     def getImplementationName(self):
         return IMPLEMENTATION_NAME

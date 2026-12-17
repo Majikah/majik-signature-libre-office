@@ -11,7 +11,7 @@ INK = 0x272525
 MUTED_INK = 0x514F4F
 WHITE = 0xFFFFFF
 FONT_NAME = "Fira Sans"
-EXTENSION_VERSION = "0.1.10"
+EXTENSION_VERSION = "1.0.0"
 HOME_HIGHLIGHT_COLOR = 0xD9944D
 HOME_HIGHLIGHT_TEXT_COLOR = 0xFFF5E8
 DESKTOP_DOWNLOAD_URL = "https://majikah.solutions/products/majik-signature/download"
@@ -1017,6 +1017,63 @@ def open_information_action(context, frame, title, message, action_label, action
     try:
         log_diagnostic("ui.success_action.execute.begin title={!r}".format(title))
         dialog.execute()
+    finally:
+        dialog.dispose()
+
+
+def confirm_save_before_signing(context, frame, document_title=None):
+    """Ask permission to save a new document before opening the signing wizard."""
+    from .ui_components import add_button, add_title, add_heading, add_description
+
+    rendered_title = str(document_title or "Untitled document").strip() or "Untitled document"
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Save document before signing", width=350, height=148
+    )
+    add_title(
+        model, "brand", "MAJIK SIGNATURE",
+        12, 8, 326, 14, color=BRAND_ORANGE,
+        font=_font_descriptor(11, True),
+    )
+    add_heading(
+        model, "heading", "SAVE BEFORE SIGNING",
+        12, 29, 326, 14, color=INK,
+    )
+    add_description(
+        model,
+        "message",
+        (
+            "“{}” has not been saved to a local file yet. Save it now before "
+            "opening the signing wizard? Signing will continue only after "
+            "LibreOffice confirms a local save."
+        ).format(rendered_title),
+        12, 49, 326, 46,
+        color=INK,
+    )
+    add_button(
+        model, "save", "Save and continue",
+        142, 112, 126, 22, variant="primary", default=True,
+    )
+    add_button(
+        model, "cancel", "Cancel",
+        276, 112, 62, 22, variant="secondary",
+    )
+    _activate_dialog(dialog, model, toolkit, parent)
+    state = {"save": False}
+    dialog.getControl("save").addActionListener(
+        _listener(
+            dialog, lambda: state.update(save=True),
+            context, frame, "save document before signing",
+        )
+    )
+    dialog.getControl("cancel").addActionListener(
+        _listener(
+            dialog, lambda: state.update(save=False),
+            context, frame, "cancel save before signing",
+        )
+    )
+    try:
+        dialog.execute()
+        return state["save"]
     finally:
         dialog.dispose()
 

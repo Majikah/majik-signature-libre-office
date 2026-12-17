@@ -9,6 +9,23 @@
 - `ui_thread.py` marshals actions onto LibreOffice's VCL/UI event loop through `com.sun.star.awt.AsyncCallback`.
 - `ui.py`, `account_ui.py`, `trusted_signer_ui.py`, `sign_ui.py`, `verify_ui.py`, and `result_ui.py` implement the native panels.
 
+## Menu locations and quick-action availability
+
+The extension retains its own **Majik Signature** top-level menu with Open Majik Signature, Manage Keys, and About. It also contributes a nested **File → Digital Signatures → Majik Signature** menu through LibreOffice's menu-merging registration. The nested submenu contains:
+
+1. Sign
+2. Verify
+3. Seal
+4. Separator
+5. Open Majik Signature
+6. Manage Keys
+7. About
+
+The merge path follows LibreOffice's File-menu command (`.uno:PickList`) into the existing Digital Signatures popup (`.uno:SignaturesMenu`) and inserts the new submenu after the native Sign PDF entry (`.uno:SignPDF`). Because the merge point ends at an item inside that popup, `AddAfter` places Majik Signature inside **Digital Signatures**, rather than alongside it in the File menu. `AddPath` remains the fallback if a module's menu definition does not expose that exact path. The merge does not replace the File menu or the original Majik Signature top-level menu. The child entries use equal-length ordered internal keys (`m01` through `m07`). LibreOffice's configmgr set implementation enumerates entries by key length first, then lexicographically, so keeping every key exactly three characters makes the numeric order deterministic. The keys preserve the intended Sign, Verify, Seal, separator, Open, Manage Keys, About sequence.
+
+The Sign command is available for writable supported documents even when they have not yet been saved. In that case, a confirmation appears first; only after the user agrees does LibreOffice's native Save As dialog open. The signing wizard is not shown unless Save As completes and the document has a local file URL. Existing saved documents do not receive this extra prompt; pending edits are persisted by the signing adapter before the new detached signature is created.
+
+Verify is enabled only for a saved, unchanged supported local document. Seal is enabled only when the current document has a valid adjacent .mjksig that is unsealed, has no pending expected signers, and identifies the selected unlocked local account as the original issuer with the required hybrid signing profile. Seal eligibility is evaluated only when the local bridge is already running; opening the Home panel initializes it.
 ## Implemented shell behavior
 
 The shell connects to one persistent Rust bridge process. The native account manager supports local account list/select, create, direct phrase restore, supported imports, rename, unlock, lock, and removal. The Home panel provides a local-key selector and Sign, Verify, Seal, Manage Keys, Manage Contacts, and About actions.
