@@ -8,11 +8,13 @@ You need:
 
 - A desktop installation of LibreOffice.
 - A Majik Signature for LibreOffice package with the .oxt extension.
-- An OXT package containing the native Rust bridge built for your operating system and processor architecture.
+- An OXT package whose platform declarations include your operating system and processor architecture.
 
-Do not install an OXT built for a different platform. The OXT contains a native bridge executable, so a Windows package is not interchangeable with Linux or macOS packages.
+The first universal release is designed to contain both Windows x64 and Linux x64 native Rust bridges in one OXT file. LibreOffice installs that same OXT on either declared platform. At runtime, the extension detects the host OS/architecture and launches the matching bundled bridge. You do not need separate Windows and Linux OXT downloads.
 
-The repository's package tooling recognizes Linux x86-64, Windows x86-64, and macOS arm64 targets. The maintained local build script currently builds **Windows x86-64**. Recognition by the package builder is not proof that a release package exists or has been tested for every target. Consult the release-specific compatibility information before choosing a package.
+macOS Apple Silicon is a future optional target. Do not rely on Mac support unless its native bridge and platform declaration are included in the release.
+
+The release-specific compatibility information is authoritative. An OXT must not declare a platform unless the matching native bridge is present and validated.
 
 ## 2. Obtain the OXT package
 
@@ -22,7 +24,7 @@ Use the OXT supplied by the project maintainer or the relevant project release d
 
 A source checkout is not itself an installable extension. The package must first be built with the matching native bridge and validated by the package builder.
 
-If you are building from source on Windows x86-64, follow [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md). It documents the required Rust, Visual Studio C++ build tools, Windows SDK, and Python setup.
+If you are building from source, see [Build the Final Universal OXT](./BUILDING_FINAL_OXT.md) and the platform-specific Windows, Linux, and macOS bridge guides.
 
 ## 3. Install through LibreOffice Extension Manager
 
@@ -73,7 +75,7 @@ For the complete key setup and signing workflow, see the [How to Use Guide](./US
 
 ## 6. Update the extension
 
-1. Obtain the new OXT for the same operating system and architecture.
+1. Obtain the new universal OXT whose platform declarations include your operating system and architecture.
 2. Close all LibreOffice windows.
 3. Open Extension Manager.
 4. Select the installed Majik Signature extension.
@@ -93,18 +95,24 @@ Do not delete the extension's local data directory when updating unless you inte
 
 Removing the OXT removes the LibreOffice integration. It should not be treated as a secure-erasure procedure for files or backups that you previously created. Separately manage local account data only when you understand the consequences and have retained any recovery material you need.
 
-## 8. Build a Windows package from source
+## 8. Build the universal OXT from source
 
-The repository includes a Windows x86-64 build script. From a clean checkout, open **Developer PowerShell for Visual Studio 2022** and run:
+Build each native bridge on its matching host:
 
-    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-    .\scripts\build-windows.ps1
+- Windows x64: run `npm run build:windows` to create `bin/windows-x86_64/majik-signature-office-bridge.exe`.
+- Linux x64: run `npm run build:linux` to create `bin/linux-x86_64/majik-signature-office-bridge`.
+- Apple Silicon macOS: `npm run build:macos` prepares the future Mac bridge. It is optional for the first Windows/Linux package.
 
-The default output directory is **dist**. The script clears that selected output directory at the beginning of each run, so do not point it at a folder containing files you need to keep.
+Copy the Windows and Linux target folders into one checkout's `bin/` directory, preserving their names. Then run:
 
-A successful run performs Rust formatting, tests and Clippy, builds the release bridge, runs the Python unit tests, validates extension XML, packages the OXT, validates the archive, and writes a SHA-256 checksum sidecar.
+    npm install
+    npm run build:final-oxt
 
-A successful build does not replace interactive testing inside LibreOffice. See [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md) for the full prerequisites, output verification, and validation limits.
+The final packager can run on Windows, Linux, or macOS. It detects the host to select Python and detects the actual bridge binaries under `bin/` to determine which platforms to include. Windows x64 and Linux x64 are required; Mac arm64 is included automatically when its bridge is present.
+
+The result is one `release-staging/<version>/majik-signature-libreoffice-<version>-universal.oxt`, its SHA-256 sidecar, and the staged CHANGELOG.md. The changelog is also embedded inside the OXT. See [Build the Final Universal OXT](./BUILDING_FINAL_OXT.md) and [OXT Packaging](./OXT_PACKAGING.md).
+
+A successful archive build does not replace interactive testing inside LibreOffice. Install the exact final OXT in clean profiles on both Windows and Linux and exercise signing, sealing, verification, Extension Manager update, disable/enable, and uninstall.
 
 ## Troubleshooting
 
@@ -114,11 +122,11 @@ Close every LibreOffice window and reopen it. Confirm that Extension Manager lis
 
 ### LibreOffice reports that the extension is incompatible
 
-The package may target a different operating system, processor architecture, or LibreOffice environment. Obtain a matching OXT and review the compatibility information supplied with that release. Do not try to work around the problem by copying a bridge binary from another platform into the package.
+The release may not declare the platform reported by your LibreOffice installation, or it may target a different LibreOffice environment. Obtain a release whose platform metadata matches your environment. Do not work around a mismatch by copying a bridge binary from another platform into the OXT.
 
 ### The extension appears, but the bridge cannot start
 
-The OXT may be incomplete or may contain the wrong native executable. Reinstall a verified platform-matched package. If you built it yourself, review the package-builder output and checksum and follow the troubleshooting section in [Build the Windows OXT Locally](./BUILDING_ON_WINDOWS.md).
+The OXT may be incomplete or may contain an invalid native executable. Reinstall a verified universal package. If you built it yourself, review the target directory names, packager output, and checksum in [Build the Final Universal OXT](./BUILDING_FINAL_OXT.md).
 
 ### The extension is installed but a document action is unavailable
 
@@ -130,4 +138,4 @@ Close all LibreOffice processes, remove the old development installation, instal
 
 ## Platform and release caveat
 
-At the time of this documentation update, Windows x86-64 has a repository-maintained local OXT build script. Linux x86-64 and macOS arm64 are recognized package targets, but a matching build and installed interactive validation must be completed before a release should claim support for those targets.
+The first automatic release workflow builds one universal OXT with Windows x64 and Linux x64 native bridges. macOS Apple Silicon is recognized by the packager and build tooling but is not part of the initial automatic release matrix. It must be built on a real Mac host and tested in a clean LibreOffice environment before support is announced.

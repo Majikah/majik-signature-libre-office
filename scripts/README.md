@@ -1,30 +1,60 @@
-# Build and validation scripts
+# Build and release scripts
 
-## Windows local OXT build
+All PowerShell build scripts require PowerShell 7 (pwsh). The npm aliases run them through scripts/build.ts, so the same commands work from a supported Windows, Linux, or macOS development host.
 
-Run the native Windows x86-64 build from the repository root:
+## Native bridge builds
+
+Run the matching command on the native operating system:
+
+| Host | Command | Output |
+|---|---|---|
+| Windows x64 | npm run build:windows | bin/windows-x86_64/majik-signature-office-bridge.exe |
+| Linux x64 | npm run build:linux | bin/linux-x86_64/majik-signature-office-bridge |
+| Apple Silicon macOS | npm run build:macos | bin/macos-aarch64/majik-signature-office-bridge |
+
+npm run build:current detects the local supported platform and runs its native build. The Mac script is prepared for future use but does not mean the Mac platform is in the automatic release matrix or has been interactively validated.
+
+The shared implementation is build-native.ps1. It verifies the host/target match, requires the committed bridge/Cargo.lock, uses locked Cargo commands, runs Rust format/test/Clippy checks and release compilation, runs Python compilation/tests and XML validation, then copies the native bridge into bin/<target>/.
+
+## Build the final universal OXT
+
+Copy the windows-x86_64 and linux-x86_64 subdirectories into bin/ in one release checkout. Add macos-aarch64 when available.
+
+Run:
 
 ~~~powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-.\scripts\build-windows.ps1
+npm run build:final-oxt
 ~~~
 
-The script starts by deleting the selected output directory (default `dist`) and clearing repository-local Python caches. It then builds the Rust bridge for x86_64-pc-windows-msvc, runs Rust formatting/tests/Clippy, compiles Python sources without writing bytecode into the extension tree, runs Python unit tests, validates the extension XML, and packages/validates the Windows OXT with a SHA-256 sidecar. The Rust `bridge/target` and Cargo dependency caches are preserved for incremental builds.
+The host OS is detected, but target selection is based on the validated binaries present in bin/. The builder requires Windows and Linux, automatically includes Mac when present, embeds CHANGELOG.md in the OXT, and writes the OXT, sidecar, and changelog into release-staging/<version>/.
 
-See [Building on Windows](../docs/BUILDING_ON_WINDOWS.md) for prerequisites, Visual Studio C++/Windows SDK setup, step-by-step instructions, output verification, installation, and troubleshooting.
+See Building the final universal OXT.
 
-## Package builder
+## npm tooling
 
-package_oxt.py assembles the extension source tree with exactly one target-native Rust executable and validates the resulting archive. It supports the targets documented in [OXT packaging](../docs/OXT_PACKAGING.md).
+Install once:
 
-## Script requirements
+~~~bash
+npm install
+~~~
 
-Scripts must fail closed on missing build inputs and must never package local secrets, user documents, caches, or arbitrary local binaries.
+Available scripts:
 
-## Current automation boundary
+- npm run typecheck
+- npm run build:windows
+- npm run build:linux
+- npm run build:macos
+- npm run build:current
+- npm run build:final-oxt
+- npm run test:python (automatically selects python/python3)
+- npm run release:sbom
+- npm run release:dry-run (local signed dry run; reads _key/__SIGNING_KEY.json by default)
+- npm run release:finalize (release workflow; uses protected GitHub Environment secrets)
 
-The Windows build script builds a Windows x86-64 bridge and packages a Windows OXT using the committed `bridge/Cargo.lock`. The package builder can also assemble Linux x86-64 and macOS arm64 OXTs when supplied with the matching prebuilt bridge binary.
+## Release automation
 
-The GitHub Actions workflows run Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. The release-preparation workflow builds a Windows x86-64 OXT when manually dispatched or triggered by a v* tag and uploads the package plus SHA-256 sidecar as an Actions artifact. It does not publish a GitHub Release. Linux/macOS OXT builds and installed-LibreOffice integration jobs are not included. The installed-LibreOffice scripts under tests/integration/ are present but are not run by the current workflows.
+.github/workflows/release.yml runs only on pushed v* tags. It builds the Windows/Linux native bridge binaries on their respective runners, assembles one universal OXT, generates an SPDX SBOM and report, creates the release manifest and SHA-256 sums, signs the release assets into MAJIK-SIGNATURE.mjksmap, and publishes the GitHub Release.
 
-See [Project checklist](../CHECKLIST.md) for the remaining OXT automation, installed integration, and release gates.
+Regular PR and main branch Rust/Python CI remains active. The workflow also supports workflow_dispatch. Leave Publish a GitHub Release unchecked to build/sign the versioned staging folder and upload an Actions artifact without public publication.
+
+Scripts must fail closed on missing binaries or invalid native executable headers and must never package local secrets, user documents, caches, test fixtures, or arbitrary local binaries.

@@ -67,7 +67,7 @@ Majik Key PNG recovery imports and ZIP archives containing PNG are not supported
 
 The document adapter recognizes local saved Writer, Calc, Impress, and Draw documents. The project release notes must identify the exact modules, operating systems, processor architectures, and LibreOffice versions that have been interactively tested for the submitted package. The repository's recorded installed interactive sign/verify validation confirms Writer and Calc; Impress and Draw require release-specific interactive confirmation.
 
-A matching platform-specific OXT package is required because each package contains a native Rust bridge executable. Package tooling recognizes Linux x86-64, Windows x86-64, and macOS arm64 targets. Recognition by the packager does not itself mean that a release package exists or has passed installed testing for that platform.
+The initial release is one universal OXT containing separate native Rust bridge executables for Windows x86-64 and Linux x86-64. The extension selects the appropriate executable at runtime, so users on either declared platform install the same OXT; separate Windows and Linux OXT downloads are not required. The packager also recognizes macOS Apple Silicon and includes it when its native bridge is present, but Mac is a future optional target and must not be advertised until the exact package has passed installed testing on a clean Apple Silicon/macOS/LibreOffice environment.
 
 ### Security and trust
 
@@ -106,4 +106,4 @@ Majik Signature for LibreOffice is a third-party extension. It is not built into
 
 ## Initial release platform note
 
-The first planned distributable package is Windows x86-64 only because the OXT bundles a platform-specific Rust bridge executable. Writer and Calc have installed interactive sign/verify confirmation; do not claim Impress or Draw as release-validated without additional installed testing. Linux and macOS packages require matching native bridge builds and separate validation.
+The first distributable is one universal OXT containing Windows x86-64 and Linux x86-64 bridge binaries. Writer and Calc have installed interactive sign/verify confirmation; do not claim Impress or Draw as release-validated without additional installed testing. macOS Apple Silicon is a recognized future target but is not included in the initial automatic release matrix.

@@ -4,7 +4,7 @@ All notable user-facing changes to Majik Signature for LibreOffice are documente
 
 ## 1.0.0 — Release preparation snapshot (publication pending)
 
-This is the initial release-preparation snapshot for the first Windows x86-64 distribution. The version is declared in the extension descriptor and About panel. Do not treat this entry as evidence that a public binary release has already been published.
+This is the initial release-preparation snapshot for one universal OXT containing Windows x86-64 and Linux x86-64 native bridges. The version is declared in the extension descriptor and About panel. Do not treat this entry as evidence that a public binary release has already been published.
 
 ### Added
 
@@ -33,7 +33,7 @@ This is the initial release-preparation snapshot for the first Windows x86-64 di
 
 ### Known limitations for the initial distribution
 
-- The first planned distributable package is Windows x86-64. Linux x86-64 and macOS arm64 packages are not included in this release scope.
+- The first planned distributable is one universal Windows x86-64 + Linux x86-64 OXT. macOS arm64 is a recognized future target and is not included in the initial automatic release workflow.
 - Writer and Calc have project-owner-confirmed installed signing and verification. Impress and Draw are recognized by the document adapter but are not yet confirmed through release-specific interactive testing.
 - Majik Key PNG recovery and ZIP archives containing PNG are not supported. Majik Contact PNG cards are a separate supported import type.
 - Live operation progress and in-flight cancellation are not implemented.

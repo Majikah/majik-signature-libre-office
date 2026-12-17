@@ -1,94 +1,120 @@
-# OXT Build and Installation
+# Universal OXT Build and Installation
 
-## Package layout
+## One package for multiple operating systems
 
-The package builder assembles the extension source tree at the OXT archive root and adds exactly one platform-matched Rust bridge executable:
+The release artifact is one .oxt archive containing the shared LibreOffice extension and one native Rust bridge executable for every platform actually included in that package.
 
-```text
-META-INF/manifest.xml
-description.xml
-LICENSE
-Addons.xcu
-ProtocolHandler.xcu
-python/majik_signature/
-bridge/bin/<os>-<arch>/majik-signature-office-bridge[.exe]
-```
+~~~text
+majik-signature-libreoffice-<version>-universal.oxt
+├── META-INF/manifest.xml
+├── description.xml
+├── LICENSE
+├── CHANGELOG.md
+├── Addons.xcu
+├── ProtocolHandler.xcu
+├── python/majik_signature/
+└── bridge/bin/
+    ├── windows-x86_64/majik-signature-office-bridge.exe
+    ├── linux-x86_64/majik-signature-office-bridge
+    └── macos-aarch64/majik-signature-office-bridge   (optional)
+~~~
 
-The standard-library packager checks the extension identifier, required manifest registrations, every manifest target, symlinks and Python caches, archive member paths, duplicate entries, native executable format/architecture, checksums, and Unix executable permissions. It copies the repository-level Apache-2.0 LICENSE into the OXT and registers it as text/plain. It writes the manifest and uses a fixed ZIP timestamp sourced from SOURCE_DATE_EPOCH.
+The Python bridge client detects the operating system and CPU architecture and launches only the matching in-package executable. The packager writes the corresponding platform declarations into description.xml; a platform is not advertised unless its bridge binary is present and validated.
 
-The Python UNO component inserts the package's `python/` directory into `sys.path` before importing `majik_signature`. Keep the package modules together under `python/majik_signature/`.
+The first universal build requires Windows x64 and Linux x64. macOS Apple Silicon is recognized and is included automatically when bin/macos-aarch64/majik-signature-office-bridge is present. Intel macOS is not currently a configured target.
 
-## Packager targets versus validated build targets
+An OXT is a ZIP-based extension container. LibreOffice's Extension Manager installs OXT files, while description.xml platform metadata is used to limit installation to supported platform identifiers. That metadata is separate from runtime bridge selection. See the LibreOffice Extension Manager documentation and the extension target platform documentation.
 
-The packager recognizes these target identifiers:
+## Native bridge targets
 
-| OXT target identifier | Rust executable target |
-| --- | --- |
-| linux-x86_64 | x86_64-unknown-linux-gnu |
-| windows-x86_64 | x86_64-pc-windows-msvc |
-| macos-aarch64 | aarch64-apple-darwin |
+| OXT target folder | Rust target triple | Build script | Host required |
+|---|---|---|---|
+| windows-x86_64 | x86_64-pc-windows-msvc | scripts/build-windows.ps1 | Windows x64 |
+| linux-x86_64 | x86_64-unknown-linux-gnu | scripts/build-linux.ps1 | Linux x64 |
+| macos-aarch64 | aarch64-apple-darwin | scripts/build-macos.ps1 | Apple Silicon macOS |
 
-Recognition by the package builder means it can validate and assemble an OXT when the correct bridge binary is supplied. It does **not** mean that each artifact is currently built by CI or has been installed and interactively validated.
+Each build script uses the committed bridge/Cargo.lock and --locked, runs Rust formatting/tests/Clippy, compiles the native bridge in release mode, compiles Python sources, runs the Python unit suite, validates extension XML, and writes the native executable to bin/<target>/.
 
-The repository has a Windows x86-64 local build script: scripts/build-windows.ps1. The release-preparation workflow .github/workflows/build-windows-oxt.yml builds and validates a Windows OXT when manually dispatched or when a v* tag is pushed, then uploads the OXT and SHA-256 sidecar as a GitHub Actions artifact. It does not create a GitHub Release. Linux x86-64 and macOS arm64 OXT builds are not part of the initial release workflow.
+All scripts use PowerShell 7 (pwsh). The npm aliases wrap these PowerShell scripts:
 
-## Build the Windows package locally
+~~~text
+npm run build:windows
+npm run build:linux
+npm run build:macos
+npm run build:current
+~~~
 
-Windows x86-64 developers can build the native OXT with `scripts/build-windows.ps1`.
+build:current detects the host OS and supported CPU architecture, then invokes only the matching native build.
 
-The script:
+## Build the final universal OXT
 
-1. Checks that it is running on Windows.
-2. selects/installs the stable Rust components and MSVC target;
-3. uses the committed `bridge/Cargo.lock` and locked Cargo commands;
-4. runs Rust formatting, tests, Clippy, and a release build;
-5. compiles Python sources and runs `tests/python`;
-6. validates extension XML;
-7. builds and validates the Windows OXT; and
-8. writes a SHA-256 sidecar.
+After copying the native binaries into the release checkout, the input layout is:
 
-Read [Building on Windows](./BUILDING_ON_WINDOWS.md) for prerequisites and step-by-step instructions. The MSVC target requires Visual Studio C++ build tools and a Windows SDK.
+~~~text
+bin/
+├── windows-x86_64/
+│   └── majik-signature-office-bridge.exe
+├── linux-x86_64/
+│   └── majik-signature-office-bridge
+└── macos-aarch64/
+    └── majik-signature-office-bridge   (optional)
+~~~
 
-## Reproducibility
+Run:
 
-`bridge/Cargo.lock` is committed. Application builds should use `--locked` and must not silently regenerate the dependency graph.
+~~~powershell
+npm run build:final-oxt
+~~~
 
-The OXT packager supports `SOURCE_DATE_EPOCH` to set a stable archive timestamp and emits a SHA-256 checksum sidecar for each generated package. A reproducible release still requires a clean-checkout build, reviewed dependency graph, matching target toolchain, and recorded package checksums/provenance.
+Or invoke the PowerShell script directly:
 
-Example package names use the extension version and target:
+~~~powershell
+pwsh -NoProfile -File scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory release-staging
+~~~
 
-```text
-majik-signature-libreoffice-<version>-linux-x86_64.oxt
-majik-signature-libreoffice-<version>-windows-x86_64.oxt
-majik-signature-libreoffice-<version>-macos-aarch64.oxt
-```
+The script detects the packaging host (Windows, Linux, or macOS), then calls the universal packager. The packager independently detects binaries under bin/; it does not assume the host OS is the only platform being packaged.
 
-## Automated validation today
+The packager requires both Windows and Linux binaries, and automatically includes the optional Mac binary when present. Use -RequireMacOS when a future release must require all three targets.
 
-The active workflows are:
+The packager requires a non-empty root CHANGELOG.md with a heading matching the version in extension/description.xml. It embeds CHANGELOG.md in the OXT root and registers it as text/markdown, then copies it beside the OXT in release-staging/<version>/. It validates native executable formats and architecture, package paths, manifest registrations, LICENSE and changelog inclusion, ZIP integrity, and the description.xml platform list. It normalizes Unix bridge executable permissions in the final ZIP, so copied Unix binaries do not have to retain host-filesystem executable metadata when staged on Windows.
 
-- .github/workflows/bridge-ci.yml: Rust formatting, unit tests, Clippy, and release binary compilation on Ubuntu and Windows.
-- .github/workflows/python-shell-ci.yml: Python source compilation, unit tests under tests/python, and extension XML parsing on Ubuntu and Windows.
-- .github/workflows/build-windows-oxt.yml: Windows x86-64 package build and archive validation on manual dispatch or v* tag push. The resulting OXT and checksum are uploaded as an Actions artifact; no GitHub Release is created automatically.
+Output:
 
-The Python workflow compiles the files under tests/integration/ but does not run them. There is no Linux/macOS OXT build or installed-LibreOffice CI job in the current workflow set. The package builder itself has unit tests under `tests/python/test_package_oxt.py`.
+~~~text
+release-staging/
+└── <version>/
+    ├── majik-signature-libreoffice-<version>-universal.oxt
+    ├── majik-signature-libreoffice-<version>-universal.oxt.sha256
+    └── CHANGELOG.md
+~~~
 
-Two installed-LibreOffice scripts are present:
+See Building the final universal OXT for details.
 
-- `tests/integration/test_extension_dispatch.py` checks extension registration and UI-thread dispatch using a running UNO session.
-- `tests/integration/test_writer_signing.py` exercises the installed OXT, document adapter, and local bridge in a headless Writer session with disposable test data.
+## Local key signing and dry run
 
-These scripts are not considered passing CI evidence until a workflow installs the OXT, starts LibreOffice, runs them, and records their result.
+For local signing, keep a safe/encrypted Majik Key JSON file at _key/__SIGNING_KEY.json. Configure MAJIK_RELEASE_KEY_PATH and MAJIK_RELEASE_KEY_PASSPHRASE in a local Git-ignored .env file. Both _key/ and .env are ignored by Git. Do not use a dangerous/plaintext private-key export.
 
-## Manual release gates
+Run npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory release-staging, then npm run release:dry-run. The finalizer signs the OXT, changelog, SBOM, release manifest and checksum list into MAJIK-SIGNATURE.mjksmap. It does not create a tag, push commits, or publish a GitHub Release.
 
-- [ ] Build OXT artifacts from clean checkouts for every target claimed in release metadata.
-- [ ] Install/update/disable/enable/uninstall the package using Extension Manager or `unopkg` on clean profiles.
-- [ ] Exercise Home, account manager, trusted contacts, signing, sealing, and verification in interactive LibreOffice.
-- [ ] Record exact LibreOffice version, OS/architecture, package version, and checksum for every tested environment.
-- [ ] Manually test Writer and Calc, then Impress and Draw before claiming those modules as release-validated.
-- [ ] Validate high-DPI, taskbar-aware dialog sizing, file pickers, keyboard accessibility, and tooltips.
-- [ ] Verify helper executable permissions, manifest media type, and target architecture.
-- [ ] Review third-party redistribution requirements and publish notices.
-- [ ] Add Linux/macOS OXT build jobs only when those platforms are included in a future release.
-- [ ] Add installed-LibreOffice integration jobs and run them before claiming CI integration evidence.
+A GitHub-hosted Actions runner cannot read your local ignored key file. For hosted runs, configure MAJIK_RELEASE_KEY_JSON_BASE64 and MAJIK_RELEASE_KEY_PASSPHRASE as protected secrets in the release-signing GitHub Environment.
+
+## Tag-only release workflow
+
+.github/workflows/release.yml runs only when a v* tag is pushed. It builds Windows and Linux bridge binaries on native runners, combines them into the universal OXT, generates an SPDX 2.3 SBOM and report, creates release metadata and SHA-256 checksums, signs the release set with Majik Signature into MAJIK-SIGNATURE.mjksmap, and publishes a GitHub Release.
+
+Normal pull-request and main-branch CI remains separate: Rust and Python tests continue to run during development. The release workflow does not run on PRs or ordinary pushes to main.
+
+The publishing job uses the protected GitHub Environment named release-signing. Configure the following environment secrets before creating a release tag:
+
+- MAJIK_RELEASE_KEY_JSON_BASE64 — base64-encoded safe Majik Key JSON. Do not use a dangerous/plaintext private-key export.
+- MAJIK_RELEASE_KEY_PASSPHRASE — the passphrase for that signing key.
+
+These are environment secrets, not repository files. Keep the signing key out of the repository, bin/, and build artifacts.
+
+## Reproducibility and release validation
+
+bridge/Cargo.lock is committed. Cargo commands use --locked; the universal OXT builder uses SOURCE_DATE_EPOCH for stable ZIP timestamps. Every final package gets a SHA-256 sidecar.
+
+A successful archive validation proves that the correct platform binaries are present and that the OXT structure is internally consistent. It does not prove interactive behavior on every operating system or LibreOffice version. Record the exact OS build, LibreOffice build, architecture, OXT hash, and installed test results before claiming a platform as supported.
+
+The first automatic release workflow covers Windows x64 and Linux x64 only. macOS remains a future target and is not announced until its native build, packaging, clean-profile installation, and interactive tests have all been completed.
