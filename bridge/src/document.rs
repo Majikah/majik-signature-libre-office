@@ -288,6 +288,19 @@ fn append_signature_to_detached_sidecar(
             "This envelope is already sealed and cannot receive additional signatures.",
         ));
     }
+    // The SDK allowlist check validates the key profile and authorization policy,
+    // but does not by itself prevent an identity from appending a second record.
+    // Enforce one signature per signer identity before doing any expensive signing.
+    if envelope
+        .signatures()
+        .iter()
+        .any(|record| record.signer_id() == key.fingerprint())
+    {
+        return Err(BridgeError::new(
+            "expected_signer_not_authorized",
+            "The selected Majik Key has already signed this envelope and cannot append another signature.",
+        ));
+    }
     let algorithms = envelope.allowed_signing_algorithms();
     if algorithms.is_empty() {
         return Err(BridgeError::new(
@@ -2847,6 +2860,8 @@ mod tests {
                 assert_eq!(first_append["signed_signer_count"], 2);
                 assert_eq!(first_append["pending_signer_count"], 1);
                 assert_eq!(first_append["can_seal"], false);
+                let sidecar_after_first_append =
+                    fs::read(&sidecar).expect("capture sidecar before duplicate attempt");
 
                 let duplicate = append_signature_to_detached_sidecar(
                     document.to_str().expect("UTF-8 document path"),
@@ -2856,6 +2871,10 @@ mod tests {
                 )
                 .expect_err("the same expected signer must not sign twice");
                 assert_eq!(duplicate.code, "expected_signer_not_authorized");
+                assert_eq!(
+                    fs::read(&sidecar).expect("sidecar remains unchanged after duplicate rejection"),
+                    sidecar_after_first_append
+                );
 
                 let second_append = append_signature_to_detached_sidecar(
                     document.to_str().expect("UTF-8 document path"),
