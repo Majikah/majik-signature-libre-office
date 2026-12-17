@@ -414,7 +414,6 @@ impl ContactStore {
 
 /// Accept contact JSON/card JSON or a MajikBytes PNG contact invite.
 
-
 fn parse_contact_input(bytes: &[u8]) -> Result<MajikContact, BridgeError> {
     if !bytes.starts_with(PNG_SIGNATURE) {
         return parse_contact_json(bytes);
@@ -1071,7 +1070,10 @@ mod tests {
         fs::write(&legacy_path, json).expect("write legacy contact JSON");
 
         let store = ContactStore::open(root.clone()).expect("migrate legacy contact");
-        assert!(!legacy_path.exists(), "legacy JSON removed after database commit");
+        assert!(
+            !legacy_path.exists(),
+            "legacy JSON removed after database commit"
+        );
         assert_eq!(store.list().len(), 1);
         assert_eq!(store.list()[0]["id"], "legacy-alice");
 
