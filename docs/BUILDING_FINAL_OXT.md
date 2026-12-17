@@ -32,7 +32,7 @@ npm run build:final-oxt
 Equivalent direct command:
 
 ~~~powershell
-pwsh -NoProfile -File scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory dist
+pwsh -NoProfile -File scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory release-staging
 ~~~
 
 Require macOS too:
@@ -46,11 +46,15 @@ The script detects the packaging host, calls the Python packager, and produces o
 ## Output
 
 ~~~text
-dist/
-├── majik-signature-libreoffice-<version>-universal.oxt
-└── majik-signature-libreoffice-<version>-universal.oxt.sha256
+release-staging/
+└── <version>/
+    ├── majik-signature-libreoffice-<version>-universal.oxt
+    ├── majik-signature-libreoffice-<version>-universal.oxt.sha256
+    └── CHANGELOG.md
 ~~~
 
-The validator checks all native binary headers, executable manifest registrations, Unix execute permissions in the ZIP, project LICENSE, manifest targets, descriptor platform metadata, safe archive paths, duplicate entries, and ZIP CRC integrity.
+The root CHANGELOG.md is required, must be non-empty, and must contain a heading matching the descriptor version. It is embedded in the OXT root as text/markdown and copied into release-staging/<version>/ beside the package. The validator checks native binary headers, executable manifest registrations, Unix execute permissions in the ZIP, project LICENSE, changelog, manifest targets, descriptor platform metadata, safe archive paths, duplicate entries, and ZIP CRC integrity.
 
-A valid package archive is not a substitute for installed LibreOffice tests on Windows and Linux.
+After packaging, generate the SBOM with npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory release-staging. Configure your local safe key JSON at _key/__SIGNING_KEY.json and passphrase in the ignored .env, then run npm run release:dry-run to create release-manifest.json, SHA256SUMS.txt, and MAJIK-SIGNATURE.mjksmap without publishing.
+
+A valid package archive is not a substitute for installed LibreOffice tests on Windows and Linux. See the complete [Release Guide](../RELEASE_GUIDE.MD).

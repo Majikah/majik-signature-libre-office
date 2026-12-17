@@ -101,9 +101,11 @@ npm run build:current     # Detect and build the current supported host
 npm run build:final-oxt   # Assemble one OXT from binaries in bin/
 npm run typecheck         # Type-check TypeScript build tooling
 npm run test:python       # Run Python packaging/unit tests
+npm run release:sbom      # Generate the SPDX SBOM and report
+npm run release:dry-run   # Prepare and sign locally without publishing
 ~~~
 
-The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT. The Python test npm command automatically selects python or python3.
+The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT. The final OXT and changelog are staged in release-staging/<version>/. The Python test npm command automatically selects python or python3.
 ## Important security and trust notes
 
 - A passing cryptographic integrity check does **not** automatically identify the real-world person who controls a signing key.

@@ -22,6 +22,14 @@ The OXT is a ZIP-based extension container. This project bundles native Rust exe
 
 ## Build and packaging
 
+- [ ] Confirm root CHANGELOG.md is non-empty and has a version heading matching extension/description.xml.
+- [ ] Confirm one OXT is written under release-staging/<version>/.
+- [ ] Confirm CHANGELOG.md is embedded in the OXT and copied beside it in the staging folder.
+- [ ] Generate SBOM.spdx.json and SBOM_REPORT.md in the same versioned folder.
+- [ ] Run npm run release:dry-run and inspect release-manifest.json, SHA256SUMS.txt, and MAJIK-SIGNATURE.mjksmap.
+
+###
+
 - [ ] Build the Windows x64 bridge on a native Windows x64 host.
 - [ ] Build the Linux x64 bridge on a native Linux x64 host.
 - [ ] Place both binaries in bin/<target>/ in the release checkout.
@@ -77,9 +85,15 @@ The OXT is a ZIP-based extension container. This project bundles native Rust exe
 - [ ] Ensure public documentation, support contact, and issue tracker are ready.
 - [ ] Confirm the live catalog submission metadata, categories, platform handling, screenshot requirements, and source-link rules immediately before submission.
 
+## Signing key handling
+
+For local dry runs, use a safe/encrypted Majik Key JSON file at _key/__SIGNING_KEY.json and set MAJIK_RELEASE_KEY_PATH plus MAJIK_RELEASE_KEY_PASSPHRASE in a local ignored .env file. The _key/ directory and .env are Git-ignored. Never use a dangerous/plaintext private-key export or commit the key.
+
+For GitHub-hosted runs, configure MAJIK_RELEASE_KEY_JSON_BASE64 and MAJIK_RELEASE_KEY_PASSPHRASE as protected secrets in the GitHub Environment named release-signing. GitHub-hosted runners cannot see the local ignored file.
+
 ## Tag-only release pipeline
 
-The release workflow .github/workflows/release.yml runs only on v* tags. Normal PR and main-branch Rust/Python test workflows remain active.
+The release workflow .github/workflows/release.yml runs on v* tags and supports workflow_dispatch. For a hosted dry run, leave Publish a GitHub Release unchecked; the workflow builds and signs the complete staging folder and uploads an Actions artifact without public publication. Normal PR and main-branch Rust/Python/TypeScript checks remain separate.
 
 On a release tag, the workflow:
 

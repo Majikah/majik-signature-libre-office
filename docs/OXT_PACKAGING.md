@@ -9,6 +9,7 @@ majik-signature-libreoffice-<version>-universal.oxt
 ├── META-INF/manifest.xml
 ├── description.xml
 ├── LICENSE
+├── CHANGELOG.md
 ├── Addons.xcu
 ├── ProtocolHandler.xcu
 ├── python/majik_signature/
@@ -68,24 +69,34 @@ npm run build:final-oxt
 Or invoke the PowerShell script directly:
 
 ~~~powershell
-pwsh -NoProfile -File scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory dist
+pwsh -NoProfile -File scripts/build-final-oxt.ps1 -BinDirectory bin -OutputDirectory release-staging
 ~~~
 
 The script detects the packaging host (Windows, Linux, or macOS), then calls the universal packager. The packager independently detects binaries under bin/; it does not assume the host OS is the only platform being packaged.
 
 The packager requires both Windows and Linux binaries, and automatically includes the optional Mac binary when present. Use -RequireMacOS when a future release must require all three targets.
 
-The packager validates native executable formats and architecture, package paths, manifest registrations, LICENSE inclusion, ZIP integrity, and the description.xml platform list. It normalizes Unix bridge executable permissions in the final ZIP, so copied Unix binaries do not have to retain host-filesystem executable metadata when staged on Windows.
+The packager requires a non-empty root CHANGELOG.md with a heading matching the version in extension/description.xml. It embeds CHANGELOG.md in the OXT root and registers it as text/markdown, then copies it beside the OXT in release-staging/<version>/. It validates native executable formats and architecture, package paths, manifest registrations, LICENSE and changelog inclusion, ZIP integrity, and the description.xml platform list. It normalizes Unix bridge executable permissions in the final ZIP, so copied Unix binaries do not have to retain host-filesystem executable metadata when staged on Windows.
 
 Output:
 
 ~~~text
-dist/
-├── majik-signature-libreoffice-<version>-universal.oxt
-└── majik-signature-libreoffice-<version>-universal.oxt.sha256
+release-staging/
+└── <version>/
+    ├── majik-signature-libreoffice-<version>-universal.oxt
+    ├── majik-signature-libreoffice-<version>-universal.oxt.sha256
+    └── CHANGELOG.md
 ~~~
 
 See Building the final universal OXT for details.
+
+## Local key signing and dry run
+
+For local signing, keep a safe/encrypted Majik Key JSON file at _key/__SIGNING_KEY.json. Configure MAJIK_RELEASE_KEY_PATH and MAJIK_RELEASE_KEY_PASSPHRASE in a local Git-ignored .env file. Both _key/ and .env are ignored by Git. Do not use a dangerous/plaintext private-key export.
+
+Run npm run release:sbom -- --targets x86_64-pc-windows-msvc x86_64-unknown-linux-gnu --output-directory release-staging, then npm run release:dry-run. The finalizer signs the OXT, changelog, SBOM, release manifest and checksum list into MAJIK-SIGNATURE.mjksmap. It does not create a tag, push commits, or publish a GitHub Release.
+
+A GitHub-hosted Actions runner cannot read your local ignored key file. For hosted runs, configure MAJIK_RELEASE_KEY_JSON_BASE64 and MAJIK_RELEASE_KEY_PASSPHRASE as protected secrets in the release-signing GitHub Environment.
 
 ## Tag-only release workflow
 
