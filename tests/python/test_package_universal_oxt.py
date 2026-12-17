@@ -123,7 +123,7 @@ class UniversalOxtTests(unittest.TestCase):
             ]
             self.assertEqual(len(changelog_entries), 1)
             self.assertEqual(changelog_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)), "text/markdown")
-            self.assertEqual(archive.read("CHANGELOG.md").decode("utf-8"), self.changelog_text)
+            self.assertEqual(archive.read("CHANGELOG.md"), (self.root / "CHANGELOG.md").read_bytes())
 
             descriptor = ET.fromstring(archive.read("description.xml"))
             platforms = descriptor.findall("{{{}}}platform".format(DESCRIPTION_NS))
