@@ -1,21 +1,27 @@
 # LibreOffice Extension Source
 
-This directory contains the runnable UNO extension source, not a placeholder.
+This directory contains the runnable UNO extension source.
 
 ## Contents
 
-- `Addons.xcu` — Majik Signature menu registration.
-- `ProtocolHandler.xcu` — custom command URL registration.
-- `META-INF/manifest.xml` — configuration, Python component, and executable registrations.
-- `description.xml` and `description/desc_en.txt` — extension metadata and user-facing description.
-- `python/majik_signature/` — UNO protocol handler, native panels, document adapter, local bridge client, and UI helpers.
+- Addons.xcu — Majik Signature menu registration.
+- ProtocolHandler.xcu — custom command URL registration.
+- META-INF/manifest.xml — configuration, Python component, and executable registrations.
+- description.xml and description/desc_en.txt — extension metadata and user-facing description.
+- python/majik_signature/ — UNO protocol handler, native panels, document adapter, local bridge client, and UI helpers.
 
-The package builder places these files at the root of the OXT archive, copies the repository-level Apache-2.0 LICENSE into the package, and injects exactly one target-matched Rust bridge executable under bridge/bin/<os>-<arch>/.
+The universal package builder places these files at the OXT archive root, includes the repository-level Apache-2.0 LICENSE, and adds the native bridge binaries under bridge/bin/<target>/.
 
 ## Build and validation
 
-For Windows x86-64, use [scripts/build-windows.ps1](../scripts/build-windows.ps1). For other targets, compile the Rust bridge for the target first and pass the matching binary to [scripts/package_oxt.py](../scripts/package_oxt.py).
+Run the native build script on the corresponding host:
 
-See [OXT packaging](../docs/OXT_PACKAGING.md), [UNO shell](../docs/UNO_SHELL.md), and [Building on Windows](../docs/BUILDING_ON_WINDOWS.md).
+- Windows x64: Building on Windows.
+- Linux x64: Building on Linux.
+- macOS Apple Silicon: Building on macOS (future target).
 
-The CI runs Rust and Python/UNO unit checks on Windows and Ubuntu. The release-preparation workflow can build a Windows x86-64 OXT on demand or from a v* tag; it does not create a GitHub Release. Linux/macOS OXT builds and installed-LibreOffice integration jobs are not part of the current automated workflow set. The project owner has confirmed that the installed extension signs and verifies Writer and Calc documents; Impress and Draw still require interactive validation.
+Then combine the platform binaries into one OXT using the final OXT builder.
+
+The package declares only platforms for which it contains native binaries. The runtime client selects the matching bridge based on the current operating system and architecture.
+
+The release workflow runs only on v* tags. It creates one universal Windows/Linux OXT and does not run on normal PRs or main-branch pushes. macOS is a future target; Writer and Calc have recorded installed sign/verify confirmation, while Impress and Draw still require their own interactive validation.

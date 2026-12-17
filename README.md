@@ -45,7 +45,7 @@ Documents must be local files. Remote/cloud URLs are not supported. Verification
 
 ## Get started
 
-1. Install the platform-matched OXT package using the [Installation Guide](./docs/INSTALLATION.md).
+1. Install the universal OXT package using the [Installation Guide](./docs/INSTALLATION.md).
 2. Open **Manage Keys** and create a new Majik Key or import a supported account/recovery file.
 3. Select the account you intend to use. Unlock it when prompted during signing.
 4. Open a saved local Writer or Calc document and choose **Sign**.
@@ -76,7 +76,10 @@ See the complete [How to Use Guide](./docs/USER_GUIDE.md) for key onboarding, tr
 - [Detached signing and sealing](./docs/WRITER_SIGNING.md) — signing workflow, sidecar behavior, and current limits.
 - [Detached verification](./docs/WRITER_VERIFICATION.md) — integrity, identity trust, and history verification.
 - [OXT packaging](./docs/OXT_PACKAGING.md) — package builder, target identifiers, checksums, and release gates.
-- [Windows local build](./docs/BUILDING_ON_WINDOWS.md) — build a Windows x86-64 OXT from source.
+- [Windows bridge build](./docs/BUILDING_ON_WINDOWS.md) — build the Windows x64 native bridge.
+- [Linux bridge build](./docs/BUILDING_ON_LINUX.md) — build the Linux x64 native bridge.
+- [macOS bridge build](./docs/BUILDING_ON_MACOS.md) — prepare the Apple Silicon native bridge.
+- [Final universal OXT](./docs/BUILDING_FINAL_OXT.md) — combine binaries staged under bin/ into one OXT.
 - [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, typography, adaptive appearance, and UI constraints.
 - [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — publication preparation and release checklist.
 - [Release readiness](./docs/RELEASE_READINESS.md) — first-release scope, evidence, blockers, and final release sequence.
@@ -84,6 +87,21 @@ See the complete [How to Use Guide](./docs/USER_GUIDE.md) for key onboarding, tr
 - [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
 - [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
 
+## Build commands
+
+Install the TypeScript/Node.js tooling once with npm install, then use:
+
+~~~text
+npm run build:windows     # Build Windows x64 bridge
+npm run build:linux       # Build Linux x64 bridge
+npm run build:macos       # Build macOS Apple Silicon bridge (future platform)
+npm run build:current     # Detect and build the current supported host
+npm run build:final-oxt   # Assemble one OXT from binaries in bin/
+npm run typecheck         # Type-check TypeScript build tooling
+npm run test:python       # Run Python packaging/unit tests
+~~~
+
+The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT.
 ## Important security and trust notes
 
 - A passing cryptographic integrity check does **not** automatically identify the real-world person who controls a signing key.

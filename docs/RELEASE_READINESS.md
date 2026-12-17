@@ -1,96 +1,106 @@
 # Release Readiness — 1.0.0
 
-**Status:** Release preparation in progress. No public GitHub Release or published OXT has been created.
+**Status:** Universal release pipeline prepared; no public GitHub Release or published OXT has been created by this change.
 
-This document is the release gate for the initial Windows x86-64 distribution. It distinguishes code and CI evidence from manual installation/use validation.
+This document separates package build evidence from actual installation and interactive validation. The first release artifact is one universal Windows/Linux OXT, not two separate OXT downloads.
 
 ## Proposed first-release scope
 
 | Item | Initial scope |
-| --- | --- |
+|---|---|
 | Extension version | 1.0.0 |
-| Package format | LibreOffice OXT |
-| Operating system | Windows 64-bit |
-| Rust target | x86_64-pc-windows-msvc |
-| LibreOffice modules with installed sign/verify confirmation | Writer and Calc |
+| Package format | One universal LibreOffice OXT |
+| Native platforms in first release | Windows x64 and Linux x64 |
+| Rust targets | x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu |
+| Future optional target | macOS Apple Silicon (aarch64-apple-darwin) |
+| LibreOffice modules with recorded installed sign/verify confirmation | Writer and Calc |
 | Other adapter modules | Impress and Draw are implemented but not release-validated |
 | Cryptographic profile | Ed25519 with ML-DSA-87 |
 | License | Apache-2.0 for this project; bundled dependency license review remains required |
 
-The OXT is a portable extension container, but this project bundles a native Rust executable. The packaged bridge must match the user's operating system and architecture. The current packager puts one target-specific bridge in each OXT, so the first release should publish only the Windows x86-64 package. Do not describe that package as Linux or macOS compatible.
+The OXT is a ZIP-based extension container. This project bundles native Rust executables for multiple platforms inside the same OXT. The Python component selects the matching executable at runtime. The package declares only platforms for which it actually contains a validated native bridge. Do not advertise macOS while its binary and installed testing are absent.
 
-## Automated CI evidence
+## Build and packaging
 
-Latest reviewed main commit: 7af5a633c8c9dc59fbfb04c56f5387708dba31bd.
+- [ ] Build the Windows x64 bridge on a native Windows x64 host.
+- [ ] Build the Linux x64 bridge on a native Linux x64 host.
+- [ ] Place both binaries in bin/<target>/ in the release checkout.
+- [ ] Run npm run build:final-oxt and confirm exactly one *-universal.oxt plus its SHA-256 sidecar.
+- [ ] Inspect the OXT archive for both native executables, application/vnd.sun.star.executable manifest registrations, correct descriptor platform identifiers, icon, English description, Apache-2.0 LICENSE, and absence of caches, test fixtures, secrets, or user data.
+- [ ] Confirm the checksum sidecar matches the final OXT.
+- [ ] Record the source tag, commit SHA, package size, and SHA-256 in the release record.
 
-The latest reviewed run set completed successfully:
+## Installed LibreOffice validation
 
-- [Rust bridge CI](https://github.com/Majikah-Dev-Test/majik-signature-libre-office/actions/runs/50031754644) — Rust formatting, tests, Clippy, and release builds on Ubuntu and Windows.
-- [Python/UNO shell checks](https://github.com/Majikah-Dev-Test/majik-signature-libre-office/actions/runs/50031754569) — Python compilation, Python unit tests, and extension XML validation on Ubuntu and Windows.
+### Windows x64
 
-These workflows do not prove that an OXT installs and works in an interactive desktop session. The existing installed-LibreOffice integration scripts are not run by the active main-branch workflows.
-
-The release-preparation change adds a Windows OXT workflow that can be run manually or from a v* tag. It produces a GitHub Actions artifact containing the Windows OXT and SHA-256 sidecar. It does not create or publish a GitHub Release.
-
-## Release blockers
-
-### 1. Build and inspect the actual Windows OXT
-
-- [ ] Merge the release-preparation changes.
-- [ ] Run **Build Windows OXT** on the release commit or intended tag.
-- [ ] Download the Actions artifact and confirm it contains exactly one Windows x86-64 .oxt and its .sha256 sidecar.
-- [ ] Preserve the workflow run URL, commit SHA, package size, and SHA-256 with the release records.
-- [ ] Inspect the OXT archive for its bridge executable, executable manifest registration, extension icon, English description, Apache-2.0 LICENSE, and absence of test fixtures, caches, secrets, or user data.
-
-### 2. Install and test the release artifact
-
-- [ ] Install the exact candidate OXT into a clean LibreOffice user profile on Windows x86-64.
+- [ ] Install the exact universal OXT into a clean LibreOffice user profile.
 - [ ] Record LibreOffice version/build, Windows edition/build, architecture, extension version, commit SHA, and OXT SHA-256.
 - [ ] Verify installation, menu ordering, Home panel, About/version display, and Extension Manager metadata.
 - [ ] Exercise Majik Key create/import, account selection, unlock/lock, export, rename, and removal using disposable test accounts.
 - [ ] Exercise Majik Contact JSON and PNG imports using synthetic contacts.
 - [ ] Test Writer and Calc signing, verification, expected signers, sequential append, issuer sealing, alternate-sidecar verification, and tamper rejection.
 - [ ] Test update, disable/enable, and uninstall in a disposable LibreOffice profile.
-- [ ] Capture genuine screenshots from the exact candidate build.
-- [ ] Do not claim Impress or Draw support as release-validated until they receive their own installed tests.
 
-### 3. Confirm compatibility metadata
+### Linux x64
+
+- [ ] Install the same exact universal OXT in a clean Linux LibreOffice profile.
+- [ ] Record LibreOffice version/build, Linux distribution/kernel, architecture, extension version, commit SHA, and OXT SHA-256.
+- [ ] Confirm the installed package preserved executable permission on the Linux bridge.
+- [ ] Repeat menu, key onboarding, Writer/Calc sign, seal, verify, tamper rejection, update, disable/enable, and uninstall tests.
+
+### macOS (future release)
+
+- [ ] Build the Apple Silicon bridge on a real arm64 macOS host.
+- [ ] Confirm bin/macos-aarch64/majik-signature-office-bridge has a valid arm64 Mach-O executable header.
+- [ ] Build a universal OXT and verify macosx_aarch64 is declared only when that binary is included.
+- [ ] Test installation and workflows on a clean Apple Silicon/macOS/LibreOffice environment.
+- [ ] Do not claim Intel Mac support; it is not a configured Rust target.
+
+### Cross-platform module scope
+
+- [ ] Capture genuine screenshots from the exact candidate build.
+- [ ] Do not claim Impress or Draw support as release-validated until each receives installed tests.
+- [ ] Verify high-DPI, taskbar-aware dialog sizing, file pickers, keyboard accessibility, and tooltips.
+
+## Compatibility metadata
 
 - [ ] Verify the actual minimum supported LibreOffice version against the APIs used and successful clean-profile installations.
-- [ ] Review extension/description.xml: it currently declares OpenOffice.org-minimal-version as 2.4. Do not assume this old descriptor value accurately describes the tested LibreOffice support range.
-- [ ] Publish only the confirmed Windows x86-64 platform and Writer/Calc validation scope for the first release.
-- [ ] Keep Linux and macOS out of the first release download/compatibility claims until matching binaries and installed tests exist.
+- [ ] Review extension/description.xml; it currently declares OpenOffice.org-minimal-version 2.4. Do not assume this old descriptor value describes the actual tested support range.
+- [ ] Check the live LibreOffice Extensions Center requirements immediately before submission.
 
-### 4. Complete licensing and redistribution review
+## Dependency licensing and public distribution
 
-- [ ] Generate a complete license inventory for every direct and transitive Cargo dependency in bridge/Cargo.lock.
-- [ ] Review dependency licenses and any required copyright/NOTICE text for redistribution in the OXT and release source.
-- [ ] Add third-party notices to the package/release where required; do not infer licenses from crate names.
-- [ ] Confirm Apache-2.0 compatibility with the current LibreOffice Extensions catalog requirements.
-- [ ] Keep the project's Apache-2.0 LICENSE in the OXT package (the release-preparation packager change adds and validates this file).
+- [ ] Review the generated SPDX 2.3 SBOM and every NOASSERTION license value.
+- [ ] Complete direct/transitive Cargo dependency licensing and redistribution review; add third-party notices where required.
+- [ ] Decide the canonical public source repository and make it accessible to users and catalog reviewers.
+- [ ] Ensure public documentation, support contact, and issue tracker are ready.
+- [ ] Confirm the live catalog submission metadata, categories, platform handling, screenshot requirements, and source-link rules immediately before submission.
 
-### 5. Prepare public distribution
+## Tag-only release pipeline
 
-- [ ] Decide the canonical public source repository and make sure it is accessible to users and catalog reviewers.
-- [ ] The current Majikah-Dev-Test/majik-signature-libre-office repository and the Majikah/majik-signature-libre-office repository both currently have private visibility. Do not submit either as a public source/issues link until a public repository or public mirror is available.
-- [ ] Confirm the project website, documentation, support contact, and issue tracker are public and maintained.
-- [ ] Confirm the live LibreOffice Extensions submission process, current metadata fields, category/tag options, screenshot requirements, licensing policy, and review requirements immediately before submission.
-- [ ] Publish the GitHub Release with the exact OXT and SHA-256 file only after the candidate has passed the release gates.
-- [ ] Submit the matching Windows x86-64 OXT and compatible description to the official catalog only after the public source and compatibility information are ready.
+The release workflow .github/workflows/release.yml runs only on v* tags. Normal PR and main-branch Rust/Python test workflows remain active.
 
-## Final release sequence
+On a release tag, the workflow:
 
-1. Merge the release-preparation PR.
-2. Run the Windows OXT workflow against the final release commit or tag.
-3. Install and validate that exact OXT on a clean Windows/LibreOffice profile.
-4. Complete compatibility metadata and dependency license review.
-5. Make source, documentation, and support links publicly accessible.
-6. Create the version tag and GitHub Release; attach the tested OXT and checksum.
-7. Submit the same artifact and truthful compatibility description to the official catalog.
+1. Builds Windows and Linux bridges on native runners.
+2. Combines both binaries into one universal OXT.
+3. Generates an SPDX 2.3 SBOM and human-readable report from the locked Cargo dependency graph.
+4. Writes release-manifest.json and SHA256SUMS.txt.
+5. Signs the release assets with Majik Signature and writes MAJIK-SIGNATURE.mjksmap.
+6. Creates the GitHub Release with the OXT and release metadata.
+
+Before creating the first release tag, configure a GitHub Environment named release-signing with these secrets:
+
+- MAJIK_RELEASE_KEY_JSON_BASE64 — base64-encoded safe Majik Key JSON. Do not use a dangerous/plaintext private-key export.
+- MAJIK_RELEASE_KEY_PASSPHRASE — the passphrase for the release-signing key.
+
+The workflow has not been run against a final version tag in this PR. Do not claim that it has published or signed an actual release.
 
 ## Do not claim
 
-- Linux or macOS availability from the Windows OXT.
+- Linux compatibility until the exact universal OXT is installed and tested on Linux x64.
+- macOS compatibility until the Apple Silicon bridge is included and tested.
 - Interactive Impress or Draw validation without test evidence.
 - TSA/RFC 3161 trusted timestamps.
 - Legal notarization or a legal-validity determination.
