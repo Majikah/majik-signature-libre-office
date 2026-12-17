@@ -6,7 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -87,6 +87,8 @@ jobs:
 
   publish-release:
     name: Assemble, sign, and publish universal OXT
+    permissions:
+      contents: write
     needs:
       - build-windows
       - build-linux
