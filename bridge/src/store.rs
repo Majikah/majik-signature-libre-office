@@ -351,6 +351,12 @@ impl AccountStore {
                         |row| row.get(0),
                     )
                     .map_err(|_| account_database_error())?;
+                if stored.as_slice() != blob.as_slice() {
+                    return Err(BridgeError::new(
+                        "account_storage_migration_failed",
+                        "The migrated MJKKEY account did not match the source binary data.",
+                    ));
+                }
                 let verified = MajikKey::from_mjkkey(&stored).map_err(|_| {
                     BridgeError::new(
                         "account_storage_migration_failed",
