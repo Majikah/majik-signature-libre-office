@@ -1,9 +1,9 @@
 use std::{
-    sync::Arc,
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -16,9 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     contacts::ContactStore,
-    database::{
-        database_path, lock_connection, open_sqlcipher, SharedConnection,
-    },
+    database::{database_path, lock_connection, open_sqlcipher, SharedConnection},
     BridgeError,
 };
 use majik_signature::{protocol::v2::ExpectedSignerV2, MajikSignature};
@@ -80,12 +78,10 @@ impl AccountStore {
             Arc::clone(&connection),
             &legacy_root.join("contacts"),
         )?;
-        if fs::read_dir(legacy_root)
-            .map_err(|_| account_database_error())?
-            .next()
-            .is_none()
-        {
-            fs::remove_dir(legacy_root).map_err(|_| account_database_error())?;
+        if let Ok(mut entries) = fs::read_dir(legacy_root) {
+            if entries.next().is_none() {
+                fs::remove_dir(legacy_root).map_err(|_| account_database_error())?;
+            }
         }
         let accounts = Self::load_accounts(&connection)?;
 
