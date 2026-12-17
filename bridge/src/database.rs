@@ -56,10 +56,7 @@ INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);
 ";
 
 /// Create or open the SQLCipher database. The key must be a 64-character hexadecimal string.
-pub(crate) fn open_sqlcipher(
-    path: &Path,
-    key_hex: &str,
-) -> Result<SharedConnection, BridgeError> {
+pub(crate) fn open_sqlcipher(path: &Path, key_hex: &str) -> Result<SharedConnection, BridgeError> {
     if key_hex.len() != 64 || !key_hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(database_error());
     }
@@ -116,7 +113,9 @@ pub(crate) fn open_sqlcipher(
         )
         .map_err(|_| database_error())?;
 
-    connection.execute_batch(SCHEMA).map_err(|_| database_error())?;
+    connection
+        .execute_batch(SCHEMA)
+        .map_err(|_| database_error())?;
 
     let schema_version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
@@ -198,7 +197,6 @@ fn database_error() -> BridgeError {
         "The encrypted local database could not be created, opened, or updated safely.",
     )
 }
-
 
 #[cfg(test)]
 mod tests {
