@@ -3,7 +3,6 @@
 
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import shutil
 import stat
@@ -65,10 +64,6 @@ def discover_binaries(bin_directory, require_macos=False):
             raise base.PackageError("The bridge binary exceeds the package file size limit: {}".format(binary_path))
 
         base._validate_bridge_binary(binary_path, target)
-        if not settings["is_windows"] and not os.access(str(binary_path), os.X_OK):
-            raise base.PackageError(
-                "The Unix bridge binary must have its executable bit set before packaging: {}".format(binary_path)
-            )
         discovered[target] = binary_path
 
     missing = [target for target in REQUIRED_TARGETS if target not in discovered]

@@ -30,9 +30,9 @@ function Invoke-Checked {
 $CurrentArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $CurrentOS = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
     "windows"
-} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
+} elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
     "linux"
-} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
+} elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
     "macos"
 } else {
     "unknown"

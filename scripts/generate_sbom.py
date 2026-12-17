@@ -215,6 +215,12 @@ def main():
         "relationshipType": "DESCRIBES",
         "relatedSpdxElement": project_package_id,
     })
+    for root_id in sorted(root_ids):
+        relationships.append({
+            "spdxElementId": project_package_id,
+            "relationshipType": "DEPENDS_ON",
+            "relatedSpdxElement": package_spdx_ids[root_id],
+        })
 
     sbom = {
         "spdxVersion": "SPDX-2.3",

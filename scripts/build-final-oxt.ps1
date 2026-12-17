@@ -15,7 +15,7 @@ $HostOS = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform(
     "windows"
 } elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
     "linux"
-} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
+} elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
     "macos"
 } else {
     "unknown"

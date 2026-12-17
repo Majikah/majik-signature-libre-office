@@ -21,6 +21,10 @@ on:
       - "docs/BRIDGE_PROTOCOL.md"
       - "docs/BUILDING_ON_WINDOWS.md"
       - "scripts/build-windows.ps1"
+      - "scripts/build-linux.ps1"
+      - "scripts/build-macos.ps1"
+      - "scripts/build-native.ps1"
+      - "scripts/build-final-oxt.ps1"
       - ".github/workflows/bridge-ci.yml"
   workflow_dispatch:
 
