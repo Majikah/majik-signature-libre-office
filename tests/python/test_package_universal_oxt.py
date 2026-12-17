@@ -105,7 +105,7 @@ class UniversalOxtTests(unittest.TestCase):
     def test_builds_one_oxt_and_stages_versioned_release_assets(self):
         package, checksum, digest, targets = build_universal_package(self.extension, self.bin, self.output)
         self.assertEqual(targets, ["windows-x86_64", "linux-x86_64"])
-        self.assertEqual(package, self.package_path)
+        self.assertEqual(package.resolve(), self.package_path.resolve())
         self.assertTrue(package.is_file())
         self.assertTrue(checksum.is_file())
         self.assertEqual(digest, hashlib.sha256(package.read_bytes()).hexdigest())
