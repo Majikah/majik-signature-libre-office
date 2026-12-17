@@ -28,7 +28,7 @@ class PackageOxtTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.extension = self.root / "extension"
         self.extension.mkdir()
-        self.project_license = "Apache License, Version 2.0\\nSynthetic packaging test license.\\n"
+        self.project_license = "Apache License, Version 2.0\nSynthetic packaging test license.\n"
         _write(self.root / "LICENSE", self.project_license)
         _write(
             self.extension / "description.xml",
