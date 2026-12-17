@@ -79,7 +79,7 @@ The account manager exports encrypted account formats. It does not currently exp
 
 A **Majik Contact** is a public verification identity. It is not another local Majik Key account and does not contain the contact's private signing keys.
 
-You can import a contact when Verify requests one, using **Add / import contact**, or through the trusted-contact management action available from the Home/contact interface.
+You can import a contact when Verify requests one, using **Add / import contact**. From the expected-signer section of the signing wizard, choose **Manage contacts** when no contact is selected to open the trusted-contact manager.
 
 The contact manager supports:
 
@@ -142,7 +142,7 @@ The custom time control uses a 12-hour clock with AM/PM. Minutes can be selected
 
 Choose one or more saved Majik Contacts to define who is expected to sign after the issuer. Only contacts that support both keys in the default hybrid profile are eligible.
 
-The issuer signs first. The expected-signer list becomes part of the signed envelope policy and cannot be changed after the issuer's signature has been created. Check the list carefully before continuing.
+The issuer signs first. The expected-signer list becomes part of the signed envelope policy and cannot be changed after the issuer's signature has been created. Check the list carefully before continuing. If you select no expected signers, the envelope uses an **open signing policy**: any compatible Majik Key may sign while the envelope remains unsealed.
 
 When continuing an existing envelope, the original expected-signer policy is retained. You cannot add or remove expected signers during sequential signing.
 
