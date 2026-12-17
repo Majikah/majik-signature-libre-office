@@ -95,7 +95,9 @@ impl AccountStore {
         })
     }
 
-    fn load_accounts(connection: &SharedConnection) -> Result<BTreeMap<String, MajikKey>, BridgeError> {
+    fn load_accounts(
+        connection: &SharedConnection,
+    ) -> Result<BTreeMap<String, MajikKey>, BridgeError> {
         let guard = lock_connection(connection)?;
         let mut statement = guard
             .prepare("SELECT account_id, fingerprint, mjkey FROM accounts ORDER BY rowid")
@@ -181,18 +183,16 @@ impl AccountStore {
         // Prefer binary containers. This makes interrupted extension renames and old JSON
         // migrations deterministic; the database remains authoritative after a committed row.
         paths.sort_by(|left, right| {
-            let rank = |path: &Path| {
-                match path
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .as_str()
-                {
-                    "mjkey" => 0,
-                    "mjkkey" => 1,
-                    _ => 2,
-                }
+            let rank = |path: &Path| match path
+                .extension()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "mjkey" => 0,
+                "mjkkey" => 1,
+                _ => 2,
             };
             rank(left).cmp(&rank(right)).then_with(|| left.cmp(right))
         });
@@ -213,8 +213,7 @@ impl AccountStore {
                 .map_err(|_| account_database_error())?;
             let mut known = BTreeMap::new();
             for row in rows {
-                let (account_id, fingerprint, blob) =
-                    row.map_err(|_| account_database_error())?;
+                let (account_id, fingerprint, blob) = row.map_err(|_| account_database_error())?;
                 let mut account = MajikKey::from_mjkkey(&blob).map_err(|_| {
                     BridgeError::new(
                         "account_storage_invalid",
@@ -321,7 +320,10 @@ impl AccountStore {
                 })?;
                 continue;
             }
-            if identities.values().any(|existing_id| existing_id == &account_id) {
+            if identities
+                .values()
+                .any(|existing_id| existing_id == &account_id)
+            {
                 return Err(BridgeError::new(
                     "account_storage_invalid",
                     "The legacy account directory contains a duplicate account ID.",
@@ -351,7 +353,8 @@ impl AccountStore {
                         "The migrated MJKKEY account could not be verified after database storage.",
                     )
                 })?;
-                if verified.id() != account.id() || verified.fingerprint() != account.fingerprint() {
+                if verified.id() != account.id() || verified.fingerprint() != account.fingerprint()
+                {
                     return Err(BridgeError::new(
                         "account_storage_migration_failed",
                         "The migrated MJKKEY account did not retain its validated identity.",
@@ -942,7 +945,10 @@ impl AccountStore {
         let removed = {
             let guard = lock_connection(&self.connection)?;
             guard
-                .execute("DELETE FROM accounts WHERE fingerprint = ?1", params![fingerprint])
+                .execute(
+                    "DELETE FROM accounts WHERE fingerprint = ?1",
+                    params![fingerprint],
+                )
                 .map_err(|_| account_database_error())?
         };
         if removed != 1 {
@@ -967,8 +973,6 @@ impl AccountStore {
             account.lock();
         }
     }
-
-
 }
 
 fn account_file_name(fingerprint: &str, extension: &str) -> String {
@@ -1100,7 +1104,11 @@ mod tests {
         let summary = store.insert(account).expect("insert account");
         assert_eq!(summary["locked"], false);
         assert!(
-            store.accounts.get(&fingerprint).expect("live account").is_unlocked(),
+            store
+                .accounts
+                .get(&fingerprint)
+                .expect("live account")
+                .is_unlocked(),
             "persisting must not lock the live account"
         );
 
@@ -1139,7 +1147,10 @@ mod tests {
 
         let mut migrated =
             AccountStore::open(directory.path().to_path_buf()).expect("migrate legacy account");
-        assert!(!legacy_path.exists(), "legacy JSON removed after database commit");
+        assert!(
+            !legacy_path.exists(),
+            "legacy JSON removed after database commit"
+        );
         let stored: Vec<u8> = {
             let guard = lock_connection(&migrated.connection).expect("lock database");
             guard
@@ -1151,7 +1162,11 @@ mod tests {
                 .expect("read migrated MJKKEY blob")
         };
         assert!(stored.starts_with(b"MJKKEY"));
-        assert!(migrated.accounts.get(&fingerprint).expect("loaded account").is_locked());
+        assert!(migrated
+            .accounts
+            .get(&fingerprint)
+            .expect("loaded account")
+            .is_locked());
 
         let renamed = migrated
             .rename(&fingerprint, "Renamed signing key")
@@ -1162,7 +1177,11 @@ mod tests {
         let reloaded =
             AccountStore::open(directory.path().to_path_buf()).expect("reload renamed account");
         assert_eq!(reloaded.list()[0]["label"], "Renamed signing key");
-        assert!(reloaded.accounts.get(&fingerprint).expect("reloaded account").is_locked());
+        assert!(reloaded
+            .accounts
+            .get(&fingerprint)
+            .expect("reloaded account")
+            .is_locked());
     }
 
     #[test]
@@ -1179,7 +1198,11 @@ mod tests {
         let store =
             AccountStore::open(directory.path().to_path_buf()).expect("migrate legacy binary");
         assert!(!legacy_path.exists(), "legacy binary removed after database commit");
-        assert!(store.accounts.get(&fingerprint).expect("loaded account").is_locked());
+        assert!(store
+            .accounts
+            .get(&fingerprint)
+            .expect("loaded account")
+            .is_locked());
     }
 
     #[test]
@@ -1204,7 +1227,11 @@ mod tests {
             .unlock(&fingerprint, "test passphrase")
             .expect_err("session lockout blocks a correct passphrase");
         assert_eq!(error.code, "unlock_attempts_exhausted");
-        assert!(store.accounts.get(&fingerprint).expect("account").is_locked());
+        assert!(store
+            .accounts
+            .get(&fingerprint)
+            .expect("account")
+            .is_locked());
     }
 
     #[test]
