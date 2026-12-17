@@ -11,10 +11,9 @@ Set-StrictMode -Version Latest
 $RepositoryRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepositoryRoot
 
-$RuntimeInformation = [System.Runtime.InteropServices.RuntimeInformation]
-$HostOS = if ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+$HostOS = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
     "windows"
-} elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
+} elseif ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
     "linux"
 } elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::OSX)) {
     "macos"

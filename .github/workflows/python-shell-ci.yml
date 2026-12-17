@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile Python sources
-        run: python -m compileall -q extension/python tests/python tests/integration scripts/package_oxt.py
+        run: python -m compileall -q extension/python tests/python tests/integration scripts
       - name: Run shell tests
         run: python -c "import os, subprocess, sys; env = os.environ.copy(); env['PYTHONPATH'] = os.pathsep.join(['extension/python', 'scripts']); raise SystemExit(subprocess.call([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/python', '-v'], env=env))"
       - name: Validate extension XML

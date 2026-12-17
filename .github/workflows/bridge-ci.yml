@@ -7,6 +7,10 @@ on:
       - "docs/BRIDGE_PROTOCOL.md"
       - "docs/BUILDING_ON_WINDOWS.md"
       - "scripts/build-windows.ps1"
+      - "scripts/build-linux.ps1"
+      - "scripts/build-macos.ps1"
+      - "scripts/build-native.ps1"
+      - "scripts/build-final-oxt.ps1"
       - ".github/workflows/bridge-ci.yml"
   push:
     branches:
@@ -46,19 +50,28 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $scriptPath = Join-Path $env:GITHUB_WORKSPACE "scripts/build-windows.ps1"
-          $tokens = $null
-          $parseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-              $scriptPath,
-              [ref]$tokens,
-              [ref]$parseErrors
-          ) | Out-Null
-          if ($parseErrors.Count -gt 0) {
-              $parseErrors | ForEach-Object { Write-Error $_.Message }
-              exit 1
+          $scriptPaths = @(
+              "scripts/build-native.ps1",
+              "scripts/build-windows.ps1",
+              "scripts/build-linux.ps1",
+              "scripts/build-macos.ps1",
+              "scripts/build-final-oxt.ps1"
+          )
+          foreach ($relativePath in $scriptPaths) {
+              $scriptPath = Join-Path $env:GITHUB_WORKSPACE $relativePath
+              $tokens = $null
+              $parseErrors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                  $scriptPath,
+                  [ref]$tokens,
+                  [ref]$parseErrors
+              ) | Out-Null
+              if ($parseErrors.Count -gt 0) {
+                  $parseErrors | ForEach-Object { Write-Error ("{0}: {1}" -f $relativePath, $_.Message) }
+                  exit 1
+              }
           }
-          Write-Host "PowerShell build script syntax is valid."
+          Write-Host "All native and universal OXT PowerShell scripts parsed successfully."
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable

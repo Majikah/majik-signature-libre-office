@@ -27,9 +27,8 @@ function Invoke-Checked {
     }
 }
 
-$RuntimeInformation = [System.Runtime.InteropServices.RuntimeInformation]
-$CurrentArchitecture = $RuntimeInformation::OSArchitecture.ToString().ToLowerInvariant()
-$CurrentOS = if ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
+$CurrentArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$CurrentOS = if ([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) {
     "windows"
 } elseif ($RuntimeInformation::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)) {
     "linux"

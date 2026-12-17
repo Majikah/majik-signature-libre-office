@@ -42,6 +42,7 @@ const requiredFiles = [
   releaseAssets[0],
   path.join(outputDirectory, "SBOM.spdx.json"),
   path.join(outputDirectory, "SBOM_REPORT.md"),
+  releaseAssets[0] + ".sha256",
 ];
 for (const file of requiredFiles) {
   try {
@@ -147,7 +148,7 @@ try {
   }
 
   const signaturePath = path.join(outputDirectory, "MAJIK-SIGNATURE.mjksmap");
-  writeFileSync(signaturePath, Buffer.from(result.map.toMJKSMAPBytes()));
+  writeFileSync(signaturePath, Buffer.from(await result.mapBlob.arrayBuffer()));
   console.log("Generated release manifest, SHA256SUMS.txt, and MAJIK-SIGNATURE.mjksmap.");
 } finally {
   key?.lock();
