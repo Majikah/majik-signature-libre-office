@@ -1017,10 +1017,14 @@ fn derive_database_key() -> Result<Zeroizing<String>, BridgeError> {
             "The operating system could not provide a stable machine identifier for local database encryption.",
         )
     })?;
+    Ok(derive_database_key_from_machine_id(&machine_id))
+}
+
+fn derive_database_key_from_machine_id(machine_id: &str) -> Zeroizing<String> {
     let mut hasher = Sha256::new();
     hasher.update(DATABASE_KEY_DOMAIN);
     hasher.update(machine_id.as_bytes());
-    Ok(Zeroizing::new(hex::encode(hasher.finalize())))
+    Zeroizing::new(hex::encode(hasher.finalize()))
 }
 
 fn encode_account_mjkkey(account: &MajikKey) -> Result<Zeroizing<Vec<u8>>, BridgeError> {
@@ -1222,16 +1226,19 @@ mod tests {
 
     #[test]
     fn database_key_derivation_is_domain_separated_and_hex_encoded() {
-        let mut hasher = Sha256::new();
-        hasher.update(DATABASE_KEY_DOMAIN);
-        hasher.update(b"machine-id-test");
-        let expected = hex::encode(hasher.finalize());
-        assert_eq!(expected.len(), 64);
-        assert!(expected.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let first = derive_database_key_from_machine_id("machine-id-test");
+        let second = derive_database_key_from_machine_id("machine-id-test");
+        assert_eq!(first.as_str(), second.as_str());
+        assert_eq!(first.len(), 64);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_ne!(
-            expected,
+            first.as_str(),
             hex::encode(Sha256::digest(b"machine-id-test")),
             "the app-specific domain string must be included"
+        );
+        assert_ne!(
+            first.as_str(),
+            derive_database_key_from_machine_id("another-machine-id").as_str()
         );
     }
 }
