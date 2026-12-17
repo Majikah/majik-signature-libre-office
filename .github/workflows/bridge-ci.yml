@@ -11,6 +11,9 @@ on:
       - "scripts/build-macos.ps1"
       - "scripts/build-native.ps1"
       - "scripts/build-final-oxt.ps1"
+      - "docs/BUILDING_ON_LINUX.md"
+      - "docs/BUILDING_ON_MACOS.md"
+      - "docs/BUILDING_FINAL_OXT.md"
       - ".github/workflows/bridge-ci.yml"
   push:
     branches:
