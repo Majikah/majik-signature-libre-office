@@ -1060,6 +1060,35 @@ mod tests {
     }
 
     #[test]
+    fn migrates_legacy_contact_json_into_sqlcipher_before_removing_the_file() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let root = directory.path().join("contacts");
+        fs::create_dir_all(&root).expect("create legacy contact directory");
+        let contact = sample_contact("legacy-alice", "legacy-alice-fingerprint");
+        let json = serde_json::to_vec(&contact.to_json().expect("serialize legacy contact"))
+            .expect("encode legacy contact");
+        let legacy_path = contact_path(&root, contact.fingerprint());
+        fs::write(&legacy_path, json).expect("write legacy contact JSON");
+
+        let store = ContactStore::open(root.clone()).expect("migrate legacy contact");
+        assert!(!legacy_path.exists(), "legacy JSON removed after database commit");
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.list()[0]["id"], "legacy-alice");
+
+        let stored: String = {
+            let guard = lock_connection(&store.connection).expect("lock database");
+            guard
+                .query_row(
+                    "SELECT json FROM contacts WHERE id = ?1",
+                    params!["legacy-alice"],
+                    |row| row.get(0),
+                )
+                .expect("read migrated contact row")
+        };
+        assert!(stored.contains("\"schemaVersion\": 2"));
+    }
+
+    #[test]
     fn public_key_search_returns_only_matching_contact_ids() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let root = directory.path().join("contacts");
