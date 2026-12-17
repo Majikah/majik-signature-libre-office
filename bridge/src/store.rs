@@ -1334,6 +1334,9 @@ fn account_database_error() -> BridgeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use majik_contact::{
+        ContactPublicKeyEntry, MajikContact, MajikContactDataV2, MajikContactMeta,
+    };
     use majik_key::MajikKeyCreateOptions;
 
     const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -1563,6 +1566,68 @@ mod tests {
             .export_data("keys", archive_path.to_str().expect("UTF-8 archive path"))
             .expect_err("existing export destination must never be overwritten");
         assert_eq!(error.code, "export_destination_exists");
+    }
+
+    #[test]
+    fn bulk_contact_export_writes_normalized_contact_json() {
+        let directory = tempfile::tempdir().expect("temporary account directory");
+        let mut store = AccountStore::open(directory.path().to_path_buf()).expect("open store");
+        let contact = MajikContact::new_v2(MajikContactDataV2 {
+            id: "external-contact".to_owned(),
+            fingerprint: "external-fingerprint".to_owned(),
+            keys: vec![
+                ContactPublicKeyEntry {
+                    id: "classic:ed25519".to_owned(),
+                    public_key: vec![7; 32],
+                },
+                ContactPublicKeyEntry {
+                    id: "pq:ml-dsa-87".to_owned(),
+                    public_key: vec![8; 2592],
+                },
+            ],
+            meta: Some(MajikContactMeta {
+                label: Some("External signer".to_owned()),
+                ..Default::default()
+            }),
+            majikah_registered: None,
+        })
+        .expect("create sample contact");
+        let contact_json = serde_json::to_vec(&contact.to_json().expect("serialize contact"))
+            .expect("encode contact JSON");
+        store
+            .import_contact(&contact_json)
+            .expect("import sample contact");
+
+        let archive_path = directory.path().join("contacts-only.zip");
+        let result = store
+            .export_data("contacts", archive_path.to_str().expect("UTF-8 archive path"))
+            .expect("export contacts");
+        assert_eq!(result["accounts_exported"], 0);
+        assert_eq!(result["contacts_exported"], 1);
+
+        let file = File::open(&archive_path).expect("open archive");
+        let mut archive = ZipArchive::new(file).expect("parse ZIP");
+        let mut manifest_file = archive.by_name("manifest.json").expect("manifest");
+        let mut manifest_text = String::new();
+        manifest_file
+            .read_to_string(&mut manifest_text)
+            .expect("read manifest");
+        let manifest: Value = serde_json::from_str(&manifest_text).expect("parse manifest");
+        assert_eq!(manifest["contacts"].as_array().expect("contacts").len(), 1);
+        let entry_name = manifest["contacts"][0]["file"]
+            .as_str()
+            .expect("contact entry name")
+            .to_owned();
+        drop(manifest_file);
+
+        let mut contact_file = archive.by_name(&entry_name).expect("contact JSON entry");
+        let mut exported_json = String::new();
+        contact_file
+            .read_to_string(&mut exported_json)
+            .expect("read contact JSON");
+        let exported: Value = serde_json::from_str(&exported_json).expect("parse contact JSON");
+        assert_eq!(exported["id"], "external-contact");
+        assert_eq!(exported["fingerprint"], "external-fingerprint");
     }
 
     #[test]
