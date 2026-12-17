@@ -28,6 +28,8 @@ class PackageOxtTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.extension = self.root / "extension"
         self.extension.mkdir()
+        self.project_license = "Apache License, Version 2.0\\nSynthetic packaging test license.\\n"
+        _write(self.root / "LICENSE", self.project_license)
         _write(
             self.extension / "description.xml",
             '<description xmlns="{}" xmlns:xlink="http://www.w3.org/1999/xlink"><identifier value="org.majikah.signature.libreoffice"/><version value="0.1.0"/><extension-description><src lang="en" xlink:href="description/desc_en.txt"/></extension-description></description>'.format(DESCRIPTION_NS),
@@ -92,6 +94,25 @@ class PackageOxtTests(unittest.TestCase):
                 "application/vnd.sun.star.executable",
             )
             self.assertEqual(archive.namelist()[0], "META-INF/manifest.xml")
+            self.assertEqual(archive.read("LICENSE").decode("utf-8"), self.project_license)
+            manifest_license_entries = [
+                item for item in manifest_root.findall(
+                    "{{{}}}file-entry".format(MANIFEST_NS)
+                )
+                if item.get("{{{}}}full-path".format(MANIFEST_NS)) == "LICENSE"
+            ]
+            self.assertEqual(len(manifest_license_entries), 1)
+            self.assertEqual(
+                manifest_license_entries[0].get("{{{}}}media-type".format(MANIFEST_NS)),
+                "text/plain",
+            )
+
+    def test_packaging_requires_the_repository_project_license(self):
+        (self.root / "LICENSE").unlink()
+        with self.assertRaisesRegex(PackageError, "repository-level LICENSE file is missing"):
+            build_package(
+                self.extension, self.bridge, "linux-x86_64", self.package
+            )
 
     def test_copies_repository_level_logo_into_oxt_and_registers_png(self):
         logo = self.root / "assets" / "icon.png"
