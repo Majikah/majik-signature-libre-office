@@ -94,7 +94,7 @@ class PackageOxtTests(unittest.TestCase):
                 "application/vnd.sun.star.executable",
             )
             self.assertEqual(archive.namelist()[0], "META-INF/manifest.xml")
-            self.assertEqual(archive.read("LICENSE").decode("utf-8"), self.project_license)
+            self.assertEqual(archive.read("LICENSE"), (self.root / "LICENSE").read_bytes())
             manifest_license_entries = [
                 item for item in manifest_root.findall(
                     "{{{}}}file-entry".format(MANIFEST_NS)
