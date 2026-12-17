@@ -906,4 +906,36 @@ mod tests {
             _ => panic!("expected revision-history operation"),
         }
     }
+
+    #[test]
+    fn sensitive_response_values_are_zeroized_recursively_before_drop() {
+        let mut response = json!({
+            "mnemonic": "synthetic recovery phrase sentinel",
+            "nested": {
+                "passphrase": "synthetic passphrase sentinel",
+                "items": ["synthetic export sentinel", 7]
+            },
+            "non_secret_flag": true
+        });
+
+        zeroize_json_value(&mut response);
+
+        assert_eq!(response["mnemonic"], "");
+        assert_eq!(response["nested"]["passphrase"], "");
+        assert_eq!(response["nested"]["items"][0], "");
+        assert_eq!(response["nested"]["items"][1], 7);
+        assert_eq!(response["non_secret_flag"], true);
+    }
+
+    #[test]
+    fn secret_fields_reject_non_string_json_values() {
+        let number: Result<SecretString, _> = serde_json::from_str("123");
+        let boolean: Result<SecretString, _> = serde_json::from_str("true");
+        let array: Result<SecretString, _> = serde_json::from_str(r#"["phrase"]"#);
+
+        assert!(number.is_err());
+        assert!(boolean.is_err());
+        assert!(array.is_err());
+    }
+
 }
