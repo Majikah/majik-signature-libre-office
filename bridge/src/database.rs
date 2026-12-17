@@ -198,3 +198,53 @@ fn database_error() -> BridgeError {
         "The encrypted local database could not be created, opened, or updated safely.",
     )
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn database_pages_are_encrypted_and_the_wrong_key_fails_closed() {
+        let directory = tempfile::tempdir().expect("temporary database directory");
+        let path = database_path(directory.path());
+        let key = "1a".repeat(32);
+        let connection = open_sqlcipher(&path, &key).expect("open encrypted database");
+        {
+            let guard = lock_connection(&connection).expect("lock database");
+            guard
+                .execute(
+                    "INSERT INTO app_state (key, value) VALUES ('sentinel', 'not plaintext')",
+                    [],
+                )
+                .expect("write sentinel");
+        }
+        drop(connection);
+
+        let bytes = fs::read(&path).expect("read encrypted database bytes");
+        assert!(!bytes.starts_with(b"SQLite format 3\0"));
+        assert!(!bytes
+            .windows(b"not plaintext".len())
+            .any(|window| window == b"not plaintext"));
+
+        assert!(
+            open_sqlcipher(&path, &"2b".repeat(32)).is_err(),
+            "a different machine key must not open the existing database"
+        );
+    }
+
+    #[test]
+    fn rejects_symlink_database_paths() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            let directory = tempfile::tempdir().expect("temporary database directory");
+            let target = directory.path().join("target.sqlite3");
+            fs::write(&target, b"not a database").expect("create target");
+            let link = directory.path().join(DATABASE_FILE_NAME);
+            symlink(&target, &link).expect("create symlink");
+            assert!(open_sqlcipher(&link, &"3c".repeat(32)).is_err());
+        }
+    }
+}
