@@ -2024,7 +2024,16 @@ fn resolve_expected_signer(
 mod tests {
     use super::*;
     use majik_key::{MajikKeyCreateOptions, MnemonicLanguage};
-    use majik_signature::{EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options};
+    use majik_signature::{
+        EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options, DEFAULT_SIGNATURE_ALGORITHMS,
+    };
+
+    fn default_signature_algorithms() -> Vec<String> {
+        DEFAULT_SIGNATURE_ALGORITHMS
+            .iter()
+            .map(|algorithm| algorithm.to_string())
+            .collect()
+    }
 
     fn ready_key() -> MajikKey {
         let mnemonic =
@@ -2096,6 +2105,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2164,6 +2174,7 @@ mod tests {
                     &issuer,
                     false,
                     &allowlist,
+                    &default_signature_algorithms(),
                     Some("2027-01-15T12:00:00.000Z"),
                     None,
                 )
@@ -2346,6 +2357,7 @@ mod tests {
                     &issuer,
                     false,
                     &allowlist,
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2377,6 +2389,7 @@ mod tests {
             &key,
             false,
             &[],
+            &default_signature_algorithms(),
             None,
             None,
         )
@@ -2406,6 +2419,7 @@ mod tests {
             &key,
             false,
             &[],
+            &default_signature_algorithms(),
             None,
             None,
         )
@@ -2431,6 +2445,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2495,6 +2510,7 @@ mod tests {
                     &signer_key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2709,6 +2725,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2821,6 +2838,7 @@ mod tests {
                     &issuer,
                     false,
                     &allowlist,
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
