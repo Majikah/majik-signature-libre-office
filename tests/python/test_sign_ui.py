@@ -460,19 +460,21 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertIn("format_file_size(file_size)", source)
         self.assertIn("horizontal_padding=10", source)
 
-    def test_configure_step_reserves_expiration_area_when_disabled(self):
+    def test_preset_profile_hides_optional_algorithm_controls_and_compacts_expiration_area(self):
         geometry = sign_wizard_page_geometry(1, configure_state={"expiration_enabled": False})
         bounds = geometry["content_bounds"]
         self.assertIn("signature_profile", bounds)
         self.assertIn("custom_profile", bounds)
-        self.assertIn("classical_algorithms", bounds)
-        self.assertIn("post_quantum_algorithms", bounds)
+        self.assertNotIn("classical_algorithms", bounds)
+        self.assertNotIn("post_quantum_algorithms", bounds)
+        self.assertNotIn("core_profile_note", bounds)
         self.assertIn("expiry_preset", bounds)
         self.assertIn("expiry_hint", bounds)
         self.assertNotIn("custom_expiry_date", bounds)
         list_bottom = bounds["available_contacts"][1] + bounds["available_contacts"][3]
         manage_top = bounds["manage_expected"][1]
         self.assertGreaterEqual(manage_top - list_bottom, 6)
+        self.assertEqual(geometry["contacts_top"], 187)
         self.assertEqual(geometry["height"], 477)
 
 
