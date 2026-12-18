@@ -585,11 +585,12 @@ class WizardShell:
     LibreOffice's full model re-layout on every step transition.
     """
 
-    def __init__(self, dialog, toolkit, parent, layout_scale=1.0):
+    def __init__(self, dialog, toolkit, parent, layout_scale=1.0, padding=8):
         self.dialog = dialog
         self.toolkit = toolkit
         self.parent = parent
         self.layout_scale = max(0.1, min(1.0, float(layout_scale or 1.0)))
+        self.padding = max(0, int(padding))
         self._last_size = None
         # The dialog is already peer-backed when WizardShell is created. Remember
         # its live size so the first page render does not issue a redundant resize.
@@ -602,12 +603,50 @@ class WizardShell:
         except Exception:
             pass
 
+    def _padded_control_bounds(self, width, control_bounds):
+        """Inset footer controls from the shell edges without changing their vertical layout."""
+        bounds = {
+            name: tuple(int(value) for value in control_bounds[name])
+            for name in (control_bounds or {})
+        }
+        padding = min(self.padding, max(0, int(width) // 8))
+        if not padding or not bounds:
+            return bounds
+
+        left_edge = any(
+            x < int(width) // 2 and x <= padding * 2
+            for x, _y, _control_width, _control_height in bounds.values()
+        )
+        right_edge = any(
+            x >= int(width) // 2
+            and int(width) - (x + control_width) <= padding * 2
+            for x, _y, control_width, _control_height in bounds.values()
+        )
+
+        padded = {}
+        for name, (x, y, control_width, control_height) in bounds.items():
+            left_margin = x
+            right_margin = int(width) - (x + control_width)
+            if left_margin <= padding * 2 and right_margin <= padding * 2:
+                # Full-width footer messages receive an inset on both sides.
+                x += padding
+                control_width = max(1, control_width - padding * 2)
+            elif x < int(width) // 2 and left_edge:
+                # Keep the left action (Back) aligned with the padded content edge.
+                x += padding
+            elif x >= int(width) // 2 and right_edge:
+                # Move the complete right-hand action group inward together.
+                x -= padding
+            padded[name] = (x, y, control_width, control_height)
+        return padded
+
     def set_page_geometry(self, width, height, control_bounds=None):
         width = max(1, int(width))
         height = max(1, int(height))
+        padded_bounds = self._padded_control_bounds(width, control_bounds or {})
         _resize_dialog(
             self.dialog, self.toolkit, self.parent,
-            width, height, self.layout_scale, control_bounds or {},
+            width, height, self.layout_scale, padded_bounds,
             resize_window=False,
         )
         scaled_width = max(1, int(round(width * self.layout_scale)))
