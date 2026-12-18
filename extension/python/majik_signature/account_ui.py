@@ -1140,7 +1140,7 @@ def _import_account(context, frame, client, force_manual=False):
         12, 166, 576, 20, color=MUTED_INK,
     )
     algorithm_controls, algorithm_heading_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
-        model, algorithms, x=12, y=194, column_width=288, row_height=18
+        model, algorithms, x=12, y=190, column_width=192, row_height=12, columns=3
     )
     add_description(
         model, "keys_note",
