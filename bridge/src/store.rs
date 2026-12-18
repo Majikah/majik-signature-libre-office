@@ -26,7 +26,7 @@ use crate::{
     BridgeError,
 };
 use majik_signature::{
-    protocol::v2::ExpectedSignerV2, SignatureHandlerRegistry, MajikSignature,
+    protocol::v2::ExpectedSignerV2, MajikSignature, SignatureHandlerRegistry,
     DEFAULT_SIGNATURE_ALGORITHMS,
 };
 
