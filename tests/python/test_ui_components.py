@@ -70,6 +70,26 @@ class WizardShellResizeTests(unittest.TestCase):
         center.assert_not_called()
 
 
+    def test_footer_controls_are_inset_from_wizard_shell_edges(self):
+        shell = ui_components.WizardShell(
+            self.FakeDialog(), object(), None, 1.0, padding=8
+        )
+        bounds = shell._padded_control_bounds(
+            600,
+            {
+                "back": (12, 100, 78, 22),
+                "next": (426, 100, 88, 22),
+                "cancel": (526, 100, 62, 22),
+                "wizard_error": (12, 70, 576, 26),
+            },
+        )
+
+        self.assertEqual(bounds["back"], (20, 100, 78, 22))
+        self.assertEqual(bounds["next"], (418, 100, 88, 22))
+        self.assertEqual(bounds["cancel"], (518, 100, 62, 22))
+        self.assertEqual(bounds["wizard_error"], (20, 70, 560, 26))
+
+
 class SharedUiComponentTests(unittest.TestCase):
     def test_list_selector_caps_its_viewport_and_keeps_all_rows(self):
         model = mock.Mock()
