@@ -1087,7 +1087,7 @@ def _import_account(context, frame, client, force_manual=False):
         "The account's core keys are always included. Only signature algorithms are offered here; ML-KEM and Web3 wallet options are not selectable.",
         12, 166, 576, 20, color=MUTED_INK,
     )
-    algorithm_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
+    algorithm_controls, algorithm_heading_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
         model, algorithms, x=12, y=194, column_width=288, row_height=18
     )
     add_description(
@@ -1123,7 +1123,7 @@ def _import_account(context, frame, client, force_manual=False):
     )
 
     add_description(model, "wizard_error", "", 12, 263, 576, 30, color=BRAND_ORANGE)
-    add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=False)
+    add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=True)
     add_button(model, "next", "Continue", 426, 310, 88, 22, variant="primary")
     add_button(model, "finish", "Import key", 416, 310, 98, 22, variant="primary", default=True)
     add_button(model, "cancel", "Cancel", 526, 310, 62, 22, variant="secondary")
@@ -1141,7 +1141,7 @@ def _import_account(context, frame, client, force_manual=False):
         "action": "cancel",
     }
     listeners = []
-    custom_controls = tuple(algorithm_controls.values())
+    custom_controls = tuple(algorithm_controls.values()) + algorithm_heading_controls
     page_controls = {
         0: (
             "source_intro", "source_mode_title", "source_mode", "choose_file",
@@ -1202,7 +1202,7 @@ def _import_account(context, frame, client, force_manual=False):
         profile_id = selected_profile_id()
         custom = profile_id == "custom"
         for control_name in custom_controls:
-            dialog.getControl(control_name).setVisible(state["page"] == 1 and custom)
+            dialog.getControl(control_name).setVisible(show_custom)
         if custom:
             dialog.getControl("profile_description").setText(
                 "Select optional post-quantum signatures. The account's core signing algorithms remain included."
@@ -1210,7 +1210,7 @@ def _import_account(context, frame, client, force_manual=False):
         else:
             profile = next((item for item in profiles if item.get("id") == profile_id), profiles[0])
             dialog.getControl("profile_description").setText(str(profile.get("description") or ""))
-        dialog.getControl("keys_note").setVisible(state["page"] == 1 and custom)
+        dialog.getControl("keys_note").setVisible(show_custom)
 
     def update_page():
         page = state["page"]
