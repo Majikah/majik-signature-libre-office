@@ -607,7 +607,7 @@ def _create_account(context, frame, client):
     add_description(
         model, "keys_note",
         "Custom choices are combined with the two core signing algorithms. ML-KEM and Web3 wallet options are not selectable.",
-        12, min(algorithms_bottom + 2, 422), 576, 28,
+        12, algorithms_bottom + 2, 576, 28,
     )
 
     add_description(
@@ -730,6 +730,7 @@ def _create_account(context, frame, client):
             language=selected_language(),
         )
         mnemonic = str(generated.get("mnemonic") or "").strip()
+        generated.clear()
         if len(mnemonic.split()) != selected_word_count():
             raise BridgeError(
                 "invalid_mnemonic_response",
@@ -886,6 +887,8 @@ def _create_account(context, frame, client):
         ]
         if not mnemonic or not verify_word_challenge(words, positions, answers):
             show_error("The recovery words do not match. Check each requested position and try again.")
+            words.clear()
+            answers.clear()
             return
         passphrase = dialog.getControl("passphrase").getText()
         label = dialog.getControl("label").getText().strip()
@@ -912,6 +915,8 @@ def _create_account(context, frame, client):
             show_error(error.message)
         finally:
             passphrase = ""
+            mnemonic = ""
+            words.clear()
             answers.clear()
 
     callbacks = {
@@ -1079,7 +1084,7 @@ def _import_account(context, frame, client, force_manual=False):
     add_description(
         model, "keys_note",
         "Custom choices are added to the core key set. Existing encrypted account files are imported without rebuilding their key material.",
-        12, min(algorithms_bottom + 2, 422), 576, 28,
+        12, algorithms_bottom + 2, 576, 28,
     )
 
     add_description(
@@ -1391,6 +1396,9 @@ def _import_account(context, frame, client, force_manual=False):
                 dialog.getControl(name).setText("")
             except Exception:
                 pass
+        mnemonic = ""
+        passphrase = ""
+        encoded = ""
         state["mnemonic"] = ""
         data = state.get("data")
         if data is not None:
