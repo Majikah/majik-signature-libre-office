@@ -150,7 +150,9 @@ This extension is an integration adapter around the existing Majik cryptographic
 Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
 
 **Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+
 **GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+
 **Project Repository**: [https://github.com/Majikah/majik-signature-libre-office](https://github.com/Majikah/majik-signature-libre-office)
 
 ---
