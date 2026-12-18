@@ -1247,6 +1247,18 @@ def open_sign_wizard(
             for contact in contacts
             if str(contact.get("id") or "") in expected_ids
         ]
+        signing_algorithms = selected_signing_algorithms()
+        if not append_existing:
+            if not signing_algorithms:
+                raise ValueError("Choose at least one signing algorithm.")
+            if not any(item.startswith("pq:") for item in signing_algorithms):
+                raise ValueError("A signing profile must include at least one post-quantum signature algorithm.")
+        state["signature_algorithms"] = signing_algorithms
+        state["signature_profile"] = (
+            "existing-envelope" if append_existing else
+            ("custom" if int(dialog.getControl("custom_profile").getState()) == 1
+             else str(selected_profile_record().get("id") or ""))
+        )
         state["expected_contact_ids"] = expected_ids
         state["valid_until"] = expiry
         state["existing_sidecar_path"] = (
@@ -1263,12 +1275,25 @@ def open_sign_wizard(
             if append_existing
             else ("\n".join("•  " + label for label in labels) or "No additional expected signers (open signer policy).")
         )
+        selected_names = [
+            str(algorithm_by_id.get(item, {}).get("name") or item)
+            for item in signing_algorithms
+        ]
+        if append_existing:
+            profile_display = "Existing envelope profile (unchanged)"
+        elif state["signature_profile"] == "custom":
+            profile_display = "Custom · " + " + ".join(selected_names)
+        else:
+            profile_display = "{} · {}".format(
+                selected_profile_record().get("label") or "Signature profile",
+                " + ".join(selected_names),
+            )
         review_values = {
             "account": "{}  ·  {}".format(
                 account.get("label") or "Majik Key",
                 str(account.get("fingerprint") or "")[:24],
             ),
-            "profile": "Ed25519 + ML-DSA-87",
+            "profile": profile_display,
             "output": "Detached .mjksig sidecar next to a Signed_ file copy",
             "expiration": expiry_display,
             "expected_signers": signer_display,
@@ -1293,6 +1318,9 @@ def open_sign_wizard(
         )
 
     configure_controls = (
+        "profile_label", "signature_profile", "custom_profile", "profile_description",
+        "classical_algorithms_label", "post_quantum_algorithms_label",
+        "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
         "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_time_label",
         "custom_expiry_date", "custom_expiry_hour", "custom_expiry_minute",
         "custom_expiry_meridiem", "expiry_hint", "contact_label",
@@ -1348,6 +1376,20 @@ def open_sign_wizard(
         update_expiry_controls()
         if page == 1:
             append_existing = continuing_existing()
+            update_profile_selection()
+            profile_controls = (
+                "profile_label", "signature_profile", "custom_profile",
+                "profile_description", "classical_algorithms_label",
+                "post_quantum_algorithms_label", "classical_algorithms",
+                "post_quantum_algorithms", "core_profile_note",
+            )
+            for name in profile_controls:
+                dialog.getControl(name).setVisible(not append_existing and (
+                    name not in (
+                        "classical_algorithms_label", "post_quantum_algorithms_label",
+                        "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
+                    ) or int(dialog.getControl("custom_profile").getState()) == 1
+                ))
             contact_controls = (
                 "contact_label", "contact_search_label", "contact_search",
                 "available_label", "selected_label", "available_contacts",
