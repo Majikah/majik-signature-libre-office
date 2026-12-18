@@ -900,6 +900,43 @@ mod tests {
     }
 
     #[test]
+    fn account_provisioning_accepts_supported_signatures_and_rejects_kem_or_web3() {
+        assert_eq!(
+            resolve_optional_signing_keys(&["pq:ml-dsa-65".to_owned()])
+                .expect("supported post-quantum signature key"),
+            vec![KeyId::MlDsa65]
+        );
+        assert_eq!(
+            resolve_optional_signing_keys(&["pq:ml-kem-768".to_owned()])
+                .expect_err("ML-KEM is an encryption key, not a signature algorithm")
+                .code,
+            "unsupported_signing_key"
+        );
+        assert_eq!(
+            resolve_optional_signing_keys(&["web3:eth".to_owned()])
+                .expect_err("Web3 wallet keys are not signing-algorithm choices")
+                .code,
+            "unsupported_signing_key"
+        );
+    }
+
+    #[test]
+    fn capability_signing_catalog_contains_only_registered_signature_algorithms() {
+        let catalog = capabilities();
+        let algorithms = catalog["supported_signing_algorithms"]
+            .as_array()
+            .expect("signing algorithm catalog");
+        assert!(!algorithms.is_empty());
+        for algorithm in algorithms {
+            let id = algorithm["id"].as_str().expect("algorithm ID");
+            assert!(id.starts_with("classic:") || id.starts_with("pq:"));
+            assert!(SignatureHandlerRegistry::get(id).is_some());
+            assert!(!id.contains("ml-kem"));
+        }
+        assert!(algorithms.iter().all(|item| item["family"] != "web3"));
+    }
+
+    #[test]
     fn direct_recovery_phrase_must_have_twelve_or_twenty_four_words() {
         assert!(validate_recovery_word_count("word ".repeat(12).trim()).is_ok());
         assert!(validate_recovery_word_count("word ".repeat(24).trim()).is_ok());
