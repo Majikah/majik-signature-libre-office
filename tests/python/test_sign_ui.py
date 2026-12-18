@@ -78,8 +78,13 @@ class SignWizardConfigurationTests(unittest.TestCase):
                 "custom_expiry": False,
             },
         )
-        self.assertEqual(geometry["contacts_top"], 156)
-        self.assertEqual(geometry["content_bounds"]["available_contacts"][1], 250)
+        self.assertEqual(geometry["contacts_top"], 368)
+        bounds = geometry["content_bounds"]
+        self.assertEqual(bounds["available_contacts"][1], 440)
+        self.assertGreater(
+            bounds["contact_label"][1],
+            bounds["expiry_hint"][1] + bounds["expiry_hint"][3],
+        )
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
         components_source = (PYTHON_ROOT / "majik_signature" / "ui_components.py").read_text(encoding="utf-8")
         self.assertIn("wizard_shell.set_page_geometry(", source)
