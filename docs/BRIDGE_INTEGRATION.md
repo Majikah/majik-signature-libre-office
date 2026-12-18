@@ -32,12 +32,12 @@ The UNO client uses protocol version 1. It performs a capability handshake when 
 | --- | --- |
 | Open Home/dashboard | capabilities, account_list |
 | Refresh account manager | account_list |
-| Create new key | mnemonic_generate, account_create, account_select |
+| Create new key | capabilities, mnemonic_generate, account_create, account_select |
 | Restore phrase | account_create, account_select |
 | Import file | account_import; prompt for a new passphrase only for recovery sources |
 | Select account | account_select, account_readiness |
 | Unlock / lock | account_unlock / account_lock |
-| Sign new document | sign_document_detached |
+| Sign new document | sign_document_detached with the selected `signature_algorithms` |
 | Continue existing envelope | inspect_document_detached, sign_document_detached with existing_sidecar_path |
 | Seal completed envelope | inspect_document_detached, seal_document_detached |
 | Verify document | verify_document_detached |
@@ -46,9 +46,11 @@ The UNO client uses protocol version 1. It performs a capability handshake when 
 | Export data, selected key, or selected contact | data_export, account_export, contact_export |
 | LibreOffice Python shutdown | shutdown |
 
-Newly generated phrases are shown transiently in a read-only field. The UI selects three random word positions and requires confirmation before account creation. It supports 12- and 24-word phrase lengths.
+The create wizard follows **Account Setup → Signing Keys → Recovery Phrase → Confirm**. It supports 12- and 24-word phrases and the mnemonic languages reported by the bridge. Ed25519 and ML-DSA-87 are always included; preset and Custom selections provision additional supported signing keys. Newly generated phrases are shown transiently in a read-only field, and three randomly selected word positions must be confirmed before account creation.
 
 Import classification is handled by Rust using magic bytes and validated JSON schema, not filename suffix. Recovery backups require a new vault passphrase; encrypted account JSON and MJKKEY are imported locked and use their existing passphrase at unlock. Majik Key recovery PNG and ZIP archives containing PNG remain unsupported until the Rust codec can validate cross-language consistency. Majik Contact card PNG is a different format and is supported.
+
+For a new signature, the UI passes the selected profile's algorithm IDs in `signature_algorithms`. The bridge resolves each ID through the Majik Key supported-key catalog and Majik Signature handler registry, checks that the selected account is unlocked and contains the required private keys, and rejects unsupported signing identifiers. Contacts are filtered against the complete selected algorithm set. A continued envelope keeps its original algorithms and expected-signer policy.
 
 ## Secret-handling boundary
 

@@ -1,66 +1,81 @@
 # Security Policy
 
-Majik Signature for LibreOffice handles documents, signing keys, detached signature artifacts, and native process execution. Security is a core project requirement.
+Majik Signature for LibreOffice handles documents, signing keys, recovery material, contact identities, detached signature artifacts, and native process execution. Security issues should be reported privately.
 
 ## Reporting a vulnerability
 
-Please do not publish exploitable vulnerability details in a public issue.
+Do not publish exploitable vulnerability details in a public issue.
 
-Use GitHub's private vulnerability reporting for this repository when it is enabled. Otherwise, contact the repository maintainer through a private channel listed on the Majikah organization or project website. Include affected versions, impact, reproduction steps, and any relevant logs after removing sensitive data.
+Use GitHub's private vulnerability reporting for this repository when enabled. Otherwise, contact the maintainer through a private channel listed by Majikah or the project website. Include affected versions, impact, reproduction steps, and relevant logs after removing sensitive data.
 
-## Sensitive data rules
+## Sensitive-data rules
 
 - Never commit recovery phrases, private Majik Key backups, passphrases, tokens, or real customer documents.
 - Never place secrets in process arguments, environment variables, UNO configuration, logs, telemetry, or document metadata.
-- Never create persistent plaintext key exports or unprotected temporary copies.
-- Avoid logging document contents, private-key material, passphrases, or full sensitive filesystem paths.
-- Use synthetic test keys and documents only.
+- Do not create persistent plaintext key exports or unprotected temporary copies as part of normal operation.
+- Avoid logging document contents, private-key material, passphrases, encoded import payloads, or sensitive absolute paths.
+- Use synthetic keys, contacts, and documents in tests.
 
+## Key provisioning and recovery
 
-## Recovery material and backup imports
+- Direct mnemonic phrases and mnemonic backup JSON are recovery credentials. Anyone who obtains them can recover the account.
+- Keep recovery words transient and clear temporary buffers after use where the runtime permits.
+- Distinguish plaintext mnemonic backup JSON from encrypted account JSON by validated schema, not filename suffix.
+- Treat MJKKEY and encrypted account JSON as untrusted input. Parsing does not authenticate the source or prove ownership; unlock with the existing account passphrase.
+- Bound ZIP parsing and decompression. Reject duplicate/conflicting entries and ZIPs containing PNG until the MajikByte PNG codec and matching/mismatching JSON/PNG validation are available.
+- Majik Contact PNG cards are a separate public-identity format and must still pass strict contact-card validation.
+- Never claim Majik Key PNG account-recovery support until the Rust codec has cross-language interoperability tests.
 
-- Treat direct mnemonic phrases, PNG/JSON/ZIP recovery backups, and any parsed recovery payload as credentials that grant control of the account.
-- Never persist or log recovery words. Clear temporary buffers after derivation/import as far as the runtime permits.
-- Distinguish plaintext mnemonic backup JSON from encrypted account JSON by validated schema, not file extension.
-- Load .mjkkey and encrypted account JSON as untrusted input; parsing does not prove the source or authenticate its owner. Require the existing passphrase to unlock.
-- Bound ZIP parsing and decompression; reject duplicate/conflicting entries and JSON/PNG identity mismatches.
-- Do not claim Rust PNG support until a compatible MajikByte PngCodec has passed TypeScript/Rust interoperability tests.
+## Local SQLCipher database
 
-## Local encrypted database
+- Open SQLCipher and apply the key before any schema query. A wrong key or corrupt database must fail closed; never fall back to plaintext SQLite.
+- Account rows contain canonical passphrase-protected MJKKEY binary data. Do not persist plaintext mnemonics, passphrases, decrypted private keys, or plaintext account JSON.
+- Contacts are public-only but their metadata and public-key records remain inside the encrypted database.
+- Store accounts, contacts, and application state in the same bridge-owned SQLCipher database.
+- The database key is derived from the OS machine identifier using SHA-256 and an application-specific domain string. A machine identifier is not a secret; this is machine-bound encryption, not protection from a local attacker who can read that ID.
+- A machine-ID change can make the database inaccessible. Do not silently derive a new key over an existing database or fall back to plaintext.
+- An OS credential-store-backed random database key is not yet implemented.
+- On migration, validate source records, commit and read back the encrypted row, then remove the source. Migration must be restart-safe.
+- POSIX database directories/files use restrictive permissions. On Windows, database files inherit the user-local directory ACL; do not claim custom Windows ACL management.
+- Row removal and secure-delete do not promise forensic erasure from WAL files, snapshots, backups, filesystem journals, or SSD wear-leveling.
 
-- The bridge must open SQLCipher and apply the key before running any schema query. A wrong key or corrupt database must fail closed; never fall back to plaintext SQLite.
-- Account rows contain canonical passphrase-encrypted MJKKEY binary data. Do not persist `MajikKeyJSON`, plaintext mnemonics, passphrases, or decrypted private-key material in database columns.
-- Contacts are public-only, but their metadata and public-key records must still remain inside the encrypted database.
-- Standalone MJKKEY exports must retain the account passphrase protection. Lock the in-memory account before serialization.
-- Bulk ZIP exports are not password-encrypted. Include only passphrase-encrypted MJKKEY files for accounts and normalized public contact JSON; tell users that contact details are included and protect the archive accordingly.
-- Write exports to a same-directory private temporary file and commit without overwriting an existing destination. Reject unsafe destination paths and enforce an aggregate export-size limit.
-- The database key is currently derived from the OS machine identifier using SHA-256 and an application-specific domain string. A machine identifier is not a secret and this derivation is not equivalent to a random key protected by the OS credential store. Do not describe it as protection against a local attacker who can read the machine ID.
-- The machine-bound key makes the database dependent on the OS-provided machine identifier. If it changes, the database may become inaccessible; do not silently replace the key or create a new empty database over the existing one.
-- Keep the database and WAL in the user-local application-data directory with restrictive filesystem permissions. Deleting a row or enabling secure-delete does not promise forensic erasure from snapshots, backups, filesystem journals, or SSD wear-leveling.
-- Keep legacy migration restart-safe: validate source records, commit and read back the encrypted database row, then remove the source. Never delete source data before successful database verification.
+## Export handling
 
-## Cryptographic trust
+- A standalone `.mjkkey` export retains the account's existing passphrase protection.
+- Bulk ZIP export supports all data, keys only, and contacts only. The ZIP archive itself is not password-encrypted.
+- Bulk contact JSON contains public identity data and metadata. Users must be warned that the archive contains contact details and protected accordingly.
+- Export files must use safe destinations, private temporary files, bounded size, and atomic no-overwrite commits.
+- Never put an unprotected private-key export or recovery phrase into the bulk ZIP.
 
-- Use the upstream Majik Signature and Majik Key Rust crates for cryptographic operations.
-- Do not treat public keys embedded in a signature envelope as proof of real-world signer identity.
-- Provide an identity-pinned verification path using signer public keys obtained from an independently trusted source.
-- Clearly label integrity-only verification when no trusted signer key has been supplied.
-- Do not invent or silently downgrade protocol, signature, or hash algorithms.
+## Cryptographic trust and signing profiles
 
-## Timestamp provenance
-
-Current detached signatures report a local system-clock timestamp source. The relative date/time labels and absolute hover text in the UNO UI are presentation only. Do not describe these timestamps as TSA-attested or independently trusted. Majikah TSA/RFC 3161 integration is not implemented.
+- Use the upstream Majik Signature, Majik Key, and Majik Contact Rust crates for cryptographic operations and identity validation.
+- Resolve signing algorithms through both the Majik Key supported-key catalog and the Majik Signature handler registry.
+- Reject unsupported identifiers, unknown algorithms, key-agreement/encryption algorithms used as signatures, and custom profiles without a post-quantum algorithm.
+- A profile selected by the user is not a real-world identity assertion.
+- Do not treat public keys embedded in a signature envelope as proof of who controls those keys.
+- Keep integrity validity separate from account/contact identity trust.
+- Do not silently downgrade a selected signing profile or replace an existing envelope's signer policy.
 
 ## File and process boundaries
 
-- Sign the exact saved document bytes, not an unsaved in-memory representation.
-- Preserve the original document in the initial detached-signing workflow.
-- Validate paths and file types; account for symlinks, permissions, concurrent modification, replacement races, and partial writes.
+- Sign the exact saved local document bytes. For an unsaved document, require explicit confirmation and a successful local Save As before signing.
+- Verification must reject unsaved edits and must not save or mutate the active document.
+- Validate paths and regular-file types; account for symlinks/reparse points, permissions, concurrent modification, replacement races, and partial writes.
+- Create new sidecars and exports with atomic no-overwrite semantics. Only an explicit continue-signing request may update an existing sidecar, after rechecking document and sidecar identity/state.
 - Invoke a fixed local helper executable without shell interpolation.
-- Keep IPC structured, versioned, bounded, and resistant to malformed or oversized requests.
-- Keep stdout machine-readable; do not emit sensitive diagnostics.
-- Clean up temporary resources on success, failure, cancellation, or process termination.
+- Keep IPC structured, versioned, bounded, and resistant to malformed requests. Use stdin/stdout JSONL; do not expose a network listener.
+- Keep stdout machine-readable. Diagnostics must not contain secrets or full request payloads.
+- Use zeroizing secret wrappers/buffers where supported and clear temporary resources after operations.
 
-## Supported versions
+## Timestamp and legal boundaries
 
-Security fixes will be prioritized for the latest supported release. Until the project publishes its first stable release, this repository is pre-alpha and must not be treated as a production signing environment. Project-owner testing confirms installed Writer and Calc signing/verification, but that does not constitute a release security audit or validate every supported LibreOffice module/platform.
+Current detached signatures and sealing operations use the local system clock. The UI may render relative times and absolute local-time tooltips, but this is presentation only. The integration does not currently provide Majikah TSA or RFC 3161 timestamp attestations.
+
+The extension is not a legal notarization service and does not determine the legal validity, authority, or enforceability of a document or signature.
+
+## Supported versions and release claims
+
+The source descriptor declares extension version 1.0.0. Do not infer from that value alone that a final OXT has been published, independently audited, or validated on every platform/module. Writer and Calc have project-owner-confirmed installed signing/verification evidence; Impress and Draw remain interactive validation gates. Release claims must match the tested OXT, OS, architecture, and LibreOffice build.
+
+Security fixes are prioritized for the current supported source/release line. Report suspected vulnerabilities privately.

@@ -56,7 +56,7 @@ No. The local Rust bridge processes the selected local document and sidecar on t
 
 ## What cryptographic algorithms are used?
 
-The default signing profile combines Ed25519 with ML-DSA-87. ML-DSA-87 is standardized in NIST FIPS 204. The required key identifiers are classic:ed25519 and pq:ml-dsa-87.
+Hybrid Standard is the recommended default and combines Ed25519 with ML-DSA-87. The signing wizard also offers Hybrid Light (Ed25519 + ML-DSA-44), PQ Hybrid Compact (ML-DSA-87 + SLH-DSA-SHA2-128S), Maximum Post-Quantum (ML-DSA-87 + SLH-DSA-SHAKE-256S), and a Custom set of supported algorithms that must include at least one post-quantum algorithm. ML-DSA is standardized in NIST FIPS 204; this does not mean the extension is NIST-certified. See [Signing Profiles](./SIGNATURE_PROFILES.md).
 
 The integration uses the existing Majik Signature cryptographic SDK; it is not a new cryptographic implementation.
 
@@ -106,7 +106,7 @@ The recovery phrase and vault passphrase serve different purposes. A new vault p
 
 ## What if my Majik Key is unlocked but cannot sign?
 
-The default hybrid profile requires both Ed25519 and ML-DSA-87 private signing material. An older or incomplete account may not contain both. Review the account readiness details or import/recover an account that has the required keys. The extension does not silently downgrade the signing profile.
+The selected profile determines which private signing keys the account must contain. Hybrid Standard needs Ed25519 and ML-DSA-87; other presets and Custom may require additional post-quantum keys. An older or incomplete account may lack one or more required keys. Review account readiness or import/recover a compatible account. The extension does not silently downgrade the selected profile.
 
 ## How does multi-signer signing work?
 

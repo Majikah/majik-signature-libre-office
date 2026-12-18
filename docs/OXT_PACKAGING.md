@@ -102,7 +102,7 @@ A GitHub-hosted Actions runner cannot read your local ignored key file. For host
 
 .github/workflows/release.yml runs only when a v* tag is pushed. It builds Windows and Linux bridge binaries on native runners, combines them into the universal OXT, generates an SPDX 2.3 SBOM and report, creates release metadata and SHA-256 checksums, signs the release set with Majik Signature into MAJIK-SIGNATURE.mjksmap, and publishes a GitHub Release.
 
-Normal pull-request and main-branch CI remains separate: Rust and Python tests continue to run during development. The release workflow does not run on PRs or ordinary pushes to main.
+Normal PR/source CI is separate from the release workflow: Python/UNO shell tests run on Ubuntu and Windows; Rust bridge format/tests/Clippy/release-build checks run on Windows only; and TypeScript release-tooling type-check runs on Ubuntu. The integration scripts are not executed by current CI, and PR CI does not install LibreOffice or build the final universal OXT. The tag/dispatch release workflow is the path that builds Windows and Linux bridges and assembles the OXT.
 
 The publishing job uses the protected GitHub Environment named release-signing. Configure the following environment secrets before creating a release tag:
 

@@ -53,8 +53,8 @@ Available scripts:
 
 ## Release automation
 
-.github/workflows/release.yml runs only on pushed v* tags. It builds the Windows/Linux native bridge binaries on their respective runners, assembles one universal OXT, generates an SPDX SBOM and report, creates the release manifest and SHA-256 sums, signs the release assets into MAJIK-SIGNATURE.mjksmap, and publishes the GitHub Release.
+.github/workflows/release.yml runs on pushed v* tags and supports workflow_dispatch. It builds the Windows/Linux native bridge binaries on their respective runners, assembles one universal OXT, generates an SPDX SBOM and report, creates the release manifest and SHA-256 sums, signs the release assets into MAJIK-SIGNATURE.mjksmap, and can publish the GitHub Release.
 
-Regular PR and main branch Rust/Python CI remains active. The workflow also supports workflow_dispatch. Leave Publish a GitHub Release unchecked to build/sign the versioned staging folder and upload an Actions artifact without public publication.
+Normal PR/source CI runs three separate checks: Python/UNO shell checks on Ubuntu and Windows, Rust bridge format/tests/Clippy/release-build checks on Windows only, and the Node release-tooling type-check on Ubuntu. The `tests/integration/` scenarios are not executed by these workflows, and PR CI does not assemble or install the final OXT. Leave **Publish a GitHub Release** unchecked in a manual release run to build/sign the versioned staging folder and upload an Actions artifact without public publication.
 
 Scripts must fail closed on missing binaries or invalid native executable headers and must never package local secrets, user documents, caches, test fixtures, or arbitrary local binaries.

@@ -21,17 +21,17 @@ The separate Majik Signature menu can also provide Home, key management, and Abo
 
 ## 2. Set up a Majik Key
 
-A Majik Key account supplies the private signing keys used by the extension. You need an account that is unlocked and contains the keys required by the default hybrid signing profile.
+A Majik Key account supplies the private signing keys used by the extension. You need an unlocked account containing every signing key required by the profile selected for the new envelope. Hybrid Standard is the default; other presets and Custom may require additional keys.
 
 ### Create a new account
 
-1. Open **Manage Keys**.
-2. Choose the create/new-account action.
-3. Enter an optional account label and choose the recovery phrase length when prompted.
-4. Set a new passphrase for the encrypted local account.
-5. When the recovery phrase is displayed, write it down and store it securely offline. It is the root recovery secret for the account.
-6. Complete the recovery-word confirmation. The extension asks you to confirm selected positions from the phrase.
-7. Finish account creation. The new account is added to the local account list and selected for the current LibreOffice session.
+1. Open **Manage Keys** and choose **Create new Majik Key**.
+2. In **Account Setup**, enter an account label, set and confirm a new vault passphrase, and choose 12 or 24 recovery words and the mnemonic language.
+3. In **Signing Keys**, choose Hybrid Standard, Hybrid Light, PQ Hybrid Compact, Maximum Post-Quantum, or Custom. Ed25519 and ML-DSA-87 are always included; the selected setup can add profile-specific signing keys.
+4. In **Recovery Phrase**, reveal the generated phrase privately and save it somewhere secure and offline.
+5. Confirm that the recovery phrase has been saved, then continue.
+6. In **Confirm**, enter the requested recovery words.
+7. Complete account creation. The new account is saved locally and selected for the current LibreOffice session.
 
 Never send the recovery phrase or passphrase to another person. Do not store them in the document or in the signature sidecar.
 
@@ -60,14 +60,10 @@ A mnemonic recovery JSON file and an encrypted account JSON file are different f
 - Selecting an account does not automatically unlock it.
 - When signing requires a locked account, enter that account's existing passphrase in the unlock prompt.
 - Lock the account when you have finished using its private signing keys.
-- If an account unlocks but cannot sign, it may not contain both keys required by the default hybrid profile. Review the account's readiness information.
+- If an account is unlocked but cannot sign with the selected profile, it may be missing one or more required private keys. Review the account readiness information or import/recover an account that contains the required keys.
+- The extension does not silently downgrade or substitute another profile when a required key is missing.
 
-The default hybrid profile requires:
-
-- classic:ed25519
-- pq:ml-dsa-87
-
-The extension does not silently downgrade the default signing profile when a key is missing.
+The account wizard always includes the core `classic:ed25519` and `pq:ml-dsa-87` keys. Other profiles can require additional signing keys; see [Signing Profiles](./SIGNATURE_PROFILES.md) for the complete algorithm sets.
 
 ### Account backup and recovery
 
@@ -100,7 +96,7 @@ The contact manager supports:
 
 Contacts are validated and stored as public-only records in the same SQLCipher-encrypted database as local accounts. You can export one selected contact as JSON from the trusted-contact manager, or include all contacts in **Manage Keys → Export Data**. The extension rejects a contact that matches one of your local Majik Key accounts. This prevents a local account from being copied into the trusted-contact list as if it were an independent signer.
 
-For the default expected-signer workflow, a contact must contain both classic:ed25519 and pq:ml-dsa-87 signing keys.
+An expected-signer contact must contain a public key for every algorithm in the selected signing profile. A contact that supports Hybrid Standard may not support Hybrid Light, PQ Hybrid Compact, or Maximum Post-Quantum. The wizard filters the available contacts against the current profile.
 
 ## 4. Sign a document
 
@@ -149,7 +145,7 @@ The custom time control uses a 12-hour clock with AM/PM. Minutes can be selected
 
 **Expected signers**
 
-Choose one or more saved Majik Contacts to define who is expected to sign after the issuer. Only contacts that support both keys in the default hybrid profile are eligible.
+Choose one or more saved Majik Contacts to define who is expected to sign after the issuer. Only contacts that contain every public key required by the selected profile are eligible. Use Custom only when the intended signers have compatible public keys for the selected algorithm set.
 
 The issuer signs first. The expected-signer list becomes part of the signed envelope policy and cannot be changed after the issuer's signature has been created. Check the list carefully before continuing. If you select no expected signers, the envelope uses an **open signing policy**: any compatible Majik Key may sign while the envelope remains unsealed.
 
@@ -160,7 +156,7 @@ When continuing an existing envelope, the original expected-signer policy is ret
 Review the signing details before committing:
 
 - The selected Majik Key issuer.
-- The Ed25519 + ML-DSA-87 signing profile.
+- The selected signing profile and its human-readable algorithm names.
 - The optional expiry.
 - The output location.
 - The expected-signer policy.

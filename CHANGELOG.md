@@ -1,41 +1,56 @@
 # Changelog
 
-All notable user-facing changes to Majik Signature for LibreOffice are documented here.
+All notable user-facing changes for Majik Signature for LibreOffice are recorded here.
 
-## 1.0.0 — Release preparation snapshot (publication pending)
+## 1.0.0 — Integrated implementation baseline (release publication pending)
 
-This is the initial release-preparation snapshot for one universal OXT containing Windows x86-64 and Linux x86-64 native bridges. The version is declared in the extension descriptor and About panel. Do not treat this entry as evidence that a public binary release has already been published.
+This source version consolidates the native LibreOffice extension, Rust bridge, account lifecycle, configurable signing, detached document workflows, and universal OXT release tooling. The extension descriptor declares version 1.0.0. This changelog entry records the implementation baseline; it does not, by itself, indicate that a final OXT has been published or accepted by the LibreOffice Extensions catalog.
 
-### Added
+### LibreOffice integration and document workflows
 
-- LibreOffice menu integration under **File → Digital Signatures → Majik Signature**, with Sign, Verify, Seal, Open Majik Signature, Manage Keys, and About commands.
-- A separate Majik Signature menu for Home, key management, and About shortcuts in the registered modules.
-- Local Majik Key account creation, 12- and 24-word recovery phrase onboarding, supported account/recovery imports, account selection, unlock, lock, rename, export, and removal.
-- Local trusted Majik Contact management, including supported JSON and MajikBytes PNG contact-card imports.
-- Detached signing of saved local document bytes using the default hybrid Ed25519 + ML-DSA-87 profile.
-- A separate Signed_ document copy and detached .mjksig sidecar for new signatures, preserving the original source document.
-- Optional expiration and expected-signer policies.
-- Sequential signing by authorized expected signers using the same document bytes and existing envelope sidecar.
-- Issuer-only sealing after the expected-signer policy is complete, producing a separate Sealed_ sidecar.
-- Verification modes for embedded envelope keys (TOFU), one selected Majik Key account, or one selected Majik Contact.
-- Verification of current document bytes, envelope policy, signer records, revision commitments, optional seal integrity, and archive-assisted historical document content.
-- Native UNO dialogs with adaptive host appearance, readable controls, contextual key onboarding, and explicit destructive-action confirmations.
-- Python/UNO and Rust regression coverage for protocol validation, account/key handling, signing, multi-signer flows, sealing, verification, tampering, and sensitive diagnostic handling.
+- Native UNO integration with commands under **File → Digital Signatures → Majik Signature**, plus Home, Manage Keys, and About shortcuts.
+- Detached signing for local Writer, Calc, Impress, and Draw document services using exact saved file bytes.
+- Explicit save-before-sign confirmation and LibreOffice Save As preflight for new unsaved documents.
+- Four-stage Choose → Configure → Review → Sign workflow.
+- Non-overwriting `Signed_` document copy and detached `.mjksig` sidecar for a new envelope.
+- Expected-signer allowlists, optional expiration, sequential signature append, envelope inspection, and issuer-only sealing.
+- Detached verification with TOFU, local-account, and trusted-contact identity modes.
+- Explicit alternate-sidecar selection and archive-assisted historical revision verification.
+- Compact signing/sealing/verification result panels with expandable technical details.
 
-### Security and trust behavior
+### Signing profiles and key management
 
-- Cryptographic operations remain in the existing Majik Signature and Majik Key Rust SDKs.
-- The local bridge uses structured JSONL over stdin/stdout and does not expose a network listener.
-- A passing integrity check does not independently establish a signer's real-world identity.
-- TOFU verification uses public keys embedded in the envelope and is not an independent identity source.
-- Signature and sealing timestamps use the local system clock; no TSA/RFC 3161 timestamp attestation is included.
-- The extension is not a legal notarization service.
+- Four recommended signing presets: Hybrid Standard, Hybrid Light, PQ Hybrid Compact, and Maximum Post-Quantum.
+- Custom signing profile selection, constrained to the installed signing algorithm registry and requiring at least one post-quantum algorithm.
+- Guided Majik Key creation with account setup, signing-key selection, recovery phrase reveal, and random-word confirmation.
+- Guided import of recovery phrases and supported account/recovery files.
+- Core Ed25519 and ML-DSA-87 signing keys remain included in newly provisioned accounts; additional profile-specific keys can be provisioned.
+- Local account selection, rename, unlock, lock, removal, and export.
+- Trusted Majik Contact management with JSON and MajikBytes PNG contact-card imports, search, export, and removal.
 
-### Known limitations for the initial distribution
+### Local encrypted storage and portability
 
-- The first planned distributable is one universal Windows x86-64 + Linux x86-64 OXT. macOS arm64 is a recognized future target and is not included in the initial automatic release workflow.
-- Writer and Calc have project-owner-confirmed installed signing and verification. Impress and Draw are recognized by the document adapter but are not yet confirmed through release-specific interactive testing.
-- Majik Key PNG recovery and ZIP archives containing PNG are not supported. Majik Contact PNG cards are a separate supported import type.
+- Unified SQLCipher database for accounts, contacts, and application state.
+- Canonical passphrase-protected MJKKEY account blobs stored in the encrypted database.
+- Restart-safe migration from legacy account/contact files after validating the migrated database records.
+- Standalone MJKKEY and contact JSON exports.
+- Bulk ZIP export for all data, keys only, or contacts only.
+
+### Native UI and developer tooling
+
+- Shared native UNO component primitives for buttons, dropdowns, searchable selectors, typography, and wizard layout.
+- Host appearance adaptation, bounded dialog geometry, responsive typography, and consolidated field/value result presentation.
+- Rust bridge, Python/UNO shell, TypeScript release tooling, packaging validation, SBOM generation, checksum generation, and tag/dispatch release automation.
+- Windows x86-64 and Linux x86-64 native bridges in the initial universal OXT release pipeline.
+
+### Current limits and release gates
+
+- Writer and Calc have project-owner-confirmed installed signing and verification; Impress and Draw still need interactive validation.
+- The initial automatic release target is one universal OXT with Windows x86-64 and Linux x86-64 bridges. macOS Apple Silicon remains optional future work.
+- Majik Key PNG recovery and ZIP archives containing PNG are unsupported; Majik Contact PNG cards are supported.
+- Bulk ZIP exports are not password-encrypted; MJKKEY entries retain their account passphrases.
+- The SQLCipher database key is machine-bound and derived from an OS machine identifier; it is not protected by an OS credential store.
 - Live operation progress and in-flight cancellation are not implemented.
-- Historical document files are not embedded in a .mjksig envelope; users must retain earlier files for archive-assisted content verification.
-- Exact minimum LibreOffice version and release test-environment records still need confirmation before publication.
+- Signature and seal timestamps use the local system clock, not TSA/RFC 3161 attestation.
+- The integration is not a legal notarization service.
+- Exact installed environment records, clean-profile package validation, dependency-license review, and catalog submission remain release gates.
