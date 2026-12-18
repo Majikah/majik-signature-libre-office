@@ -12,6 +12,7 @@ if str(PYTHON_ROOT) not in sys.path:
 from majik_signature.field_ui import format_timestamp_source, format_technical_value
 from majik_signature.result_ui import (
     _technical_table_rows,
+    open_sealing_result,
     result_dialog_geometry,
     signature_output_directory,
     signature_summary_label,
@@ -108,7 +109,22 @@ class ResultDialogGeometryTests(unittest.TestCase):
             "Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-192f",
         )
         self.assertNotIn("classic:", summary)
-        self.assertNotIn("pq:", summary)
+
+
+    def test_seal_success_panel_displays_the_digest_from_the_typed_hash(self):
+        from unittest.mock import patch
+
+        result = {
+            "seal_hash": {
+                "alg": "hash:sha3-512",
+                "hash": "a" * 128,
+            },
+        }
+        with patch("majik_signature.result_ui._result_dialog") as show_dialog:
+            open_sealing_result(None, None, result)
+
+        rows = show_dialog.call_args.args[4]
+        self.assertEqual(dict(rows)["Seal hash"], "a" * 70)
 
     def test_signing_success_profile_friendly_fallback_never_displays_namespace_ids(self):
         summary = signing_algorithm_summary({

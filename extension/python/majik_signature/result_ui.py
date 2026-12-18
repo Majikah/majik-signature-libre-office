@@ -539,12 +539,15 @@ def open_signing_result(context, frame, result, account, contacts, signing_capab
 
 def open_sealing_result(context, frame, result):
     """Show the newly created sealed sidecar without hiding the original sidecar path."""
+    seal_hash = result.get("seal_hash")
+    if isinstance(seal_hash, dict):
+        seal_hash = seal_hash.get("hash")
     rows = [
         ("Document signature", os.path.basename(result.get("input_sidecar_path") or "Original .mjksig")),
         ("Sealed output", os.path.basename(result.get("sealed_sidecar_path") or "Sealed_ sidecar")),
         ("Sealed by", str(result.get("sealed_by") or "Unknown")[:24]),
         ("Sealed at", result.get("seal_timestamp") or "Timestamp recorded in seal"),
-        ("Seal hash", str(result.get("seal_hash") or "Recorded in the envelope")[:70]),
+        ("Seal hash", str(seal_hash or "Recorded in the envelope")[:70]),
         ("Signatures", result.get("signature_count") or "—"),
         ("Original", "Preserved; not overwritten"),
     ]
