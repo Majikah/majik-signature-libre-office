@@ -12,6 +12,7 @@ from majik_signature.bridge_client import BridgeError
 
 from majik_signature.account_ui import (
     _account_label,
+    _custom_profile_controls_visible,
     _export_data_archive,
     _export_selected_key,
     _write_new_binary,
@@ -59,6 +60,43 @@ class AccountWizardFlowTests(unittest.TestCase):
         self.assertIn('model, "source_mode", modes', self.source)
         self.assertIn('model, "mnemonic"', self.source)
         self.assertIn("keys=selected_keys", self.source)
+
+    def test_custom_algorithm_headings_are_scoped_to_custom_signing_step(self):
+        self.assertEqual(
+            self.source.count(
+                "algorithm_controls, algorithm_heading_controls, algorithms_bottom ="
+            ),
+            2,
+        )
+        self.assertIn("heading_controls.append(heading_name)", self.source)
+        self.assertEqual(
+            self.source.count(
+                "tuple(algorithm_controls.values()) + algorithm_heading_controls"
+            ),
+            2,
+        )
+        self.assertEqual(self.source.count("setVisible(show_custom)"), 2)
+
+    def test_account_wizard_back_buttons_are_enabled_on_revisited_steps(self):
+        self.assertEqual(
+            self.source.count(
+                'add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=True)'
+            ),
+            2,
+        )
+        self.assertEqual(self.source.count('dialog.getControl("back").setVisible(page > 0)'), 2)
+
+    def test_custom_algorithm_controls_only_show_on_custom_signing_step(self):
+        self.assertTrue(_custom_profile_controls_visible(1, "custom"))
+        for page, profile_id in (
+            (0, "custom"),
+            (2, "custom"),
+            (3, "custom"),
+            (1, "hybrid-standard"),
+            (1, "maximum-pq"),
+        ):
+            with self.subTest(page=page, profile=profile_id):
+                self.assertFalse(_custom_profile_controls_visible(page, profile_id))
 
 
 class AccountUiTests(unittest.TestCase):
