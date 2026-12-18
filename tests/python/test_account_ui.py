@@ -12,6 +12,10 @@ from majik_signature.bridge_client import BridgeError
 
 from majik_signature.account_ui import (
     _account_label,
+    _custom_profile_controls_visible,
+    _has_optional_signing_algorithms,
+    _account_profile_page_geometry,
+    _build_signing_algorithm_checkboxes,
     _export_data_archive,
     _export_selected_key,
     _write_new_binary,
@@ -30,6 +34,145 @@ class FixedRandom:
     def sample(self, population, count):
         self.asserted = (len(population), count)
         return [1, 5, 9]
+
+
+class AccountWizardFlowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (
+            Path(__file__).resolve().parents[2]
+            / "extension" / "python" / "majik_signature" / "account_ui.py"
+        ).read_text(encoding="utf-8")
+
+    def test_create_wizard_restricts_recovery_length_and_uses_mnemonic_language_dropdown(self):
+        self.assertIn('word_counts = ["12 words", "24 words"]', self.source)
+        self.assertIn('model, "word_count", word_counts', self.source)
+        self.assertIn('model, "language", language_labels', self.source)
+        self.assertIn("supported_mnemonic_languages", self.source)
+        self.assertNotIn('("word_count", "Recovery phrase length (12 or 24)', self.source)
+
+    def test_create_wizard_reuses_wizard_shell_and_supports_repeated_seed_generation(self):
+        self.assertIn("WizardShell(dialog, toolkit, parent, layout_scale)", self.source)
+        self.assertIn('"regenerate": regenerate', self.source)
+        self.assertIn("Generate another phrase", self.source)
+        self.assertIn('client.request(\n            "mnemonic_generate"', self.source)
+
+    def test_import_wizard_supports_backup_and_manual_recovery_sources(self):
+        self.assertIn('modes = ["Backup file", "Recovery phrase"]', self.source)
+        self.assertIn("def _import_account(context, frame, client, force_manual=False):", self.source)
+        self.assertIn('model, "source_mode", modes', self.source)
+        self.assertIn('model, "mnemonic"', self.source)
+        self.assertIn("keys=selected_keys", self.source)
+
+    def test_custom_algorithm_headings_are_scoped_to_custom_signing_step(self):
+        self.assertEqual(
+            self.source.count(
+                "algorithm_controls, algorithm_heading_controls, algorithms_bottom ="
+            ),
+            2,
+        )
+        self.assertIn("heading_controls.append(heading_name)", self.source)
+        self.assertEqual(
+            self.source.count(
+                "tuple(algorithm_controls.values()) + algorithm_heading_controls"
+            ),
+            2,
+        )
+        self.assertEqual(
+            self.source.count("dialog.getControl(control_name).setVisible(show_custom)"),
+            2,
+        )
+        self.assertEqual(
+            self.source.count('dialog.getControl("keys_note").setVisible(show_custom)'),
+            2,
+        )
+
+    def test_account_wizard_back_buttons_are_enabled_on_revisited_steps(self):
+        self.assertEqual(
+            self.source.count(
+                'add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=True)'
+            ),
+            2,
+        )
+        self.assertEqual(self.source.count('dialog.getControl("back").setVisible(page > 0)'), 2)
+
+    def test_custom_algorithm_controls_only_show_on_custom_signing_step(self):
+        self.assertTrue(_custom_profile_controls_visible(1, "custom"))
+        for page, profile_id in (
+            (0, "custom"),
+            (2, "custom"),
+            (3, "custom"),
+            (1, "hybrid-standard"),
+            (1, "maximum-pq"),
+        ):
+            with self.subTest(page=page, profile=profile_id):
+                self.assertFalse(_custom_profile_controls_visible(page, profile_id))
+
+    def test_custom_profiles_require_optional_signing_algorithms(self):
+        core_only = [
+            {"id": "classic:ed25519"},
+            {"id": "pq:ml-dsa-87"},
+        ]
+        self.assertFalse(_has_optional_signing_algorithms(core_only))
+        self.assertFalse(_has_optional_signing_algorithms([]))
+        self.assertTrue(_has_optional_signing_algorithms(
+            core_only + [{"id": "pq:slh-dsa-sha2-128s"}]
+        ))
+
+    def test_preset_and_custom_profile_shells_use_compact_geometry(self):
+        preset = _account_profile_page_geometry(False, 341)
+        custom = _account_profile_page_geometry(True, 341)
+        self.assertEqual(preset, (600, 266, 226))
+        self.assertEqual(custom, (600, 427, 387))
+        self.assertLess(preset[1], custom[1])
+        self.assertLessEqual(custom[1], 440)
+
+    def test_algorithm_checkbox_shows_only_presentation_name(self):
+        algorithm = {
+            "id": "pq:ml-dsa-44",
+            "name": "ML-DSA-44",
+            "standard": "FIPS 204",
+        }
+        with (
+            mock.patch(
+                "majik_signature.account_ui._add_control", return_value=object()
+            ) as add_control,
+            mock.patch("majik_signature.account_ui.add_heading") as add_heading,
+            mock.patch(
+                "majik_signature.account_ui._font_descriptor", return_value="font"
+            ),
+        ):
+            controls, headings, bottom = _build_signing_algorithm_checkboxes(
+                object(), [algorithm],
+                x=12, y=190, column_width=192, row_height=12, columns=3,
+            )
+
+        self.assertEqual(add_control.call_args.args[7], "ML-DSA-44")
+        self.assertIn("NIST CATEGORY 2 · STRONG", add_heading.call_args.args[2])
+        self.assertEqual(set(controls), {"pq:ml-dsa-44"})
+        self.assertEqual(len(headings), 1)
+        self.assertEqual(bottom, 213)
+
+    def test_create_profile_step_uses_compact_columns_and_generate_label(self):
+        self.assertEqual(
+            self.source.count(
+                "model, algorithms, x=12, y=190, column_width=192, row_height=12, columns=3"
+            ),
+            2,
+        )
+        self.assertIn('1: "Generate"', self.source)
+
+    def test_create_and_import_wizards_refresh_shell_after_profile_selection(self):
+        self.assertEqual(
+            self.source.count('profile_listener = _wizard_item_listener(update_page, "account create profile")'),
+            1,
+        )
+        self.assertEqual(
+            self.source.count('profile_listener = _wizard_item_listener(update_page, "account import profile")'),
+            1,
+        )
+        self.assertEqual(self.source.count("if custom_profile_available:"), 2)
+        self.assertEqual(self.source.count('profile_ids.append("custom")'), 2)
 
 
 class AccountUiTests(unittest.TestCase):

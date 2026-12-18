@@ -28,6 +28,7 @@ from .field_ui import (
     semibold_font_descriptor as _semibold_font_descriptor,
 )
 from .time_format import format_relative_datetime
+from .account_ui import _signing_algorithm_strength
 from .uno_helpers import log_exception
 from .ui_components import (
     WizardShell,
@@ -36,6 +37,7 @@ from .ui_components import (
     add_dropdown,
     add_heading,
     add_list_item_selector,
+    add_multi_select_list,
     add_search_field,
     replace_list_selector_items,
 )
@@ -79,12 +81,13 @@ def _unique_contact_records(contacts):
     return unique
 
 
-def eligible_expected_signer_contacts(contacts):
-    """Keep unique contacts that satisfy the default Ed25519 + ML-DSA-87 profile."""
+def eligible_expected_signer_contacts(contacts, required_algorithms=None):
+    """Keep unique contacts that contain every algorithm required by a profile."""
+    required = set(required_algorithms or _DEFAULT_HYBRID_ALGORITHMS)
     eligible = []
     for contact in _unique_contact_records(contacts):
         algorithms = set(contact.get("algorithms") or [])
-        if _DEFAULT_HYBRID_ALGORITHMS.issubset(algorithms):
+        if required.issubset(algorithms):
             eligible.append(contact)
     return eligible
 
@@ -435,6 +438,16 @@ def _estimated_text_lines(text, characters_per_line=78):
     )
 
 
+def _has_optional_signing_algorithms(algorithms):
+    """Return whether the account has signing algorithms beyond the required core pair."""
+    core = {"classic:ed25519", "pq:ml-dsa-87"}
+    for item in algorithms or ():
+        algorithm_id = item.get("id") if isinstance(item, dict) else item
+        if str(algorithm_id or "") not in core:
+            return True
+    return False
+
+
 def sign_wizard_page_geometry(
     page, review_text="", sign_text="", configure_state=None, choose_state=None, review_fields=None
 ):
@@ -485,26 +498,58 @@ def sign_wizard_page_geometry(
         expiration_enabled = bool(configure_state.get("expiration_enabled"))
         custom_expiry = expiration_enabled and bool(configure_state.get("custom_expiry"))
         continuing_existing = bool(configure_state.get("continuing_existing"))
+        custom_profile = bool(configure_state.get("custom_profile")) and not continuing_existing
         error_visible = bool(configure_state.get("error_visible"))
-        bounds = {
-            "expiry_enabled": (14, 52, 280, 30),
-            "expiry_preset": (300, 52, 306, 30),
-            "expiry_hint": (14, 132, 592, 16),
-        }
+        bounds = {}
+
+        # Profile area: preset mode shows only the profile selector and its
+        # description; custom mode shows the algorithm lists and their note.
+        if continuing_existing:
+            profile_content_bottom = 52
+        elif custom_profile:
+            bounds.update({
+                "custom_profile": (14, 52, 286, 22),
+                "profile_description": (14, 80, 592, 26),
+                "classical_algorithms_label": (14, 112, 286, 12),
+                "post_quantum_algorithms_label": (320, 112, 286, 12),
+                "classical_algorithms": (14, 127, 286, 88),
+                "post_quantum_algorithms": (320, 127, 286, 88),
+                "core_profile_note": (14, 220, 592, 24),
+            })
+            profile_content_bottom = 244
+        else:
+            bounds.update({
+                "profile_label": (14, 52, 286, 12),
+                "signature_profile": (14, 68, 286, 22),
+                "custom_profile": (320, 68, 286, 22),
+                "profile_description": (14, 96, 592, 26),
+            })
+            profile_content_bottom = 122
+
+        # Expiration controls share one compact row. Date/time controls receive
+        # their own row only when expiration is enabled and Custom is selected.
+        expiry_row_y = profile_content_bottom + 8
+        bounds["expiry_enabled"] = (14, expiry_row_y, 280, 18)
+        bounds["expiry_preset"] = (300, expiry_row_y - 2, 306, 22)
+        cursor = expiry_row_y + 28
 
         if custom_expiry:
+            date_heading_y = cursor + 2
+            date_input_y = date_heading_y + 15
             bounds.update({
-                "custom_expiry_label": (14, 86, 190, 16),
-                "custom_time_label": (230, 86, 300, 16),
-                "custom_expiry_date": (14, 104, 204, 26),
-                "custom_expiry_hour": (230, 104, 66, 26),
-                "custom_expiry_minute": (306, 104, 70, 26),
-                "custom_expiry_meridiem": (386, 104, 76, 26),
+                "custom_expiry_label": (14, date_heading_y, 190, 12),
+                "custom_time_label": (230, date_heading_y, 300, 12),
+                "custom_expiry_date": (14, date_input_y, 204, 22),
+                "custom_expiry_hour": (230, date_input_y, 66, 22),
+                "custom_expiry_minute": (306, date_input_y, 70, 22),
+                "custom_expiry_meridiem": (386, date_input_y, 76, 22),
             })
+            cursor = date_input_y + 22
 
-        # Reserve the expiration section so expected-signer controls do not
-        # jump vertically as the user enables expiry or selects a custom date.
-        contacts_top = 156
+        hint_y = cursor + 5
+        bounds["expiry_hint"] = (14, hint_y, 592, 14)
+        contacts_top = hint_y + 24
+
         if continuing_existing:
             info_lines = max(4, _estimated_text_lines(
                 configure_state.get("continue_info", ""), 68
@@ -516,29 +561,29 @@ def sign_wizard_page_geometry(
                 bounds["config_error"] = (14, content_bottom + 8, 592, 24)
                 content_bottom += 32
         else:
-            list_height = 92
-            manage_y = contacts_top + 94 + list_height + 10
-            policy_y = manage_y + 42
-            error_y = policy_y + 34
+            list_height = 72
+            manage_y = contacts_top + 150
+            policy_y = manage_y + 30
+            error_y = policy_y + 40
             bounds.update({
-                "contact_label": (14, contacts_top, 592, 22),
-                "contact_search_label": (14, contacts_top + 22, 592, 18),
-                "contact_search": (14, contacts_top + 40, 592, 30),
-                "available_label": (14, contacts_top + 74, 286, 18),
-                "selected_label": (320, contacts_top + 74, 286, 18),
-                "available_contacts": (14, contacts_top + 94, 286, list_height),
-                "selected_contacts": (320, contacts_top + 94, 286, list_height),
-                "contacts_empty": (18, contacts_top + 98, 278, max(1, list_height - 8)),
-                "selected_empty": (324, contacts_top + 98, 278, max(1, list_height - 8)),
-                "manage_expected": (218, manage_y, 184, 34),
-                "signer_policy_note": (14, policy_y, 592, 30),
+                "contact_label": (14, contacts_top, 592, 14),
+                "contact_search_label": (14, contacts_top + 18, 592, 12),
+                "contact_search": (14, contacts_top + 32, 592, 22),
+                "available_label": (14, contacts_top + 58, 286, 12),
+                "selected_label": (320, contacts_top + 58, 286, 12),
+                "available_contacts": (14, contacts_top + 72, 286, list_height),
+                "selected_contacts": (320, contacts_top + 72, 286, list_height),
+                "contacts_empty": (18, contacts_top + 76, 278, max(1, list_height - 6)),
+                "selected_empty": (324, contacts_top + 76, 278, max(1, list_height - 6)),
+                "manage_expected": (218, manage_y, 184, 24),
+                "signer_policy_note": (14, policy_y, 592, 34),
                 "config_error": (14, error_y, 592, 24),
             })
             content_bottom = error_y + 24
 
-        footer_y = min(512, content_bottom + (10 if error_visible else 8))
+        footer_y = content_bottom + (10 if error_visible else 8)
         return {
-            "width": 620, "height": max(430, footer_y + 38),
+            "width": 620, "height": max(460, footer_y + 38),
             "footer_y": footer_y, "content_bounds": bounds,
             "contacts_top": contacts_top,
         }
@@ -585,9 +630,83 @@ def sign_wizard_page_geometry(
 def open_sign_wizard(
     context, frame, document_summary, account, contacts,
     contact_search_callback=None, load_sidecar_callback=None,
+    signing_capabilities=None,
 ):
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
-    contacts = eligible_expected_signer_contacts(contacts)
+    contacts = _unique_contact_records(contacts)
+    signing_capabilities = signing_capabilities or {}
+    available_key_ids = set(str(item) for item in (account.get("available_keys") or ()))
+    if not available_key_ids:
+        available_key_ids = set(_DEFAULT_HYBRID_ALGORITHMS)
+    algorithm_catalog = [
+        item for item in (signing_capabilities.get("supported_signing_algorithms") or [])
+        if isinstance(item, dict) and str(item.get("id") or "") in available_key_ids
+    ]
+    all_profiles = [
+        item for item in (signing_capabilities.get("signature_profiles") or [])
+        if isinstance(item, dict) and item.get("id") and item.get("algorithms")
+    ]
+    profiles = [
+        item for item in all_profiles
+        if set(str(value) for value in item.get("algorithms") or []).issubset(available_key_ids)
+    ]
+    if not profiles:
+        profiles = [{
+            "id": "hybrid-standard",
+            "label": "Hybrid Standard",
+            "description": "Recommended hybrid signing using Ed25519 and ML-DSA-87.",
+            "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+        }]
+    profile_ids = [str(item.get("id")) for item in profiles]
+    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles]
+    algorithm_by_id = {str(item.get("id") or ""): item for item in algorithm_catalog}
+    classical_ids = [
+        str(item.get("id")) for item in algorithm_catalog
+        if str(item.get("id") or "").startswith("classic:")
+    ]
+    post_quantum_ids = [
+        str(item.get("id")) for item in algorithm_catalog
+        if str(item.get("id") or "").startswith("pq:")
+    ]
+    custom_profile_available = _has_optional_signing_algorithms(algorithm_catalog)
+    strength_order = {
+        "Classical · Strong": 0,
+        "NIST Category 1 · Strong": 1,
+        "NIST Category 2 · Strong": 2,
+        "NIST Category 3 · Very strong": 3,
+        "NIST Category 5 · Very strong": 4,
+        "Experimental · Post-quantum": 5,
+    }
+
+    def algorithm_order(algorithm_id):
+        item = algorithm_by_id.get(algorithm_id, {})
+        return (
+            strength_order.get(_signing_algorithm_strength(algorithm_id), 99),
+            str(item.get("name") or algorithm_id).casefold(),
+        )
+
+    classical_ids.sort(key=algorithm_order)
+    post_quantum_ids.sort(key=algorithm_order)
+    default_profile_algorithms = list(
+        next((item.get("algorithms") for item in profiles if item.get("id") == "hybrid-standard"),
+             profiles[0].get("algorithms") or _DEFAULT_HYBRID_ALGORITHMS)
+    )
+
+    def algorithm_choice_label(algorithm_id):
+        item = algorithm_by_id.get(algorithm_id, {})
+        name = str(item.get("name") or algorithm_id)
+        strength = _signing_algorithm_strength(algorithm_id)
+        standard = str(item.get("standard") or "Signature algorithm").replace("NIST ", "")
+        return "{}  ·  {}  ·  {}".format(name, strength, standard)
+
+    classical_labels = [algorithm_choice_label(item) for item in classical_ids]
+    post_quantum_labels = [algorithm_choice_label(item) for item in post_quantum_ids]
+    classical_default_indices = [
+        index for index, item in enumerate(classical_ids) if item in default_profile_algorithms
+    ]
+    pq_default_indices = [
+        index for index, item in enumerate(post_quantum_ids) if item in default_profile_algorithms
+    ]
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Sign document", width=620, height=620
     )
@@ -656,109 +775,160 @@ def open_sign_wizard(
         226, 271, 380, 46, color=MUTED_INK,
     )
 
+    add_heading(
+        model, "profile_label", "SIGNATURE PROFILE", 14, 52, 286, 12,
+        font=_readable_font_descriptor(9, True),
+    )
+    add_dropdown(
+        model, "signature_profile", profile_labels, 14, 68, 286, 22,
+        selected_index=0, max_visible_items=6,
+        help_text="Choose a recommended signature profile supported by this Majik Key.",
+    )
+    _add_control(
+        model, "custom_profile", "com.sun.star.awt.UnoControlCheckBoxModel",
+        320, 68, 286, 22, "Use a custom algorithm mix", State=0,
+        Enabled=custom_profile_available,
+        TextColor=INK,
+        HelpText=(
+            "Enable this to select multiple signing algorithms by family and strength."
+            if custom_profile_available else
+            "Custom profiles are unavailable because this Majik Key has only the core signing algorithms."
+        ),
+    )
+    add_description(
+        model, "profile_description", str(profiles[0].get("description") or ""),
+        14, 96, 592, 26,
+    )
+    add_heading(
+        model, "classical_algorithms_label", "CLASSICAL SIGNATURES",
+        14, 128, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
+    )
+    add_heading(
+        model, "post_quantum_algorithms_label", "POST-QUANTUM SIGNATURES",
+        320, 128, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
+    )
+    add_multi_select_list(
+        model, "classical_algorithms", classical_labels,
+        14, 143, 286, 88, max_visible_items=5,
+        selected_indices=classical_default_indices,
+        help_text="Use Ctrl-click to select or clear multiple classical signing algorithms. Items show strength and standard.",
+    )
+    add_multi_select_list(
+        model, "post_quantum_algorithms", post_quantum_labels,
+        320, 143, 286, 88, max_visible_items=5,
+        selected_indices=pq_default_indices,
+        help_text="Use Ctrl-click to select or clear multiple post-quantum algorithms. Items show NIST category and strength.",
+    )
+    add_description(
+        model, "core_profile_note",
+        "Only signature algorithms are shown. Core key availability does not force an algorithm into the selected signature profile.",
+        14, 236, 592, 24, color=MUTED_INK,
+    )
     _add_control(
         model, "expiry_enabled", "com.sun.star.awt.UnoControlCheckBoxModel",
-        14, 52, 280, 18, "Set signature expiration", State=0,
+        14, 270, 280, 18, "Set signature expiration", State=0,
         TextColor=INK,
     )
     preset_model = add_dropdown(
         model, "expiry_preset",
         [label for _preset_id, label in EXPIRATION_PRESETS],
-        14, 78, 272, 22, max_visible_items=11,
+        300, 268, 306, 22, max_visible_items=11,
         help_text="Check 'Set signature expiration' to enable and choose an expiration preset.",
     )
 
     add_heading(
         model, "custom_expiry_label", "CUSTOM DATE (LOCAL)",
-        14, 108, 190, 12, color=MUTED_INK,
+        14, 300, 190, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_heading(
         model, "custom_time_label", "TIME · 12-HOUR FORMAT",
-        230, 108, 190, 12, color=MUTED_INK,
+        230, 300, 190, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
-        14, 123, 204, 22, "",
+        14, 315, 204, 22, "",
         DateFormat=2, Dropdown=True, StrictFormat=True, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     hour_model = add_dropdown(
         model, "custom_expiry_hour", [str(value) for value in range(1, 13)],
-        230, 123, 54, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        230, 315, 54, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
         editable=True, max_visible_items=12, MaxTextLen=2,
     )
     minute_model = add_dropdown(
         model, "custom_expiry_minute",
         ["{:02d}".format(value) for value in range(0, 60, 5)],
-        292, 123, 60, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        292, 315, 60, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
         editable=True, max_visible_items=12, MaxTextLen=2,
     )
     meridiem_model = add_dropdown(
         model, "custom_expiry_meridiem", ["AM", "PM"],
-        360, 123, 66, 22, max_visible_items=2,
+        360, 315, 66, 22, max_visible_items=2,
     )
     add_description(
         model, "expiry_hint", "Minutes: 00–59. Hours: 1–12.",
-        14, 151, 592, 14,
+        14, 344, 592, 14,
     )
 
     add_heading(
         model, "contact_label", "EXPECTED SIGNERS",
-        14, 180, 592, 14, font=_readable_font_descriptor(9, True),
+        14, 368, 592, 14, font=_readable_font_descriptor(9, True),
     )
     add_heading(
         model, "contact_search_label", "SEARCH CONTACTS",
-        14, 198, 592, 12, color=MUTED_INK,
+        14, 386, 592, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_search_field(
-        model, "contact_search", 14, 212, 592, 22,
+        model, "contact_search", 14, 400, 592, 22,
         help_text="Search names, fingerprints, or a fragment of a public key.",
     )
     add_heading(
         model, "available_label", "AVAILABLE CONTACTS",
-        14, 239, 286, 12, color=MUTED_INK,
+        14, 426, 286, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_heading(
         model, "selected_label", "SELECTED SIGNERS",
-        320, 239, 286, 12, color=MUTED_INK,
+        320, 426, 286, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_list_item_selector(
-        model, "available_contacts", (), 14, 253, 286,
-        max_height=96, min_height=96, max_visible_items=5,
+        model, "available_contacts", (), 14, 440, 286,
+        max_height=72, min_height=72, max_visible_items=4,
     )
     add_list_item_selector(
-        model, "selected_contacts", (), 320, 253, 286,
-        max_height=96, min_height=96, max_visible_items=5,
+        model, "selected_contacts", (), 320, 440, 286,
+        max_height=72, min_height=72, max_visible_items=4,
     )
     add_description(
         model, "contacts_empty",
         "No compatible saved contacts match this search. Add or import a contact, or continue with open signing.",
-        18, 257, 278, 84,
+        18, 444, 278, 66,
     )
     add_description(
         model, "selected_empty", "No expected signers selected.",
-        324, 257, 278, 84,
+        324, 444, 278, 66,
     )
     add_button(
-        model, "manage_expected", "Manage contacts", 218, 354, 184, 24,
+        model, "manage_expected", "Manage contacts", 218, 518, 184, 24,
         variant="secondary", enabled=True,
         help_text="Select an available contact to add it, select a selected signer to remove it, or manage contacts when no row is selected.",
     )
     add_description(
         model, "signer_policy_note",
         "OPEN SIGNING: When no expected signers are selected, any compatible Majik Key may sign while the envelope remains unsealed.",
-        14, 411, 592, 34,
+        14, 548, 592, 34,
     )
     add_description(
         model, "continue_info", "", 16, 181, 588, 150,
     )
     add_description(
-        model, "config_error", "", 14, 462, 592, 24,
+        model, "config_error", "", 14, 588, 592, 24,
         color=BRAND_ORANGE,
     )
 
@@ -823,6 +993,8 @@ def open_sign_wizard(
         "expected_contact_ids": [],
         "selected_contact_ids": [],
         "available_contact_ids": [],
+        "signature_algorithms": list(default_profile_algorithms),
+        "signature_profile": profile_ids[0],
         "expiry_preset": "7d",
         "valid_until": None,
         "existing_sidecar_path": document_summary.get("sidecar_path"),
@@ -922,6 +1094,103 @@ def open_sign_wizard(
             if normalized is not None and normalized != control.getText().strip():
                 control.setText(normalized)
 
+    def _selected_algorithm_ids(control_name, ids):
+        control = dialog.getControl(control_name)
+        try:
+            positions = [int(index) for index in control.getSelectedItemsPos()]
+        except Exception:
+            positions = []
+        return [
+            ids[index] for index in positions
+            if 0 <= index < len(ids)
+        ]
+
+    def _set_multi_selection(control_name, ids, selected_ids):
+        control = dialog.getControl(control_name)
+        indexes = tuple(
+            index for index, algorithm_id in enumerate(ids)
+            if algorithm_id in selected_ids
+        )
+        try:
+            control.selectItemsPos(indexes, True)
+            return
+        except Exception:
+            pass
+        try:
+            control.getModel().setPropertyValue("SelectedItems", indexes)
+        except Exception:
+            pass
+
+    def selected_profile_record():
+        selected_index = int(dialog.getControl("signature_profile").getSelectedItemPos())
+        if 0 <= selected_index < len(profiles):
+            return profiles[selected_index]
+        return profiles[0]
+
+    def selected_signing_algorithms():
+        if continuing_existing():
+            return []
+        custom = (
+            custom_profile_available
+            and int(dialog.getControl("custom_profile").getState()) == 1
+        )
+        if custom:
+            selected = (
+                _selected_algorithm_ids("classical_algorithms", classical_ids)
+                + _selected_algorithm_ids("post_quantum_algorithms", post_quantum_ids)
+            )
+        else:
+            selected = [
+                str(item) for item in (selected_profile_record().get("algorithms") or [])
+            ]
+        return list(dict.fromkeys(selected))
+
+    def update_profile_selection():
+        append_existing = state["page"] == 1 and continuing_existing()
+        custom_control = dialog.getControl("custom_profile")
+        custom_control.setEnable(custom_profile_available and state["page"] == 1 and not append_existing)
+        custom = (
+            custom_profile_available and state["page"] == 1 and not append_existing
+            and int(custom_control.getState()) == 1
+        )
+        profile_control = dialog.getControl("signature_profile")
+        profile_selector_visible = state["page"] == 1 and not append_existing and not custom
+        profile_control.setVisible(profile_selector_visible)
+        profile_control.setEnable(profile_selector_visible)
+        dialog.getControl("profile_label").setVisible(profile_selector_visible)
+        dialog.getControl("custom_profile").setVisible(state["page"] == 1 and not append_existing)
+        profile = selected_profile_record()
+        description = (
+            "Choose a custom combination below. Select at least one post-quantum "
+            "signature algorithm; every selection must be available on this Majik Key."
+            if custom else str(profile.get("description") or "")
+        )
+        dialog.getControl("profile_description").setText(description)
+        dialog.getControl("profile_description").setVisible(state["page"] == 1 and not append_existing)
+        for name in (
+            "classical_algorithms_label", "post_quantum_algorithms_label",
+            "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
+        ):
+            control = dialog.getControl(name)
+            control.setVisible(custom)
+            control.setEnable(custom)
+        if state["page"] == 1 and not append_existing and not custom:
+            chosen = list(profile.get("algorithms") or [])
+            _set_multi_selection("classical_algorithms", classical_ids, chosen)
+            _set_multi_selection("post_quantum_algorithms", post_quantum_ids, chosen)
+        if state["page"] == 1 and not append_existing:
+            try:
+                refresh_expected_signers()
+            except NameError:
+                pass
+
+    def profile_selection_changed():
+        if int(dialog.getControl("custom_profile").getState()) != 1:
+            selected = list(selected_profile_record().get("algorithms") or [])
+            _set_multi_selection("classical_algorithms", classical_ids, selected)
+            _set_multi_selection("post_quantum_algorithms", post_quantum_ids, selected)
+        update_profile_selection()
+
     def update_expected_signer_buttons():
         available_index = int(dialog.getControl("available_contacts").getSelectedItemPos())
         selected_index = int(dialog.getControl("selected_contacts").getSelectedItemPos())
@@ -957,8 +1226,18 @@ def open_sign_wizard(
                     log_exception("ui.sign_wizard.public_key_search_failed", error)
                     public_key_search_cache[normalized_query] = ()
             public_key_matches = public_key_search_cache[normalized_query]
+        required_algorithms = selected_signing_algorithms() or default_profile_algorithms
+        compatible_contacts = eligible_expected_signer_contacts(
+            contacts, required_algorithms
+        )
+        compatible_ids = {
+            str(contact.get("id") or "") for contact in compatible_contacts
+        }
+        state["selected_contact_ids"] = [
+            item for item in state["selected_contact_ids"] if item in compatible_ids
+        ]
         matches = search_expected_signer_contacts(
-            contacts,
+            compatible_contacts,
             search_query,
             state["selected_contact_ids"],
             public_key_matches,
@@ -1031,6 +1310,18 @@ def open_sign_wizard(
             for contact in contacts
             if str(contact.get("id") or "") in expected_ids
         ]
+        signing_algorithms = selected_signing_algorithms()
+        if not append_existing:
+            if not signing_algorithms:
+                raise ValueError("Choose at least one signing algorithm.")
+            if not any(item.startswith("pq:") for item in signing_algorithms):
+                raise ValueError("A signing profile must include at least one post-quantum signature algorithm.")
+        state["signature_algorithms"] = signing_algorithms
+        state["signature_profile"] = (
+            "existing-envelope" if append_existing else
+            ("custom" if int(dialog.getControl("custom_profile").getState()) == 1
+             else str(selected_profile_record().get("id") or ""))
+        )
         state["expected_contact_ids"] = expected_ids
         state["valid_until"] = expiry
         state["existing_sidecar_path"] = (
@@ -1047,12 +1338,25 @@ def open_sign_wizard(
             if append_existing
             else ("\n".join("•  " + label for label in labels) or "No additional expected signers (open signer policy).")
         )
+        selected_names = [
+            str(algorithm_by_id.get(item, {}).get("name") or item)
+            for item in signing_algorithms
+        ]
+        if append_existing:
+            profile_display = "Existing envelope profile (unchanged)"
+        elif state["signature_profile"] == "custom":
+            profile_display = "Custom · " + " + ".join(selected_names)
+        else:
+            profile_display = "{} · {}".format(
+                selected_profile_record().get("label") or "Signature profile",
+                " + ".join(selected_names),
+            )
         review_values = {
             "account": "{}  ·  {}".format(
                 account.get("label") or "Majik Key",
                 str(account.get("fingerprint") or "")[:24],
             ),
-            "profile": "Ed25519 + ML-DSA-87",
+            "profile": profile_display,
             "output": "Detached .mjksig sidecar next to a Signed_ file copy",
             "expiration": expiry_display,
             "expected_signers": signer_display,
@@ -1077,6 +1381,9 @@ def open_sign_wizard(
         )
 
     configure_controls = (
+        "profile_label", "signature_profile", "custom_profile", "profile_description",
+        "classical_algorithms_label", "post_quantum_algorithms_label",
+        "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
         "expiry_enabled", "expiry_preset", "custom_expiry_label", "custom_time_label",
         "custom_expiry_date", "custom_expiry_hour", "custom_expiry_minute",
         "custom_expiry_meridiem", "expiry_hint", "contact_label",
@@ -1132,6 +1439,30 @@ def open_sign_wizard(
         update_expiry_controls()
         if page == 1:
             append_existing = continuing_existing()
+            update_profile_selection()
+            custom = (
+                custom_profile_available
+                and int(dialog.getControl("custom_profile").getState()) == 1
+            )
+            profile_controls = (
+                "profile_label", "signature_profile", "custom_profile",
+                "profile_description", "classical_algorithms_label",
+                "post_quantum_algorithms_label", "classical_algorithms",
+                "post_quantum_algorithms", "core_profile_note",
+            )
+            for name in profile_controls:
+                if name in ("profile_label", "signature_profile"):
+                    visible = not append_existing and not custom
+                elif name == "custom_profile":
+                    visible = not append_existing
+                elif name in (
+                    "classical_algorithms_label", "post_quantum_algorithms_label",
+                    "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
+                ):
+                    visible = not append_existing and custom
+                else:
+                    visible = not append_existing
+                dialog.getControl(name).setVisible(visible)
             contact_controls = (
                 "contact_label", "contact_search_label", "contact_search",
                 "available_label", "selected_label", "available_contacts",
@@ -1171,6 +1502,9 @@ def open_sign_wizard(
         configure_state = {
             "expiration_enabled": expiry_enabled(),
             "custom_expiry": state["expiry_preset"] == "custom",
+            "custom_profile": page == 1 and not append_existing
+            and custom_profile_available
+            and int(dialog.getControl("custom_profile").getState()) == 1,
             "continuing_existing": append_existing,
             "continue_info": dialog.getControl("continue_info").getText(),
             "error_visible": bool(state.get("config_error_visible")),
@@ -1326,6 +1660,27 @@ def open_sign_wizard(
         listeners.append(expiry_preset_listener)
         dialog.getControl("expiry_preset").addItemListener(expiry_preset_listener)
 
+        signature_profile_listener = _live_item_listener(
+            profile_selection_changed, "signature profile preset"
+        )
+        custom_profile_listener = _live_item_listener(
+            lambda: update_page(), "custom signature profile toggle"
+        )
+        classical_selection_listener = _live_item_listener(
+            refresh_expected_signers, "classical signature selection"
+        )
+        post_quantum_selection_listener = _live_item_listener(
+            refresh_expected_signers, "post-quantum signature selection"
+        )
+        listeners.extend((
+            signature_profile_listener, custom_profile_listener,
+            classical_selection_listener, post_quantum_selection_listener,
+        ))
+        dialog.getControl("signature_profile").addItemListener(signature_profile_listener)
+        dialog.getControl("custom_profile").addItemListener(custom_profile_listener)
+        dialog.getControl("classical_algorithms").addItemListener(classical_selection_listener)
+        dialog.getControl("post_quantum_algorithms").addItemListener(post_quantum_selection_listener)
+
         def available_selection_changed():
             if int(dialog.getControl("available_contacts").getSelectedItemPos()) >= 0:
                 dialog.getControl("selected_contacts").selectItemPos(-1, True)
@@ -1368,6 +1723,7 @@ def open_sign_wizard(
                 _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
             )
 
+        update_profile_selection()
         refresh_expected_signers()
         update_page()
         dialog.execute()

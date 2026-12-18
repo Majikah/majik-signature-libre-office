@@ -626,6 +626,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         "can_seal_existing": can_seal,
                     }
 
+                signing_capabilities = client.request("capabilities")
                 selection = open_sign_wizard(
                     self._context,
                     self._frame,
@@ -634,6 +635,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     contacts,
                     contact_search_callback=search_contact_public_keys,
                     load_sidecar_callback=load_existing_signature,
+                    signing_capabilities=signing_capabilities,
                 )
                 action = selection.get("action")
                 if action in ("cancel", None):
@@ -661,6 +663,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             expected_contact_ids = selection.get("expected_contact_ids") or []
             valid_until = selection.get("valid_until")
             existing_sidecar_path = selection.get("existing_sidecar_path")
+            signature_algorithms = selection.get("signature_algorithms") or []
 
             try:
                 result = sign_active_writer_document(
@@ -669,6 +672,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     expected_contact_ids=expected_contact_ids,
                     valid_until=valid_until,
                     existing_sidecar_path=existing_sidecar_path,
+                    signature_algorithms=signature_algorithms,
                 )
             except DocumentActionError as error:
                 if error.code != "signed_output_exists":
@@ -694,6 +698,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         expected_contact_ids=expected_contact_ids,
                         valid_until=valid_until,
                         existing_sidecar_path=existing_sidecar_path,
+                        signature_algorithms=signature_algorithms,
                     )
                 elif choice == "folder":
                     output_directory = choose_output_directory(
@@ -708,6 +713,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         output_directory=output_directory,
                         expected_contact_ids=expected_contact_ids,
                         valid_until=valid_until,
+                        signature_algorithms=signature_algorithms,
                     )
                 else:
                     log_diagnostic("sign.output_conflict.cancelled")
@@ -721,6 +727,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 result,
                 account,
                 current_contacts,
+                signing_capabilities=signing_capabilities,
             )
             if action == "action":
                 try:

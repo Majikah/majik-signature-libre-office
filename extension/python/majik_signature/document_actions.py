@@ -446,6 +446,7 @@ def sign_active_writer_document(
     expected_contact_ids=None,
     valid_until=None,
     existing_sidecar_path=None,
+    signature_algorithms=None,
 ):
     """Save the active LibreOffice document, then ask the Rust bridge for detached signing.
 
@@ -550,6 +551,7 @@ def sign_active_writer_document(
             expected_contact_ids=list(expected_contact_ids or []),
             valid_until=valid_until,
             existing_sidecar_path=existing_sidecar_path,
+            signature_algorithms=list(signature_algorithms or []),
         )
     except Exception:
         # Keep the Signed_ copy for inspection/retry; never delete user document data

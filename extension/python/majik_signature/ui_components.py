@@ -196,6 +196,43 @@ def add_list_item_selector(
     return model
 
 
+def add_multi_select_list(
+    dialog_model, name, items, x, y, width, height,
+    max_visible_items=8, selected_indices=(), help_text="", padded=False, **properties
+):
+    """Add a bounded native multi-select list for custom signature mixes."""
+    labels = tuple(_choice_label(item, padded) for item in (items or ()))
+    control_properties = {
+        "MultiSelection": True,
+        "Dropdown": False,
+        "LineCount": max(1, min(int(max_visible_items), max(1, len(labels)))),
+        "Border": 1,
+        "BackgroundColor": WARM_SURFACE,
+        "TextColor": INK,
+    }
+    if help_text:
+        control_properties["HelpText"] = str(help_text)
+    control_properties.update(properties)
+    model = _add_control(
+        dialog_model, name, LIST_BOX, x, y, width, height, "",
+        **control_properties
+    )
+    _insert_list_items(model, labels)
+    selected = tuple(
+        int(index) for index in selected_indices
+        if 0 <= int(index) < len(labels)
+    )
+    if selected:
+        try:
+            model.setPropertyValue("SelectedItems", selected)
+        except Exception:
+            try:
+                model.SelectedItems = selected
+            except Exception:
+                pass
+    return model
+
+
 def replace_list_selector_items(control, items, padded=True, clear_selection=True):
     """Replace a selector's rows without growing its viewport."""
     labels = tuple(_choice_label(item, padded) for item in (items or ()))
@@ -548,26 +585,84 @@ class WizardShell:
     LibreOffice's full model re-layout on every step transition.
     """
 
-    def __init__(self, dialog, toolkit, parent, layout_scale=1.0):
+    def __init__(self, dialog, toolkit, parent, layout_scale=1.0, padding=8):
         self.dialog = dialog
         self.toolkit = toolkit
         self.parent = parent
         self.layout_scale = max(0.1, min(1.0, float(layout_scale or 1.0)))
+        self.padding = max(0, int(padding))
         self._last_size = None
+        # The dialog is already peer-backed when WizardShell is created. Remember
+        # its live size so the first page render does not issue a redundant resize.
+        try:
+            current_size = dialog.getPosSize()
+            self._last_size = (
+                int(current_size.Width),
+                int(current_size.Height),
+            )
+        except Exception:
+            pass
+
+    def _padded_control_bounds(self, width, control_bounds):
+        """Inset footer controls from the shell edges without changing their vertical layout."""
+        bounds = {
+            name: tuple(int(value) for value in control_bounds[name])
+            for name in (control_bounds or {})
+        }
+        padding = min(self.padding, max(0, int(width) // 8))
+        if not padding or not bounds:
+            return bounds
+
+        left_edge = any(
+            x < int(width) // 2 and x <= padding * 2
+            for x, _y, _control_width, _control_height in bounds.values()
+        )
+        right_edge = any(
+            x >= int(width) // 2
+            and int(width) - (x + control_width) <= padding * 2
+            for x, _y, control_width, _control_height in bounds.values()
+        )
+
+        padded = {}
+        for name, (x, y, control_width, control_height) in bounds.items():
+            left_margin = x
+            right_margin = int(width) - (x + control_width)
+            if left_margin <= padding * 2 and right_margin <= padding * 2:
+                # Full-width footer messages receive an inset on both sides.
+                x += padding
+                control_width = max(1, control_width - padding * 2)
+            elif x < int(width) // 2 and left_edge:
+                # Keep the left action (Back) aligned with the padded content edge.
+                x += padding
+            elif x >= int(width) // 2 and right_edge:
+                # Move the complete right-hand action group inward together.
+                x -= padding
+            padded[name] = (x, y, control_width, control_height)
+        return padded
 
     def set_page_geometry(self, width, height, control_bounds=None):
         width = max(1, int(width))
         height = max(1, int(height))
+        padded_bounds = self._padded_control_bounds(width, control_bounds or {})
         _resize_dialog(
             self.dialog, self.toolkit, self.parent,
-            width, height, self.layout_scale, control_bounds or {},
+            width, height, self.layout_scale, padded_bounds,
             resize_window=False,
         )
         scaled_width = max(1, int(round(width * self.layout_scale)))
         scaled_height = max(1, int(round(height * self.layout_scale)))
         size = _appfont_size_to_pixels(self.toolkit, scaled_width, scaled_height)
         if size != self._last_size:
-            self.dialog.setPosSize(0, 0, size[0], size[1], 15)
-            _center_dialog(self.dialog, self.toolkit, self.parent)
+            # Apply the size/centering change in one native peer operation. Do
+            # not mutate the dialog model or call a second recenter operation:
+            # both can trigger VCL re-layout flashes while a wizard is open.
+            try:
+                current = self.dialog.getPosSize()
+                x = int(current.X) + (int(current.Width) - size[0]) // 2
+                y = int(current.Y) + (int(current.Height) - size[1]) // 2
+                self.dialog.setPosSize(x, y, size[0], size[1], 15)
+            except Exception:
+                # WIDTH|HEIGHT only; preserve the peer's existing position.
+                self.dialog.setPosSize(0, 0, size[0], size[1], 12)
             self._last_size = size
         return {"width": scaled_width, "height": scaled_height, "pixels": size}

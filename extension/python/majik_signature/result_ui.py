@@ -65,6 +65,46 @@ def signature_output_directory(result):
     return None
 
 
+def signing_algorithm_summary(result, signing_capabilities=None):
+    """Render the algorithms recorded in the resulting envelope with presentation names."""
+    algorithms = result.get("algorithms") or []
+    catalog = (signing_capabilities or {}).get("supported_signing_algorithms") or []
+    names_by_id = {
+        str(item.get("id") or ""): str(item.get("name") or "").strip()
+        for item in catalog
+        if isinstance(item, dict) and item.get("id")
+    }
+
+    def friendly_fallback(identifier):
+        value = str(identifier or "").strip()
+        if ":" in value:
+            value = value.split(":", 1)[1]
+        normalized = value.casefold().replace("_", "-")
+        if normalized == "ed25519":
+            return "Ed25519"
+        if normalized.startswith("ml-dsa-"):
+            return "ML-DSA-" + value[len("ml-dsa-"):]
+        if normalized.startswith("slh-dsa-"):
+            return "SLH-DSA-" + value[len("slh-dsa-"):].upper()
+        if normalized.startswith("falcon-"):
+            return "Falcon-" + value[len("falcon-"):]
+        return value.replace("-", " ").replace("_", " ").title() or "Unknown algorithm"
+
+    labels = []
+    for item in algorithms:
+        if isinstance(item, dict):
+            algorithm_id = str(item.get("id") or "")
+            inline_name = str(item.get("name") or "").strip()
+        else:
+            algorithm_id = str(item or "")
+            inline_name = ""
+        label = names_by_id.get(algorithm_id) or inline_name or friendly_fallback(algorithm_id)
+        if label and label not in labels:
+            labels.append(label)
+
+    return " + ".join(labels) if labels else "Not reported"
+
+
 def _technical_table_rows(value, prefix="", maximum=16):
     """Flatten metadata without redundant result wrappers or opaque list counts."""
     rows = []
@@ -441,7 +481,7 @@ def _result_dialog(
             pass
         dialog.dispose()
 
-def open_signing_result(context, frame, result, account, contacts):
+def open_signing_result(context, frame, result, account, contacts, signing_capabilities=None):
     """Show the concise signing summary and optionally offer a post-sign seal action."""
     contact_by_id = {
         str(contact.get("id") or ""): contact
@@ -472,7 +512,7 @@ def open_signing_result(context, frame, result, account, contacts):
     rows = [
         ("Document", os.path.basename(result.get("signed_output_path") or result.get("source_path") or "Signed_ document")),
         ("Issuer", signer),
-        ("Profile", "Ed25519 + ML-DSA-87"),
+        ("Profile", signing_algorithm_summary(result, signing_capabilities)),
         ("Signed at", result.get("signature_timestamp") or "Timestamp recorded in the envelope"),
         ("Expires", expiry),
         ("Signers", "{} signed · {} pending".format(signed, pending) if expected else "Issuer only"),
@@ -499,12 +539,15 @@ def open_signing_result(context, frame, result, account, contacts):
 
 def open_sealing_result(context, frame, result):
     """Show the newly created sealed sidecar without hiding the original sidecar path."""
+    seal_hash = result.get("seal_hash")
+    if isinstance(seal_hash, dict):
+        seal_hash = seal_hash.get("hash")
     rows = [
         ("Document signature", os.path.basename(result.get("input_sidecar_path") or "Original .mjksig")),
         ("Sealed output", os.path.basename(result.get("sealed_sidecar_path") or "Sealed_ sidecar")),
         ("Sealed by", str(result.get("sealed_by") or "Unknown")[:24]),
         ("Sealed at", result.get("seal_timestamp") or "Timestamp recorded in seal"),
-        ("Seal hash", str(result.get("seal_hash") or "Recorded in the envelope")[:70]),
+        ("Seal hash", str(seal_hash or "Recorded in the envelope")[:70]),
         ("Signatures", result.get("signature_count") or "—"),
         ("Original", "Preserved; not overwritten"),
     ]
