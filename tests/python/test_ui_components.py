@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 PYTHON_ROOT = Path(__file__).resolve().parents[2] / "extension" / "python"
@@ -10,6 +11,63 @@ if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
 from majik_signature import ui, ui_components
+
+
+class WizardShellResizeTests(unittest.TestCase):
+    class FakeDialog:
+        def __init__(self, x=100, y=80, width=600, height=350):
+            self.bounds = SimpleNamespace(X=x, Y=y, Width=width, Height=height)
+            self.resize_calls = []
+
+        def getPosSize(self):
+            return self.bounds
+
+        def setPosSize(self, x, y, width, height, flags):
+            self.resize_calls.append((x, y, width, height, flags))
+            if flags & 1:
+                self.bounds.X = x
+            if flags & 2:
+                self.bounds.Y = y
+            if flags & 4:
+                self.bounds.Width = width
+            if flags & 8:
+                self.bounds.Height = height
+
+    def test_initial_page_size_does_not_trigger_redundant_native_resize(self):
+        dialog = self.FakeDialog(width=600, height=350)
+        with (
+            mock.patch.object(ui_components, "_resize_dialog") as resize,
+            mock.patch.object(
+                ui_components, "_appfont_size_to_pixels",
+                side_effect=lambda _toolkit, width, height: (width, height),
+            ),
+            mock.patch.object(ui_components, "_center_dialog") as center,
+        ):
+            shell = ui_components.WizardShell(dialog, object(), None, 1.0)
+            shell.set_page_geometry(600, 350, {"back": (12, 310, 78, 22)})
+
+        self.assertEqual(dialog.resize_calls, [])
+        self.assertFalse(resize.call_args.kwargs["resize_window"])
+        center.assert_not_called()
+
+    def test_dynamic_resize_uses_one_live_peer_call_without_model_relayout(self):
+        dialog = self.FakeDialog(width=600, height=350)
+        with (
+            mock.patch.object(ui_components, "_resize_dialog") as resize,
+            mock.patch.object(
+                ui_components, "_appfont_size_to_pixels",
+                side_effect=lambda _toolkit, width, height: (width, height),
+            ),
+            mock.patch.object(ui_components, "_center_dialog") as center,
+        ):
+            shell = ui_components.WizardShell(dialog, object(), None, 1.0)
+            shell.set_page_geometry(600, 266, {"back": (12, 226, 78, 22)})
+            shell.set_page_geometry(600, 266, {"back": (12, 226, 78, 22)})
+
+        self.assertEqual(len(dialog.resize_calls), 1)
+        self.assertEqual(dialog.resize_calls[0], (100, 122, 600, 266, 15))
+        self.assertFalse(resize.call_args.kwargs["resize_window"])
+        center.assert_not_called()
 
 
 class SharedUiComponentTests(unittest.TestCase):
