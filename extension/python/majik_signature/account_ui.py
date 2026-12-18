@@ -457,6 +457,11 @@ def _selected_profile_algorithms(profile_id, profiles, custom_controls=None):
     return ["classic:ed25519", "pq:ml-dsa-87"]
 
 
+def _custom_profile_controls_visible(page, profile_id):
+    """Show custom algorithm choices only on the signing-key page in custom mode."""
+    return int(page) == 1 and str(profile_id) == "custom"
+
+
 def _build_signing_algorithm_checkboxes(
     model, algorithms, x=14, y=214, column_width=282, row_height=19
 ):
@@ -482,18 +487,21 @@ def _build_signing_algorithm_checkboxes(
         groups[strength].append(item)
 
     controls = {}
+    heading_controls = []
     y_cursor = y
     for strength in group_order:
         items = groups.get(strength) or []
         if not items:
             continue
+        heading_name = "algorithm_group_{}".format(len(controls))
         add_heading(
             model,
-            "algorithm_group_{}".format(len(controls)),
+            heading_name,
             "POST-QUANTUM  ·  {}".format(strength.upper()),
             x, y_cursor, column_width * 2, 12,
             color=MUTED_INK,
         )
+        heading_controls.append(heading_name)
         y_cursor += 14
         for index, item in enumerate(items):
             algorithm_id = str(item.get("id") or "")
@@ -516,7 +524,7 @@ def _build_signing_algorithm_checkboxes(
             )
             controls[algorithm_id] = control_name
         y_cursor += ((len(items) + 1) // 2) * row_height + 5
-    return controls, y_cursor
+    return controls, tuple(heading_controls), y_cursor
 
 
 def _create_account(context, frame, client):
@@ -601,7 +609,7 @@ def _create_account(context, frame, client):
         12, 166, 576, 20,
         color=MUTED_INK,
     )
-    algorithm_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
+    algorithm_controls, algorithm_heading_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
         model, algorithms, x=12, y=194, column_width=288, row_height=18
     )
     add_description(
@@ -656,7 +664,7 @@ def _create_account(context, frame, client):
         challenge_controls[index] = "challenge_{}".format(index)
 
     add_description(model, "wizard_error", "", 12, 287, 576, 30, color=BRAND_ORANGE)
-    add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=False)
+    add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=True)
     add_button(model, "next", "Continue", 426, 310, 88, 22, variant="primary")
     add_button(model, "finish", "Create key", 416, 310, 98, 22, variant="primary", default=True)
     add_button(model, "cancel", "Cancel", 526, 310, 62, 22, variant="secondary")
@@ -695,7 +703,7 @@ def _create_account(context, frame, client):
             "wizard_error",
         ),
     }
-    custom_controls = tuple(algorithm_controls.values())
+    custom_controls = tuple(algorithm_controls.values()) + algorithm_heading_controls
 
     def selected_language():
         index = int(dialog.getControl("language").getSelectedItemPos())
@@ -712,8 +720,9 @@ def _create_account(context, frame, client):
     def update_profile_controls():
         profile_id = selected_profile_id()
         custom = profile_id == "custom"
+        show_custom = _custom_profile_controls_visible(state["page"], profile_id)
         for control_name in custom_controls:
-            dialog.getControl(control_name).setVisible(state["page"] == 1 and custom)
+            dialog.getControl(control_name).setVisible(show_custom)
         if profile_id != "custom":
             profile = next((item for item in profiles if item.get("id") == profile_id), profiles[0])
             dialog.getControl("profile_description").setText(str(profile.get("description") or ""))
@@ -721,7 +730,7 @@ def _create_account(context, frame, client):
             dialog.getControl("profile_description").setText(
                 "Select additional post-quantum signature algorithms. Core signing algorithms remain included."
             )
-        dialog.getControl("keys_note").setVisible(state["page"] == 1 and custom)
+        dialog.getControl("keys_note").setVisible(show_custom)
 
     def generate_mnemonic():
         generated = client.request(
