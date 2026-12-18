@@ -727,6 +727,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 result,
                 account,
                 current_contacts,
+                signing_capabilities=signing_capabilities,
             )
             if action == "action":
                 try:
