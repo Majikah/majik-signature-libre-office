@@ -996,73 +996,417 @@ def _choose_import_file(context, frame):
     return data
 
 
-def _import_account(context, frame, client):
-    log_diagnostic("account.import.begin")
-    data = None
-    encoded = ""
-    passphrase = ""
-    values = _form(
-        context, frame, "Import Majik Key",
-        [("label", "Key name / label (optional)", False, "")],
-        width=230,
-        instructions="Choose a display name for this imported key. Leave it blank to keep its existing name.",
+def _import_account(context, frame, client, force_manual=False):
+    """Import a backup or manually supplied recovery phrase through a three-step wizard."""
+    log_diagnostic("account.import.wizard.begin")
+    capabilities = client.request("capabilities")
+    algorithms, profiles = _signing_profile_catalog(capabilities)
+    if not profiles:
+        raise BridgeError(
+            "signing_profiles_unavailable",
+            "The Rust bridge did not return the supported signing-profile presets.",
+        )
+    languages = [
+        str(code) for code in (capabilities.get("supported_mnemonic_languages") or ["en"])
+        if str(code) in _MNEMONIC_LANGUAGE_LABELS
+    ] or ["en"]
+    language_labels = [_MNEMONIC_LANGUAGE_LABELS[code] for code in languages]
+    modes = ["Backup file", "Recovery phrase"]
+    profile_ids = [str(item.get("id")) for item in profiles] + ["custom"]
+    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles] + ["Custom signing mix"]
+
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Import a Majik Key", width=600, height=350
     )
-    if values is None:
-        log_diagnostic("account.import.label_form.cancelled")
-        return False
-    label = values.get("label", "").strip() or None
-    values.clear()
-    if label is not None and len(label) > 256:
-        _show(context, frame, "Key name is too long", "Key names must be 256 characters or fewer.")
-        return False
-    try:
+    add_heading(model, "brand", "MAJIK KEY  ·  IMPORT ACCOUNT", 12, 8, 576, 15, color=BRAND_ORANGE)
+    add_heading(model, "step", "STEP 1 OF 3  ·  CHOOSE SOURCE", 12, 27, 576, 16)
+
+    add_description(
+        model, "source_intro",
+        "Restore from a supported backup file or enter an existing recovery phrase manually.",
+        12, 50, 576, 28,
+    )
+    add_heading(model, "source_mode_title", "IMPORT SOURCE", 12, 88, 576, 12, color=MUTED_INK)
+    add_dropdown(
+        model, "source_mode", modes, 12, 103, 240, 24,
+        selected_index=1 if force_manual else 0, max_visible_items=2,
+    )
+    add_button(
+        model, "choose_file", "Choose backup file…", 12, 140, 170, 24,
+        variant="secondary",
+    )
+    add_description(model, "file_status", "No backup file selected.", 194, 140, 394, 34)
+    add_heading(model, "phrase_title", "RECOVERY PHRASE", 12, 134, 576, 12, color=MUTED_INK)
+    _add_control(
+        model, "mnemonic", "com.sun.star.awt.UnoControlEditModel",
+        12, 149, 576, 78, Text="", Border=1, MultiLine=True,
+        HScroll=False, VScroll=True,
+        HelpText="Enter the existing 12-word or 24-word recovery phrase in order.",
+    )
+    add_heading(model, "language_title", "MNEMONIC LANGUAGE", 12, 238, 576, 12, color=MUTED_INK)
+    add_dropdown(
+        model, "language", language_labels, 12, 253, 260, 24,
+        selected_index=0, max_visible_items=len(language_labels),
+        help_text="Select the wordlist language used by the recovery phrase or backup.",
+    )
+    add_description(
+        model, "source_note",
+        "Encrypted .mjkkey and account backups retain their existing passphrase. Mnemonic backups are protected with a new local passphrase.",
+        12, 284, 576, 26,
+    )
+
+    add_description(
+        model, "keys_intro",
+        "Choose the signing algorithms to provision when the source is a mnemonic recovery backup. Existing encrypted account imports keep their stored keys unchanged.",
+        12, 50, 576, 36,
+    )
+    add_heading(model, "profile_title", "SIGNING PROFILE", 12, 90, 576, 12, color=MUTED_INK)
+    add_dropdown(
+        model, "profile_preset", profile_labels, 12, 105, 576, 24,
+        selected_index=0, max_visible_items=6,
+        help_text="Presets add supported signing algorithms. Custom lets you select optional post-quantum signatures.",
+    )
+    add_description(model, "profile_description", str(profiles[0].get("description") or ""), 12, 135, 576, 28)
+    add_description(
+        model, "core_keys_note",
+        "The account's core keys are always included. Only signature algorithms are offered here; ML-KEM and Web3 wallet options are not selectable.",
+        12, 166, 576, 20, color=MUTED_INK,
+    )
+    algorithm_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
+        model, algorithms, x=12, y=194, column_width=288, row_height=18
+    )
+    add_description(
+        model, "keys_note",
+        "Custom choices are added to the core key set. Existing encrypted account files are imported without rebuilding their key material.",
+        12, min(algorithms_bottom + 2, 422), 576, 28,
+    )
+
+    add_description(
+        model, "account_intro",
+        "Choose how this account appears in LibreOffice. A manually entered recovery phrase needs a new vault passphrase.",
+        12, 50, 576, 34,
+    )
+    add_heading(model, "label_title", "ACCOUNT NAME (OPTIONAL)", 12, 94, 576, 12, color=MUTED_INK)
+    _add_control(
+        model, "label", "com.sun.star.awt.UnoControlEditModel",
+        12, 109, 576, 23, Text="", Border=1,
+    )
+    add_heading(model, "passphrase_title", "NEW VAULT PASSPHRASE", 12, 151, 276, 12, color=MUTED_INK)
+    _add_control(
+        model, "passphrase", "com.sun.star.awt.UnoControlEditModel",
+        12, 166, 276, 23, Text="", Border=1, EchoChar=9679,
+    )
+    add_heading(model, "confirm_title", "CONFIRM PASSPHRASE", 304, 151, 272, 12, color=MUTED_INK)
+    _add_control(
+        model, "confirm", "com.sun.star.awt.UnoControlEditModel",
+        304, 166, 272, 23, Text="", Border=1, EchoChar=9679,
+    )
+    add_description(
+        model, "file_passphrase_note",
+        "For backup files, leave these fields blank. A new passphrase is requested only when the selected backup needs one.",
+        12, 203, 576, 36,
+    )
+
+    add_description(model, "wizard_error", "", 12, 263, 576, 30, color=BRAND_ORANGE)
+    add_button(model, "back", "Back", 12, 310, 78, 22, variant="secondary", enabled=False)
+    add_button(model, "next", "Continue", 426, 310, 88, 22, variant="primary")
+    add_button(model, "finish", "Import key", 416, 310, 98, 22, variant="primary", default=True)
+    add_button(model, "cancel", "Cancel", 526, 310, 62, 22, variant="secondary")
+
+    _activate_dialog(dialog, model, toolkit, parent)
+    shell = WizardShell(
+        dialog, toolkit, parent, float(_DIALOG_LAYOUT_SCALES.get(id(model), 1.0))
+    )
+    state = {
+        "page": 0,
+        "mode": "manual" if force_manual else "file",
+        "data": None,
+        "selected_algorithms": [],
+        "imported": False,
+        "action": "cancel",
+    }
+    listeners = []
+    custom_controls = tuple(algorithm_controls.values())
+    page_controls = {
+        0: (
+            "source_intro", "source_mode_title", "source_mode", "choose_file",
+            "file_status", "phrase_title", "mnemonic", "language_title",
+            "language", "source_note",
+        ),
+        1: (
+            "keys_intro", "profile_title", "profile_preset", "profile_description",
+            "core_keys_note", "keys_note",
+        ),
+        2: (
+            "account_intro", "label_title", "label", "passphrase_title",
+            "passphrase", "confirm_title", "confirm", "file_passphrase_note",
+        ),
+    }
+
+    def selected_language():
+        index = int(dialog.getControl("language").getSelectedItemPos())
+        return languages[index] if 0 <= index < len(languages) else "en"
+
+    def selected_profile_id():
+        index = int(dialog.getControl("profile_preset").getSelectedItemPos())
+        return profile_ids[index] if 0 <= index < len(profile_ids) else "hybrid-standard"
+
+    def update_source_mode():
+        index = int(dialog.getControl("source_mode").getSelectedItemPos())
+        state["mode"] = "manual" if index == 1 else "file"
+        manual = state["mode"] == "manual"
+        dialog.getControl("choose_file").setVisible(state["page"] == 0 and not manual)
+        dialog.getControl("file_status").setVisible(state["page"] == 0 and not manual)
+        for name in ("phrase_title", "mnemonic", "language_title", "language"):
+            dialog.getControl(name).setVisible(state["page"] == 0 and manual)
+        if manual:
+            if state["data"] is not None:
+                for index in range(len(state["data"])):
+                    state["data"][index] = 0
+                state["data"].clear()
+                state["data"] = None
+            dialog.getControl("file_status").setText("No backup file selected.")
+        else:
+            dialog.getControl("mnemonic").setText("")
+
+    def choose_file():
         data = _choose_import_file(context, frame)
         if data is None:
-            log_diagnostic("account.import.file_picker.cancelled")
-            return False
-        log_diagnostic("account.import.file_selected byte_count={}".format(len(data)))
-        encoded = base64.b64encode(data).decode("ascii")
-        try:
-            log_diagnostic("bridge.account_import.begin passphrase_supplied=False")
-            result = client.request(
-                "account_import", data_base64=encoded, label=label
-            )
-        except BridgeRemoteError as error:
-            if error.code != "new_passphrase_required":
-                raise
-            log_diagnostic("bridge.account_import.passphrase_required")
-            passphrase = _ask_passphrase(
-                context, frame, "Protect recovered account",
-                "This is a mnemonic recovery backup. Choose a new passphrase for the encrypted local account.",
-            )
-            if passphrase is None:
-                log_diagnostic("account.import.passphrase_form.cancelled")
-                return False
-            log_diagnostic("bridge.account_import.begin passphrase_supplied=True")
-            result = client.request(
-                "account_import",
-                data_base64=encoded,
-                new_passphrase=passphrase,
-                label=label,
-            )
-        account = result.get("account") or {}
-        fingerprint = account.get("fingerprint")
-        log_diagnostic("bridge.account_import.complete fingerprint_available={}".format(bool(fingerprint)))
-        if fingerprint:
-            client.request("account_select", fingerprint=fingerprint)
-            log_diagnostic("bridge.account_select.complete")
-        _show_key_success(
-            context, frame, "Majik Key imported",
-            "The key was imported into the encrypted local database. Existing encrypted accounts remain locked until you enter their existing passphrase.",
+            return
+        previous = state.get("data")
+        if previous is not None:
+            for index in range(len(previous)):
+                previous[index] = 0
+            previous.clear()
+        state["data"] = data
+        dialog.getControl("file_status").setText(
+            "Backup file selected and ready to import · {} bytes".format(len(data))
         )
-        return True
+
+    def update_profile_controls():
+        profile_id = selected_profile_id()
+        custom = profile_id == "custom"
+        for control_name in custom_controls:
+            dialog.getControl(control_name).setVisible(state["page"] == 1 and custom)
+        if custom:
+            dialog.getControl("profile_description").setText(
+                "Select optional post-quantum signatures. The account's core signing algorithms remain included."
+            )
+        else:
+            profile = next((item for item in profiles if item.get("id") == profile_id), profiles[0])
+            dialog.getControl("profile_description").setText(str(profile.get("description") or ""))
+        dialog.getControl("keys_note").setVisible(state["page"] == 1 and custom)
+
+    def update_page():
+        page = state["page"]
+        titles = (
+            "STEP 1 OF 3  ·  CHOOSE SOURCE",
+            "STEP 2 OF 3  ·  SIGNING KEYS",
+            "STEP 3 OF 3  ·  ACCOUNT DETAILS",
+        )
+        dialog.getControl("step").setText(titles[page])
+        for names in page_controls.values():
+            for name in names:
+                dialog.getControl(name).setVisible(False)
+        for name in page_controls[page]:
+            dialog.getControl(name).setVisible(True)
+        dialog.getControl("wizard_error").setVisible(False)
+        for name in custom_controls:
+            dialog.getControl(name).setVisible(False)
+        dialog.getControl("back").setVisible(page > 0)
+        dialog.getControl("next").setVisible(page < 2)
+        dialog.getControl("finish").setVisible(page == 2)
+        dialog.getControl("cancel").setVisible(True)
+        if page == 0:
+            dialog.getControl("source_mode").setEnable(not force_manual)
+            update_source_mode()
+        if page == 1:
+            update_profile_controls()
+        if page == 2:
+            manual = state["mode"] == "manual"
+            for name in ("passphrase_title", "passphrase", "confirm_title", "confirm"):
+                dialog.getControl(name).setVisible(manual)
+            dialog.getControl("file_passphrase_note").setVisible(not manual)
+        geometry = {
+            0: (600, 350, 310),
+            1: (600, max(510, min(580, algorithms_bottom + 82)), max(465, algorithms_bottom + 35)),
+            2: (600, 350, 310),
+        }[page]
+        width_value, height_value, footer_y = geometry
+        shell.set_page_geometry(
+            width_value,
+            height_value,
+            {
+                "back": (12, footer_y, 78, 22),
+                "next": (426, footer_y, 88, 22),
+                "finish": (416, footer_y, 98, 22),
+                "cancel": (526, footer_y, 62, 22),
+                "wizard_error": (12, footer_y - 32, 576, 26),
+            },
+        )
+
+    def show_error(message):
+        control = dialog.getControl("wizard_error")
+        control.setText(str(message)[:500])
+        control.setVisible(True)
+
+    def go_next():
+        if state["page"] == 0:
+            if state["mode"] == "file":
+                if state.get("data") is None:
+                    show_error("Choose a supported backup file before continuing.")
+                    return
+            else:
+                mnemonic = dialog.getControl("mnemonic").getText().strip()
+                words = mnemonic.split()
+                if len(words) not in (12, 24):
+                    show_error("Enter exactly 12 or 24 recovery words.")
+                    return
+                state["mnemonic"] = " ".join(words)
+            state["page"] = 1
+            update_page()
+            return
+        if state["page"] == 1:
+            selected = _selected_profile_algorithms(
+                selected_profile_id(), profiles,
+                {key: dialog.getControl(name) for key, name in algorithm_controls.items()},
+            )
+            if not selected or not any(item.startswith("pq:") for item in selected):
+                show_error("A signing profile must include at least one post-quantum signature algorithm.")
+                return
+            state["selected_algorithms"] = selected
+            state["page"] = 2
+            update_page()
+
+    def finish():
+        mode = state["mode"]
+        label = dialog.getControl("label").getText().strip() or None
+        if label is not None and len(label) > 256:
+            show_error("Key names must be 256 characters or fewer.")
+            return
+        selected_keys = state.get("selected_algorithms") or []
+        try:
+            if mode == "manual":
+                mnemonic = str(state.get("mnemonic") or "").strip()
+                passphrase = dialog.getControl("passphrase").getText()
+                confirmation = dialog.getControl("confirm").getText()
+                if not passphrase:
+                    show_error("Enter a new vault passphrase for the recovery phrase.")
+                    return
+                if passphrase != confirmation:
+                    show_error("The two passphrase entries must match.")
+                    return
+                result = client.request(
+                    "account_create",
+                    mnemonic=mnemonic,
+                    passphrase=passphrase,
+                    label=label,
+                    language=selected_language(),
+                    keys=selected_keys,
+                )
+            else:
+                data = state.get("data")
+                if data is None:
+                    show_error("Choose a backup file before importing.")
+                    return
+                encoded = base64.b64encode(data).decode("ascii")
+                try:
+                    result = client.request(
+                        "account_import",
+                        data_base64=encoded,
+                        label=label,
+                        language=selected_language(),
+                        keys=selected_keys,
+                    )
+                except BridgeRemoteError as error:
+                    if error.code != "new_passphrase_required":
+                        raise
+                    passphrase = _ask_passphrase(
+                        context, frame, "Protect recovered account",
+                        "This is a mnemonic recovery backup. Choose a new passphrase for the encrypted local account.",
+                    )
+                    if passphrase is None:
+                        return
+                    result = client.request(
+                        "account_import",
+                        data_base64=encoded,
+                        new_passphrase=passphrase,
+                        label=label,
+                        language=selected_language(),
+                        keys=selected_keys,
+                    )
+                    passphrase = ""
+                account = result.get("account") or {}
+                fingerprint = account.get("fingerprint")
+                if fingerprint:
+                    client.request("account_select", fingerprint=fingerprint)
+            if mode == "manual":
+                account = result.get("account") or {}
+                fingerprint = account.get("fingerprint") or result.get("fingerprint")
+                if fingerprint:
+                    client.request("account_select", fingerprint=fingerprint)
+            state["imported"] = True
+            state["action"] = "imported"
+            log_diagnostic(
+                "account.import.wizard.complete mode={} fingerprint_available={}".format(
+                    mode, bool(fingerprint)
+                )
+            )
+            dialog.endExecute()
+        except BridgeError as error:
+            show_error(error.message)
+        finally:
+            if mode == "manual":
+                try:
+                    dialog.getControl("passphrase").setText("")
+                    dialog.getControl("confirm").setText("")
+                except Exception:
+                    pass
+
+    callbacks = {
+        "back": lambda: (state.update(page=max(0, state["page"] - 1)), update_page()),
+        "next": go_next,
+        "finish": finish,
+        "cancel": lambda: (state.update(action="cancel"), dialog.endExecute()),
+        "choose_file": choose_file,
+    }
+    for name, callback in callbacks.items():
+        listener = _wizard_action_listener(callback, "account import {}".format(name))
+        listeners.append(listener)
+        dialog.getControl(name).addActionListener(listener)
+    source_listener = _wizard_item_listener(update_source_mode, "account import source mode")
+    profile_listener = _wizard_item_listener(update_profile_controls, "account import profile")
+    listeners.extend((source_listener, profile_listener))
+    dialog.getControl("source_mode").addItemListener(source_listener)
+    dialog.getControl("profile_preset").addItemListener(profile_listener)
+
+    try:
+        update_page()
+        log_diagnostic("account.import.wizard.execute.begin")
+        dialog.execute()
     finally:
-        passphrase = ""
-        encoded = ""
+        for name in ("mnemonic", "passphrase", "confirm"):
+            try:
+                dialog.getControl(name).setText("")
+            except Exception:
+                pass
+        state["mnemonic"] = ""
+        data = state.get("data")
         if data is not None:
             for index in range(len(data)):
                 data[index] = 0
             data.clear()
+        listeners.clear()
+        dialog.dispose()
+
+    if state["imported"]:
+        _show_key_success(
+            context, frame, "Majik Key imported",
+            "The key was imported into the encrypted local database. Existing encrypted account backups retain their original passphrase.",
+        )
+        return True
+    return False
+
 
 
 def _account_label(account):
