@@ -26,14 +26,14 @@ The op property selects a command. A protocol mismatch returns unsupported_proto
 
 | Operation | Required fields | Behavior |
 | --- | --- | --- |
-| capabilities | — | Reports protocol, SDK versions, wordlists, formats, and default hybrid key requirements. |
+| capabilities | — | Reports protocol and SDK versions, wordlists, import formats, supported signing algorithms, built-in profile presets, supported document modules, storage capabilities, and size limits. |
 | mnemonic_generate | word_count, language | Generates a 12- or 24-word recovery phrase. The response is sensitive. |
-| account_create | mnemonic, passphrase, language | Derives and stores a new encrypted account. Optional label. |
-| account_import | data_base64 | Imports mnemonic recovery JSON, JSON-only ZIP, encrypted account JSON, or MJKKEY. Recovery sources also require new_passphrase; optional label and language. |
+| account_create | mnemonic, passphrase, language, optional label, keys | Derives and stores a new encrypted account. Optional key IDs add supported signing algorithms to the core Ed25519 and ML-DSA-87 keys. |
+| account_import | data_base64, optional new_passphrase, label, language, keys | Imports mnemonic recovery JSON, JSON-only ZIP, encrypted account JSON, or MJKKEY. Recovery sources also require new_passphrase; optional label, language, and supported signing key IDs are accepted where applicable. Existing encrypted accounts retain their current vault and import locked. |
 | account_list | — | Lists non-secret local account summaries and current selection. |
 | account_select | fingerprint | Selects an account without unlocking it. |
 | account_rename | fingerprint, label | Renames the non-secret local account label and persists the encrypted vault without unlocking it. |
-| account_readiness | optional fingerprint | Reports lock state, available key IDs, missing default-hybrid signing keys, and readiness. |
+| account_readiness | optional fingerprint | Reports lock state, available key IDs, missing default signing keys, and readiness for the account's required core signing keys. |
 | account_unlock | fingerprint, passphrase | Unlocks one local account in memory. |
 | account_lock | fingerprint | Locks an account and clears the key store's decrypted secret material. |
 | account_export | fingerprint, format | Exports encrypted account JSON or an MJKKEY container. MJKKEY export locks the account first and confirms the resulting lock state. |

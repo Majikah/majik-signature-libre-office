@@ -1,120 +1,103 @@
-# Release Readiness — 1.0.0
+# Release Readiness
 
-**Status:** Universal release pipeline prepared; no public GitHub Release or published OXT has been created by this change.
+## Current source state
 
-This document separates package build evidence from actual installation and interactive validation. The first release artifact is one universal Windows/Linux OXT, not two separate OXT downloads.
+The extension descriptor declares **1.0.0**. The implementation baseline includes native UNO integration, local Rust bridge operations, guided account lifecycle, configurable signing profiles, SQLCipher persistence, detached signing/sealing/verification, and universal OXT release tooling.
 
-## Proposed first-release scope
+This document tracks distribution readiness. It does not claim that a final OXT has already been installed and validated on every declared platform, or that the LibreOffice Extensions catalog has accepted a listing.
 
-| Item | Initial scope |
-|---|---|
-| Extension version | 1.0.0 |
-| Package format | One universal LibreOffice OXT |
-| Native platforms in first release | Windows x64 and Linux x64 |
-| Rust targets | x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu |
-| Future optional target | macOS Apple Silicon (aarch64-apple-darwin) |
-| LibreOffice modules with recorded installed sign/verify confirmation | Writer and Calc |
-| Other adapter modules | Impress and Draw are implemented but not release-validated |
-| Cryptographic profile | Ed25519 with ML-DSA-87 |
-| License | Apache-2.0 for this project; bundled dependency license review remains required |
+## Release scope
 
-The OXT is a ZIP-based extension container. This project bundles native Rust executables for multiple platforms inside the same OXT. The Python component selects the matching executable at runtime. The package declares only platforms for which it actually contains a validated native bridge. Do not advertise macOS while its binary and installed testing are absent.
+The initial automatic package target is **one universal OXT** containing:
 
-## Build and packaging
+- The shared LibreOffice Python/UNO extension.
+- The Windows x86-64 native Rust bridge.
+- The Linux x86-64 native Rust bridge.
+- The project Apache-2.0 license and matching changelog.
 
-- [ ] Confirm root CHANGELOG.md is non-empty and has a version heading matching extension/description.xml.
-- [ ] Confirm one OXT is written under release-staging/<version>/.
-- [ ] Confirm CHANGELOG.md is embedded in the OXT and copied beside it in the staging folder.
-- [ ] Generate SBOM.spdx.json and SBOM_REPORT.md in the same versioned folder.
-- [ ] Run npm run release:dry-run and inspect release-manifest.json, SHA256SUMS.txt, and MAJIK-SIGNATURE.mjksmap.
+The runtime selects the matching native bridge. Separate Windows and Linux OXT downloads are not required for this initial package.
 
-- [ ] Build the Windows x64 bridge on a native Windows x64 host.
-- [ ] Build the Linux x64 bridge on a native Linux x64 host.
-- [ ] Place both binaries in bin/<target>/ in the release checkout.
-- [ ] Run npm run build:final-oxt and confirm exactly one *-universal.oxt plus its SHA-256 sidecar.
-- [ ] Inspect the OXT archive for both native executables, application/vnd.sun.star.executable manifest registrations, correct descriptor platform identifiers, icon, English description, Apache-2.0 LICENSE, and absence of caches, test fixtures, secrets, or user data.
-- [ ] Confirm the checksum sidecar matches the final OXT.
-- [ ] Record the source tag, commit SHA, package size, and SHA-256 in the release record.
+The packager recognizes macOS Apple Silicon and can include a matching bridge when staged. macOS is not part of the initial automatic release workflow and must not be advertised until a native build, the exact OXT, clean-profile installation, and interactive tests have passed.
 
-## Installed LibreOffice validation
+## Feature baseline
 
-### Windows x64
+The current source includes:
 
-- [ ] Install the exact universal OXT into a clean LibreOffice user profile.
-- [ ] Record LibreOffice version/build, Windows edition/build, architecture, extension version, commit SHA, and OXT SHA-256.
-- [ ] Verify installation, menu ordering, Home panel, About/version display, and Extension Manager metadata.
-- [ ] Exercise Majik Key create/import, account selection, unlock/lock, export, rename, and removal using disposable test accounts.
-- [ ] Exercise Majik Contact JSON and PNG imports using synthetic contacts.
-- [ ] Test Writer and Calc signing, verification, expected signers, sequential append, issuer sealing, alternate-sidecar verification, and tamper rejection.
-- [ ] Test update, disable/enable, and uninstall in a disposable LibreOffice profile.
+- Menu commands under **File → Digital Signatures → Majik Signature**.
+- Local detached signing, four-stage wizard, save-before-sign preflight, and non-overwriting Signed_ output.
+- Hybrid Standard, Hybrid Light, PQ Hybrid Compact, Maximum Post-Quantum, and Custom signing profiles.
+- Expected signers, sequential append, issuer-only sealing, and immutable signer policy.
+- Verification using TOFU, one local account, or one trusted contact.
+- Alternate sidecar selection and archive-assisted historical revision verification.
+- Majik Key creation/import wizard and supported key-source imports.
+- Trusted Majik Contact JSON and PNG contact-card import.
+- SQLCipher-encrypted account/contact/application-state storage, legacy migration, and portable export.
+- Native UNO component reuse and host-theme adaptation.
 
-### Linux x64
+## Validation evidence
 
-- [ ] Install the same exact universal OXT in a clean Linux LibreOffice profile.
-- [ ] Record LibreOffice version/build, Linux distribution/kernel, architecture, extension version, commit SHA, and OXT SHA-256.
-- [ ] Confirm the installed package preserved executable permission on the Linux bridge.
-- [ ] Repeat menu, key onboarding, Writer/Calc sign, seal, verify, tamper rejection, update, disable/enable, and uninstall tests.
+| Area | Current evidence | Release action |
+| --- | --- | --- |
+| Writer | Project owner confirms installed detached signing and verification | Record exact LO build, OS build, extension version, OXT hash, and source commit |
+| Calc | Project owner confirms installed detached signing and verification | Record exact LO build, OS build, extension version, OXT hash, and source commit |
+| Impress | Adapter service path and automated tests exist | Run installed interactive sign/seal/verify tests or omit from compatibility claims |
+| Draw | Adapter service path and automated tests exist | Run installed interactive sign/seal/verify tests or omit from compatibility claims |
+| Windows x64 package | Native bridge build script and release workflow exist | Test exact universal OXT on a clean profile and record hash |
+| Linux x64 package | Native bridge build script and release workflow exist | Test exact universal OXT on a clean profile and record hash |
+| macOS arm64 | Packager target exists; not in initial release workflow | Treat as future optional target |
+| Python/UNO CI | Ubuntu and Windows source/unit checks | Does not replace installed GUI testing |
+| Rust bridge CI | Windows-only formatting/tests/Clippy/release build | Add Linux runner when feasible |
+| TypeScript tooling CI | Ubuntu type-check | Does not validate native binaries |
+| Installed LibreOffice integration CI | Integration scripts exist but are not executed by current workflows | Wire to an isolated LibreOffice runner or keep as explicit manual gate |
 
-### macOS (future release)
+## Required release gates
 
-- [ ] Build the Apple Silicon bridge on a real arm64 macOS host.
-- [ ] Confirm bin/macos-aarch64/majik-signature-office-bridge has a valid arm64 Mach-O executable header.
-- [ ] Build a universal OXT and verify macosx_aarch64 is declared only when that binary is included.
-- [ ] Test installation and workflows on a clean Apple Silicon/macOS/LibreOffice environment.
-- [ ] Do not claim Intel Mac support; it is not a configured Rust target.
+### 1. Candidate source and artifact
 
-### Cross-platform module scope
+- [ ] Choose the exact source commit and ensure the intended version is in `extension/description.xml`.
+- [ ] Ensure `CHANGELOG.md` has a matching version entry.
+- [ ] Build the Windows and Linux bridge binaries on native runners.
+- [ ] Assemble the universal OXT from the exact candidate commit.
+- [ ] Verify that the OXT contains the expected bridge binaries, extension metadata, project license, and changelog.
+- [ ] Generate the SPDX SBOM, report, release manifest, and SHA-256 checksums.
+- [ ] Run the release finalizer and verify the Majik Signature release manifest/signature.
+- [ ] Confirm that the OXT, changelog, SBOM, manifest, checksums, and signature all describe the same version and source commit.
 
-- [ ] Capture genuine screenshots from the exact candidate build.
-- [ ] Do not claim Impress or Draw support as release-validated until each receives installed tests.
-- [ ] Verify high-DPI, taskbar-aware dialog sizing, file pickers, keyboard accessibility, and tooltips.
+### 2. Installation and interactive testing
 
-## Compatibility metadata
+- [ ] Install the exact candidate universal OXT into a clean Windows x64 LibreOffice profile.
+- [ ] Install the same OXT into a clean Linux x64 LibreOffice profile.
+- [ ] Test install, update, disable/enable, and uninstall through Extension Manager or `unopkg`.
+- [ ] Test account creation/import, lock/unlock, and data export.
+- [ ] Test each signing preset and at least one Custom signing mix.
+- [ ] Test a new signature, expected-signer append, issuer sealing, valid verification, tampered document rejection, alternate sidecar, and historical revision verification.
+- [ ] Record OS build, LibreOffice version/build, architecture, extension version, source commit, OXT SHA-256, and test result.
+- [ ] Test Impress and Draw separately before listing them as supported/validated modules.
+- [ ] Complete keyboard-only, screen-reader, high-DPI, small-work-area, and high-contrast checks.
 
-- [ ] Verify the actual minimum supported LibreOffice version against the APIs used and successful clean-profile installations.
-- [ ] Review extension/description.xml; it currently declares OpenOffice.org-minimal-version 2.4. Do not assume this old descriptor value describes the actual tested support range.
-- [ ] Check the live LibreOffice Extensions Center requirements immediately before submission.
+### 3. Security and dependency review
 
-## Dependency licensing and public distribution
+- [ ] Complete dependency license and redistribution-notice inventory.
+- [ ] Review local SQLCipher storage, machine-ID key derivation, legacy migration, and export boundaries.
+- [ ] Confirm recovery phrases, passphrases, and private keys are not written to logs, argv, environment, UNO settings, or temporary plaintext files.
+- [ ] Verify bulk ZIP export warnings state that ZIPs are not password-encrypted.
+- [ ] Keep TOFU, local-clock timestamps, and legal/notarization limitations explicit in user-facing materials.
 
-- [ ] Review the generated SPDX 2.3 SBOM and every NOASSERTION license value.
-- [ ] Complete direct/transitive Cargo dependency licensing and redistribution review; add third-party notices where required.
-- [ ] Decide the canonical public source repository and make it accessible to users and catalog reviewers.
-- [ ] Ensure public documentation, support contact, and issue tracker are ready.
-- [ ] Confirm the live catalog submission metadata, categories, platform handling, screenshot requirements, and source-link rules immediately before submission.
+### 4. Publication
 
-## Signing key handling
+- [ ] Confirm the public source repository or a public mirror is available.
+- [ ] Capture screenshots from the actual release build.
+- [ ] Re-check the current LibreOffice Extensions catalog policy, license eligibility, listing fields, and metadata rules.
+- [ ] Publish the versioned GitHub Release with all generated artifacts.
+- [ ] Submit the extension catalog listing separately; catalog acceptance is not guaranteed by a GitHub Release.
 
-For local dry runs, use a safe/encrypted Majik Key JSON file at _key/__SIGNING_KEY.json and set MAJIK_RELEASE_KEY_PATH plus MAJIK_RELEASE_KEY_PASSPHRASE in a local ignored .env file. The _key/ directory and .env are Git-ignored. Never use a dangerous/plaintext private-key export or commit the key.
+## Known limitations to disclose
 
-For GitHub-hosted runs, configure MAJIK_RELEASE_KEY_JSON_BASE64 and MAJIK_RELEASE_KEY_PASSPHRASE as protected secrets in the GitHub Environment named release-signing. GitHub-hosted runners cannot see the local ignored file.
-
-## Tag-only release pipeline
-
-The release workflow .github/workflows/release.yml runs on v* tags and supports workflow_dispatch. For a hosted dry run, leave Publish a GitHub Release unchecked; the workflow builds and signs the complete staging folder and uploads an Actions artifact without public publication. Normal PR and main-branch Rust/Python/TypeScript checks remain separate.
-
-On a release tag, the workflow:
-
-1. Builds Windows and Linux bridges on native runners.
-2. Combines both binaries into one universal OXT.
-3. Generates an SPDX 2.3 SBOM and human-readable report from the locked Cargo dependency graph.
-4. Writes release-manifest.json and SHA256SUMS.txt.
-5. Signs the release assets with Majik Signature and writes MAJIK-SIGNATURE.mjksmap.
-6. Creates the GitHub Release with the OXT and release metadata.
-
-Before creating the first release tag, configure a GitHub Environment named release-signing with these secrets:
-
-- MAJIK_RELEASE_KEY_JSON_BASE64 — base64-encoded safe Majik Key JSON. Do not use a dangerous/plaintext private-key export.
-- MAJIK_RELEASE_KEY_PASSPHRASE — the passphrase for the release-signing key.
-
-The workflow has not been run against a final version tag in this PR. Do not claim that it has published or signed an actual release.
-
-## Do not claim
-
-- Linux compatibility until the exact universal OXT is installed and tested on Linux x64.
-- macOS compatibility until the Apple Silicon bridge is included and tested.
-- Interactive Impress or Draw validation without test evidence.
-- TSA/RFC 3161 trusted timestamps.
-- Legal notarization or a legal-validity determination.
-- Real-world identity proof from TOFU alone.
-- Independent security audit or production certification.
+- Majik Key PNG recovery import and ZIP archives containing PNG are unsupported. Majik Contact PNG cards are supported.
+- No plaintext mnemonic-recovery backup export is currently provided.
+- The SQLCipher database key is machine-bound and derived from an OS machine identifier; an OS credential-store-backed key is not implemented.
+- Bulk ZIP archives are not password-encrypted.
+- Live operation progress and in-flight cancellation are not provided.
+- Signatures and seals use local system-clock timestamps, not TSA/RFC 3161 attestations.
+- Embedded office-format signatures, remote/cloud documents, Math, and legal notarization are outside scope.
+- Impress and Draw still need installed interactive validation.

@@ -1,159 +1,119 @@
-# Architecture and Security Boundaries
+# Architecture
 
-## Status
+## Overview
 
-This document describes the **current implementation**, not just a proposed design. The core Rust bridge, native UNO shell, local key/account manager, detached signing, detached verification, trusted-contact handling, multi-module file adapter, and OXT packaging tools exist.
+Majik Signature for LibreOffice is a native UNO integration around the Majik Rust cryptographic SDKs. The extension is local-first: it processes local documents and local key/contact data through a child Rust process. It does not upload document contents and does not open a network listener.
 
-The project owner has confirmed live installation and signing/verification in Writer and Calc. Impress and Draw are recognized by the adapter and covered by adapter-level tests, but their interactive installed-build validation is still outstanding. The project remains pre-alpha and is not yet ready for a public release/catalog claim.
+The implementation is divided into three boundaries:
 
-## Component responsibilities
+- **Python/UNO extension:** menu commands, document-module detection, local-file preflight, native dialogs, UI state, and bridge process/client management.
+- **Rust bridge:** key lifecycle, account/contact persistence, data import/export, signing, sealing, verification, and revision-history verification.
+- **Upstream Rust SDKs:** Majik Key, Majik Contact, and Majik Signature provide the underlying account, identity, and signature operations.
 
-| Layer | Technology | Owns | Must not own |
-| --- | --- | --- | --- |
-| Office host | LibreOffice + UNO | Active document, save lifecycle, module detection, menu, dialogs, file pickers | Cryptographic primitives or key serialization |
-| Extension adapter | Python | UNO controllers, document-state/path validation, request mapping, user interaction, process lifecycle | Signature algorithms, private-key parsing, secret persistence |
-| Local bridge | Rust executable | IPC validation, file streaming, account unlock boundary, SDK invocation, structured results | Office UI and document rendering |
-| Cryptographic SDK | Majik Signature Rust + Majik Key Rust | Protocol, algorithms, envelopes, account/key operations, signing and verification | LibreOffice-specific UX |
-| Package | `.oxt` | Extension metadata/configuration, Python components, resources, matching helper executable | Untracked downloads or undeclared runtime installs |
+## LibreOffice adapter
 
-## Current execution architecture
+The extension registers commands under **File → Digital Signatures → Majik Signature**, including Sign, Verify, Seal, Home, Manage Keys, and About. A separate Majik Signature menu also exposes Home and management shortcuts in registered modules.
 
-```text
-LibreOffice Writer / Calc / Impress / Draw
-                  |
-            Python + UNO adapter
-      menus, document state, dialogs
-                  |
-       persistent local Rust bridge
-          versioned JSONL pipes
-                  |
-      Majik Key + Majik Signature SDKs
-      account lifecycle, sign, verify,
-       inspect envelope, append, seal
-                  |
-      SQLCipher database (accounts + contacts)
-      passphrase-encrypted MJKKEY BLOBs
-      detached .mjksig evidence
-```
+The Python adapter recognizes the UNO document services for Writer, Calc, Impress, and Draw. It does not parse document formats. It works with local file URLs and signs/verifies the exact bytes on disk.
 
-The bridge is a local child process, not a network service. The Python client resolves the executable from the installed extension package through LibreOffice's package information provider. It uses a fixed executable path, fixed argument list, and `shell=False`; it does not search PATH.
+For a new unsaved document, signing requires an explicit user confirmation followed by LibreOffice's native Save As flow. The wizard opens only when the document has a local file URL. Existing saved documents pass through without a redundant prompt. Before a new detached signature is created, pending edits are stored so the file bytes hashed by Rust match the saved document.
 
-## Majik Key account lifecycle
+Verification is stricter: it requires a saved document without unsaved edits and never saves the current document. Read-only documents can be verified. Remote/cloud URLs and Math/other unsupported modules are rejected.
 
-The native account manager and Rust bridge currently support:
+## Native UI structure
 
-- Generate and create 12- or 24-word BIP-39 accounts.
-- Restore directly from a user-provided phrase.
-- Import mnemonic recovery JSON and JSON-only recovery ZIP files.
-- Import encrypted account JSON and portable `.mjkkey` files, preserving the existing encrypted account identity and passphrase.
-- List, select, rename, unlock, lock, export an individual encrypted MJKKEY account, export all data/keys-only/contacts-only ZIP backups, and remove accounts.
-- Enforce the default Ed25519 + ML-DSA-87 signing-key readiness check.
+The Python package is under `extension/python/majik_signature/`. Its modules are organized around the integration responsibilities:
 
-Recovery backups create a new encrypted local vault and require a new passphrase. Existing encrypted account JSON and MJKKEY preserve the account and are imported locked; they require the existing passphrase to unlock.
-
-## Unified SQLCipher storage
-
-The Rust bridge owns one SQLCipher database at the operating-system-specific application data directory:
-
-`majik-signature.sqlite3`
-
-| Table | Stored data |
+| Module | Responsibility |
 | --- | --- |
-| `accounts` | Account ID, fingerprint, and canonical MJKKEY binary bytes in the `mjkey` BLOB column |
-| `contacts` | Validated public-only Majik Contact records as normalized JSON text |
-| `app_state` | Reserved for future persistent application settings; current account selection remains session state |
-| `schema_migrations` | Applied schema versions |
+| `component.py` | UNO component registration, menu command dispatch, Home/actions, and bridge lifecycle |
+| `document_actions.py` | Document-service support, save preflight, local path validation, and document state |
+| `bridge_client.py` | JSONL subprocess lifecycle, request IDs, response routing, timeouts, and process-bound reader queues |
+| `account_ui.py` | Majik Key create/import wizard, account list, selection, lock/unlock, rename, removal, and export |
+| `trusted_signer_ui.py` | Contact import/export/removal and trusted-contact management |
+| `sign_ui.py` | Four-stage signing wizard, preset/custom profile selection, expected signers, and expiry |
+| `verify_ui.py` | Explicit TOFU/account/contact verification identity selection |
+| `result_ui.py` | Signing, sealing, and verification summaries and expandable technical details |
+| `ui_components.py` | Reusable native buttons, dropdowns, text, list selectors, and wizard shell |
+| `field_ui.py` | Shared read-only field/value rows, technical metadata formatting, and size display |
+| `uno_helpers.py` | UNO services, file operations, native dialog lifecycle, and safe diagnostics |
 
-The account persistence boundary is binary: the bridge serializes a locked account snapshot through `MajikKey::to_mjkkey()` and stores those bytes directly. It does not store `MajikKeyJSON` as its local account format. The MJKKEY payload retains its existing account-passphrase protection; SQLCipher adds encryption for the complete database, including public contacts and metadata.
+The UI is implemented with native UNO controls, not a webview. Shared controls are styled using the LibreOffice host appearance settings where supported. Dialog dimensions and fonts scale within the usable work area. This is source-level behavior; accessibility-tree announcements, keyboard-only usage, actual screen-reader operation, and cross-platform rendering still require interactive validation.
 
-The bridge opens and keys the database in Rust before any schema or application query. Accounts and contacts share one `Arc<Mutex<rusqlite::Connection>>`. The bridge enables SQLCipher memory security, WAL, secure-delete, and foreign-key enforcement, and uses a versioned schema. On POSIX systems the database directory/file receive 0700/0600 permissions; on Windows, the database inherits the user-local directory ACL.
+## Signing-profile flow
 
-The database key follows the machine-identifier approach used by Majik Signature Desktop: SHA-256 over an application-specific domain string followed by the operating-system machine ID. LibreOffice uses the distinct domain `majikah-signature-libreoffice-sqlcipher-v1`. This is deterministic machine binding, not a strong secret—the machine ID can generally be obtained by a local attacker. A machine-ID change can also make the database inaccessible. The bridge fails closed when the ID is unavailable or the database cannot be opened; it does not fall back to plaintext SQLite or a key stored beside the database.
+The Rust bridge's `capabilities` operation returns the supported key IDs, supported signing algorithms, and recommended signing profiles from the installed Majik SDK registry.
 
-The manager exposes portable exports because accounts and contacts no longer exist as independently browsable files. Users can export all records, keys only, or contacts only as a ZIP, and can export an individual key as a locked `.mjkkey` or an individual contact as JSON. ZIP key entries retain their account passphrase encryption; the ZIP container itself is not encrypted and includes public contact JSON, so the user must protect the resulting archive.
-On first open, the bridge migrates legacy encrypted account JSON, standalone MJKKEY files, and contact JSON files. Each record is validated and committed to SQLCipher before its source file is removed. The migration is repeatable after interruption: already-committed rows are checked before stale source files are cleaned up. Existing account import/export formats remain supported; the database is the only ongoing local persistence target.
-
-
-Majik Key account-recovery PNG import/export and ZIP archives containing PNG are not implemented. The compatible MajikByte Rust codec and TypeScript/Rust interoperability fixtures are still required. Majik Contact PNG card import is a separate, implemented contact format and must not be confused with Majik Key recovery PNG.
-
-## Process bridge
-
-The bridge contract is JSONL over stdin/stdout:
-
-- UTF-8 request/response objects are one per line.
-- Protocol version 1 and request IDs are validated.
-- Stdout carries protocol responses only; diagnostics do not contain request bodies.
-- Requests and imports have bounded sizes.
-- Secrets are sent over stdin, never argv or environment variables.
-- The UI launches only the packaged executable and does not invoke a shell.
-- A single process is reused within the LibreOffice Python runtime so unlocked account state persists. Shutdown locks loaded accounts.
-
-The contract and supported operations are documented in [BRIDGE_PROTOCOL.md](./BRIDGE_PROTOCOL.md).
-
-Rust secret wrappers and transport buffers use zeroization where supported. Python clears mutable buffers and references where possible, but immutable strings, JSON parser copies, and interpreter internals prevent a guarantee of complete Python memory zeroization. Optional OS credential-store integration is not implemented.
-
-## Signing sequence
-
-1. UNO identifies the active document and validates that it is a supported local Writer, Calc, Impress, or Draw document.
-2. For a new signature, the adapter saves pending edits and requires a saved, writable local file. Existing-envelope append instead requires a saved, unchanged document and can use a read-only file because only the sidecar changes.
-3. The selected local Majik Key must be unlocked and have the default Ed25519 and ML-DSA-87 private keys.
-4. The Rust bridge opens the exact saved file and streams its bytes through the Majik Signature V2 detached signing API.
-5. A new signing operation creates a byte-identical `Signed_` copy and detached `.mjksig` sidecar with no-clobber behavior.
-6. An authorized expected signer can append to the explicitly selected existing sidecar after the bridge checks the signer allowlist and exact original document bytes. The sidecar may be in a separate folder and is replaced atomically after revalidation.
-7. The original issuer can seal a completed envelope. A separate `Sealed_` sidecar is created; the unsealed original remains preserved.
-
-The bridge is format-agnostic: it hashes the exact file bytes and does not parse ODT, DOCX, ODS, XLSX, ODP, or other office file structures. A successful module-service check is not by itself proof that every office-file variant has been interactively validated.
-
-## Verification sequence and trust model
-
-The adapter requires a saved, unchanged local document and does not call `store()` or modify the document/sidecar. Rust streams the exact current file bytes and verifies envelope, signature, policy, revision-chain, and optional seal integrity.
-
-One explicit identity mode is selected for each verification:
-
-- **TOFU:** embedded envelope keys are used for integrity verification only; this does not independently identify the signer.
-- **Local account:** one selected local Majik Key is used as a trust source only when its fingerprint and signing-key set match a signer record.
-- **Trusted contact:** one saved public-only Majik Contact is used as the trust source only when its identity and signing-key set match.
-
-Historical signer commitments can be verified from the revision chain, but actual historical document content is verified only when the user supplies retained prior files and their hashes match the signed history.
-
-Local time metadata is explicitly marked as a system-clock timestamp. The integration does not implement Majikah TSA or RFC 3161 attestation. Relative timestamp labels and absolute hover details are presentation-only and do not strengthen timestamp trust.
-
-## File and resource boundaries
-
-| Resource | Current limit |
+| Profile | Signature algorithms |
 | --- | --- |
-| Document signing/verification | 100 GiB per document |
-| Streaming chunk | 1 MiB |
-| Detached sidecar | 16 MiB |
-| Signer records | 32 |
-| Historical files | 127 files, 100 GiB aggregate |
-| JSONL request line | 44 MiB |
-| Account import payload | 32 MiB |
-| Contact JSON import | 16 MiB |
+| Hybrid Standard | Ed25519 + ML-DSA-87 |
+| Hybrid Light | Ed25519 + ML-DSA-44 |
+| PQ Hybrid Compact | ML-DSA-87 + SLH-DSA-SHA2-128S |
+| Maximum Post-Quantum | ML-DSA-87 + SLH-DSA-SHAKE-256S |
+| Custom | Supported selected algorithms, with at least one PQ algorithm required |
 
-The bridge rejects final-component symlinks/reparse points, special files, and document/sidecar aliasing where applicable. It rechecks file identity and metadata around processing and uses atomic/no-clobber writes. Live progress and in-flight cancellation are not exposed by the current serial JSONL request/response contract.
+The recommended default is Hybrid Standard. Account creation always includes the core Ed25519 and ML-DSA-87 keys; a preset or custom setup can add further signing keys. The signing wizard passes the selected algorithm IDs in `signature_algorithms` for a new envelope. The Rust bridge checks that each key ID is supported by Majik Key and resolves to a registered signature handler. A key-agreement/encryption algorithm or unsupported wallet key cannot be selected as a document-signature algorithm.
 
-## Package and CI state
+Expected signer contacts are filtered by the selected profile's complete algorithm set. For an existing envelope, the signer policy and original profile are retained; a later signer cannot change them.
 
-The repository includes a standard-library OXT packager, a Windows x86-64 PowerShell build script, a committed `bridge/Cargo.lock`, and package-validation tests. The package builder accepts Linux x86-64, Windows x86-64, and macOS arm64 target identifiers, provided the matching native bridge binary is supplied.
+## Rust bridge and IPC
 
-Current CI runs Rust checks on Ubuntu and Windows and Python/UNO shell checks on Ubuntu and Windows. It does not currently build a full OXT platform matrix or execute the scripts under `tests/integration/`. See [OXT_PACKAGING.md](./OXT_PACKAGING.md) and [CHECKLIST.md](../CHECKLIST.md).
+The bridge crate is `bridge/`, with the executable name `majik-signature-office-bridge`. The current bridge package is version 0.1.0 and depends on:
 
-## Compatibility strategy
+- `majik-key = 1.4.0`
+- `majik-contact = 1.0.0`
+- `majik-signature = 2.3.0`
+- `rusqlite` with bundled SQLCipher and vendored OpenSSL
 
-- Treat Writer, Calc, Impress, and Draw as implemented adapter modules; record interactive validation separately for each.
-- Do not infer support from LibreOffice's ability to open a file. Test actual saved local files through sign and verify workflows.
-- Maintain a tested operating-system and LibreOffice-version matrix.
-- Use the Python/UNO runtime shipped with the tested LibreOffice installation. Do not assume arbitrary system Python or pip packages.
-- Prefer the Python standard library. No third-party date/time library is required by the current UI.
-- Do not claim native embedded digital-signature interoperability; this integration creates detached `.mjksig` evidence.
+The extension starts the bridge as a local child process using a fixed executable path and argument array. It does not invoke a shell or search PATH. The transport is versioned JSON Lines over stdin/stdout. One request is sent per line; one response is returned per line. Stdout is protocol-only; diagnostics go to stderr. Secret values are transported in request bodies, never argv or environment variables.
 
-## References
+Protocol version 1 includes capabilities, mnemonic generation, account create/import/list/select/readiness/unlock/lock/export/remove, bulk data export, contact list/search/import/export/remove, detached sign/inspect/seal, detached verification, revision-history verification, and shutdown. See [Bridge Protocol](BRIDGE_PROTOCOL.md) for the request/response contract.
 
-- [LibreOffice SDK API documentation](https://api.libreoffice.org/)
-- [Extension Manager help](https://help.libreoffice.org/latest/en-US/text/shared/01/packagemanager.html)
-- [Bridge protocol](./BRIDGE_PROTOCOL.md)
-- [OXT packaging](./OXT_PACKAGING.md)
-- [Key onboarding](./KEY_ONBOARDING.md)
-- [Detached signing and sealing](./WRITER_SIGNING.md)
-- [Detached verification](./WRITER_VERIFICATION.md)
+The bridge uses secret wrappers and zeroizing buffers where available. It enforces request/import limits, validates JSON schemas and file types, and avoids returning public-key bytes to Python during contact search.
+
+## Local account/contact persistence
+
+Accounts, contacts, and application state are stored in one SQLCipher-encrypted database named `majik-signature.sqlite3` in the operating-system-specific user-local application-data directory.
+
+- Account rows contain canonical MJKKEY binary blobs produced by the Majik Key SDK. The MJKKEY vault remains protected by the account's existing passphrase.
+- Contact rows contain validated Majik Contact JSON with public verification keys and metadata only.
+- Application state is stored in the database rather than split into a separate plaintext settings file.
+
+The SQLCipher key is derived in Rust from the OS machine identifier with SHA-256 and application-specific domain separation. It never crosses JSONL IPC and is not exposed to Python. A machine identifier is not a secret; this is machine-bound at-rest encryption, not protection from an attacker who can read the identifier. If the identifier changes, the database may become inaccessible. OS credential-store integration is not implemented.
+
+The bridge applies the SQLCipher key before schema access, enables WAL and secure-delete, uses a versioned schema, and fails closed for wrong keys/corrupt databases/unsupported future schema. POSIX directories/files receive restrictive permissions; Windows data files inherit the user-local directory ACL, and the project does not claim custom Windows ACL management.
+
+On startup, legacy account and contact files are validated and migrated. The bridge commits the migrated record, reads it back to verify identity, and only then removes the legacy source. An interrupted migration is restart-safe.
+
+## Import and export
+
+Majik Key imports include direct 12/24-word recovery phrases, mnemonic backup JSON, JSON-only backup ZIPs, encrypted account JSON, and MJKKEY files. Recovery sources create a fresh encrypted local account with a new passphrase. Existing encrypted account sources are imported locked and require the original passphrase.
+
+Direct Majik Key recovery PNG and ZIP archives containing PNG are rejected because the Rust MajikByte PNG codec is not bundled. Majik Contact PNG cards are a separate format and are supported.
+
+The UI can export a selected account as MJKKEY, a selected contact as normalized JSON, or a ZIP for all data, keys only, or contacts only. Bulk ZIPs contain a manifest, one MJKKEY entry per account, and one public contact JSON entry per contact. The ZIP itself is not password-encrypted; MJKKEY entries retain their account passphrases. Exports use a private temporary file and an atomic no-overwrite commit.
+
+## Detached document operations
+
+- **New sign:** persist pending edits, make a non-overwriting byte-for-byte `Signed_` copy, and create a `.mjksig` sidecar using the V2 streaming reader APIs.
+- **Append:** inspect the existing unsealed envelope, check the current key against an outstanding expected signer, hash the exact original document, recheck file identity/state, and atomically replace only the selected sidecar.
+- **Seal:** verify the original issuer and that no expected signers remain, then create a separate non-overwriting sealed sidecar.
+- **Verify:** stream the saved local document against an adjacent or explicitly selected sidecar using the selected identity source.
+- **History:** accept user-selected prior document files, match their bytes to signed revision commitments, and verify the associated signature records.
+
+Document files are capped at 100 GiB per file. Hashing uses bounded chunks (1 MiB). Sidecars are capped at 16 MiB. The bridge rejects non-regular files, symlinks/reparse points, unsafe paths, and files whose identity or metadata changes during processing. Live in-operation progress and in-flight cancellation are not currently part of the protocol.
+
+Signatures and seals use local system-clock timestamps; no TSA/RFC 3161 attestation is implemented. The integration is not a legal notarization service.
+
+## Packaging and validation
+
+The package descriptor declares extension version 1.0.0 and Windows/Linux x86-64. The universal packager creates one OXT with the shared extension and platform-specific bridge executables. The first automatic release path builds Windows and Linux bridges. A macOS Apple Silicon target can be included if a native bridge is staged, but it is not part of the initial automatic release target.
+
+Current checks:
+- Python/UNO shell CI: Ubuntu and Windows.
+- Rust bridge CI: Windows only.
+- Node release-tooling type-check: Ubuntu.
+- Tag/dispatch release workflow: native Windows/Linux build, OXT packaging, SBOM, and signed release staging/publication.
+- Installed-LibreOffice interactive tests: manual; the integration scripts are not currently executed by CI.
+
+The owner-confirmed installed validation covers Writer and Calc. Impress and Draw still need installed interactive testing. A successful source test or OXT package validation does not establish GUI behavior on every platform or LibreOffice build.

@@ -12,7 +12,7 @@ The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/ver
 - Import encrypted account JSON and portable MJKKEY containers without changing their existing passphrase.
 - List, select, unlock, lock, export a selected account as a locked `.mjkkey`, and remove local accounts.
 - Export all data, keys only, or contacts only as a portable ZIP backup; export one trusted contact as portable JSON.
-- Report readiness for the default hybrid signing profile (Ed25519 + ML-DSA-87).
+- Report supported signing algorithms and built-in profile requirements from the Majik Signature registry, and check readiness for the profile selected by the caller.
 - Sign the exact saved bytes of a supported local Writer, Calc, Impress, or Draw document through the Majik Signature V2 streaming detached-signing API, with optional RFC 3339 expiry and a Majik Contact expected-signer allowlist.
 - Append each outstanding expected signer to the existing detached V2 envelope using bounded-memory reader hashing; verify the document still matches the issuer's original signed bytes before atomically replacing the sidecar.
 - Inspect an existing envelope's issuer and signed/pending signer state without changing it.
@@ -22,9 +22,9 @@ The bridge implements the Rust-side Majik Key lifecycle, detached V2 signing/ver
 - Create an adjacent `.mjksig` sidecar atomically without overwriting an existing artifact. When continuing a multi-signer envelope, append to the explicitly selected `.mjksig` path; it may be stored separately from the document.
 - Recheck source file identity and metadata around signing; reject symlink/reparse-point sources.
 - Persist passphrase-encrypted Majik Key accounts as canonical MJKKEY binary BLOBs in one SQLCipher database; do not store `MajikKeyJSON` as the account persistence format.
-- Store validated public-only Majik Contact records in the same encrypted database; reject self-contacts and require expected contacts to contain the default hybrid signing keys.
+- Store validated public-only Majik Contact records in the same encrypted database; reject self-contacts and require expected contacts to contain every algorithm selected for the new envelope.
 
-Not yet implemented: MajikByte PNG account-recovery codec, ZIP files containing PNG, live progress and in-flight cancellation, and OS credential-store integration. The Python document adapter recognizes Writer, Calc, Impress, and Draw; the project owner has confirmed installed signing/verification for Writer and Calc, while Impress and Draw still need interactive validation. OXT packaging tools exist, but the current CI does not build a three-target OXT matrix or run installed-LibreOffice integration tests; see `docs/OXT_PACKAGING.md`.
+Not yet implemented: MajikByte PNG account-recovery codec, ZIP files containing PNG, live progress and in-flight cancellation, and OS credential-store integration. The Python adapter recognizes Writer, Calc, Impress, and Draw; the project owner has confirmed installed signing/verification for Writer and Calc, while Impress and Draw still need interactive validation. The initial automatic OXT release workflow builds Windows x86-64 and Linux x86-64 into one universal package; macOS is an optional future target. Current PR CI does not run installed-LibreOffice integration tests; see `docs/OXT_PACKAGING.md`.
 
 ## Build and test
 
@@ -35,7 +35,7 @@ Run from this directory:
     cargo clippy --all-targets -- -D warnings
     cargo build --release
 
-The GitHub Actions workflow runs these checks on Linux, Windows, and macOS.
+The current GitHub Actions workflows run Python/UNO shell checks on Ubuntu and Windows, Rust bridge checks on Windows only, and the TypeScript release-tooling type-check on Ubuntu. The release workflow separately builds the Windows and Linux native bridges and assembles the universal OXT from a version tag or workflow dispatch.
 
 ## Process lifecycle
 
@@ -115,12 +115,7 @@ The upstream Rust Majik Key crate exposes a PngCodec trait but does not bundle t
 
 ## Default signing readiness
 
-The default hybrid signing profile requires:
-
-- classic:ed25519
-- pq:ml-dsa-87
-
-The bridge reports both key presence and whether the account is unlocked. It repeats the selected-account, unlock, and required-key checks when the detached signing operation arrives. The default hybrid profile is used; a fingerprint in the signing result is not an independent identity trust decision.
+The bridge exposes the Hybrid Standard, Hybrid Light, PQ Hybrid Compact, and Maximum Post-Quantum presets through `capabilities`. A Custom set is also accepted when every selected identifier resolves through the installed Majik Key and Majik Signature registries and at least one post-quantum algorithm is included. Hybrid Standard is the default when the request omits `signature_algorithms`. The bridge checks the selected account's unlocked state and required private keys again when a detached signing operation arrives. The result's signer fingerprint is operation metadata, not an independent identity trust decision.
 
 ## Detached verification trust
 

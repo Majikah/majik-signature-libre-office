@@ -8,7 +8,7 @@ Majik Signature for LibreOffice
 
 ## Short summary
 
-Sign, verify, and seal local LibreOffice documents with detached Majik Signature evidence and hybrid Ed25519 + ML-DSA-87 cryptography.
+Sign, verify, and seal local LibreOffice documents with detached Majik Signature evidence, expected-signer workflows, and configurable hybrid/post-quantum signing profiles.
 
 ## Matching tags
 
@@ -37,12 +37,12 @@ Do not add a tag for a module, platform, or capability unless it is available an
 
 **Majik Signature for LibreOffice** brings local-first document signing and verification powered by the Majik Signature cryptographic ecosystem into LibreOffice.
 
-Create a detached signature envelope for a saved local document, collect signatures from expected signers, seal a completed envelope, and verify the resulting evidence. The extension uses the default hybrid Ed25519 + ML-DSA-87 signing profile, combining a classical signature algorithm with ML-DSA-87, the post-quantum algorithm standardized in NIST FIPS 204.
+Create a detached signature envelope for a saved local document, collect signatures from expected signers, seal a completed envelope, and verify the resulting evidence. Hybrid Standard is the recommended default; users can also choose Hybrid Light, PQ Hybrid Compact, Maximum Post-Quantum, or a Custom set of supported signing algorithms. ML-DSA is standardized in NIST FIPS 204; this describes the algorithm standard and does not imply that the extension is NIST-certified.
 
 ### Key features
 
 - **Detached document signing:** signs the exact saved file bytes and creates a separate Signed_ document copy with a .mjksig signature sidecar. The original source document is left unchanged by detached signing.
-- **Hybrid signatures:** uses Ed25519 and ML-DSA-87 in the default signing profile.
+- **Configurable signing:** offers Hybrid Standard (Ed25519 + ML-DSA-87), Hybrid Light (Ed25519 + ML-DSA-44), PQ Hybrid Compact (ML-DSA-87 + SLH-DSA-SHA2-128S), Maximum Post-Quantum (ML-DSA-87 + SLH-DSA-SHAKE-256S), and Custom supported signing mixes.
 - **Expected signers:** let the issuer select trusted Majik Contacts as expected signers before creating the envelope.
 - **Sequential signing:** allow each expected signer to append their signature to the same envelope after the issuer.
 - **Envelope sealing:** let the original issuer seal the envelope after all expected signers have signed. The sealed evidence is written to a separate sidecar.

@@ -2,13 +2,13 @@
 
 ## Short summary
 
-Sign, verify, and seal local LibreOffice documents with detached Majik Signature evidence, multi-party signing workflows, and hybrid Ed25519 + ML-DSA-87 cryptography.
+Sign, verify, and seal local LibreOffice documents with detached Majik Signature evidence, multi-party signing workflows, and configurable hybrid/post-quantum profiles.
 
 ## Long description
 
 **Majik Signature for LibreOffice** brings local-first document signing and verification to LibreOffice Writer and Calc, with document-adapter support for additional LibreOffice modules.
 
-The extension lets users create detached cryptographic signature evidence for saved local documents, invite expected signers into a signing workflow, collect signatures sequentially, seal completed signature envelopes, and verify document integrity and signer records. It uses the Majik Signature cryptographic ecosystem and its default hybrid Ed25519 + ML-DSA-87 signing profile, combining the established Ed25519 algorithm with ML-DSA-87, the post-quantum signature algorithm standardized in NIST FIPS 204.
+The extension lets users create detached cryptographic signature evidence for saved local documents, invite expected signers into a signing workflow, collect signatures sequentially, seal completed signature envelopes, and verify document integrity and signer records. Hybrid Standard is the recommended default (Ed25519 + ML-DSA-87); the signing wizard also offers Hybrid Light, PQ Hybrid Compact, Maximum Post-Quantum, and Custom supported signing profiles. ML-DSA is standardized in NIST FIPS 204; this does not mean the extension is NIST-certified.
 
 ### Detached signing without changing the source file
 
