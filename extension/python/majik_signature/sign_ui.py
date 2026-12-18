@@ -28,6 +28,7 @@ from .field_ui import (
     semibold_font_descriptor as _semibold_font_descriptor,
 )
 from .time_format import format_relative_datetime
+from .account_ui import _signing_algorithm_strength, _signing_algorithm_help
 from .uno_helpers import log_exception
 from .ui_components import (
     WizardShell,
@@ -36,6 +37,7 @@ from .ui_components import (
     add_dropdown,
     add_heading,
     add_list_item_selector,
+    add_multi_select_list,
     add_search_field,
     replace_list_selector_items,
 )
@@ -79,12 +81,13 @@ def _unique_contact_records(contacts):
     return unique
 
 
-def eligible_expected_signer_contacts(contacts):
-    """Keep unique contacts that satisfy the default Ed25519 + ML-DSA-87 profile."""
+def eligible_expected_signer_contacts(contacts, required_algorithms=None):
+    """Keep unique contacts that contain every algorithm required by a profile."""
+    required = set(required_algorithms or _DEFAULT_HYBRID_ALGORITHMS)
     eligible = []
     for contact in _unique_contact_records(contacts):
         algorithms = set(contact.get("algorithms") or [])
-        if _DEFAULT_HYBRID_ALGORITHMS.issubset(algorithms):
+        if required.issubset(algorithms):
             eligible.append(contact)
     return eligible
 
@@ -585,9 +588,64 @@ def sign_wizard_page_geometry(
 def open_sign_wizard(
     context, frame, document_summary, account, contacts,
     contact_search_callback=None, load_sidecar_callback=None,
+    signing_capabilities=None,
 ):
     """Run Choose → Configure → Review → Sign and return the signed configuration."""
-    contacts = eligible_expected_signer_contacts(contacts)
+    contacts = _unique_contact_records(contacts)
+    signing_capabilities = signing_capabilities or {}
+    available_key_ids = set(str(item) for item in (account.get("available_keys") or ()))
+    if not available_key_ids:
+        available_key_ids = set(_DEFAULT_HYBRID_ALGORITHMS)
+    algorithm_catalog = [
+        item for item in (signing_capabilities.get("supported_signing_algorithms") or [])
+        if isinstance(item, dict) and str(item.get("id") or "") in available_key_ids
+    ]
+    all_profiles = [
+        item for item in (signing_capabilities.get("signature_profiles") or [])
+        if isinstance(item, dict) and item.get("id") and item.get("algorithms")
+    ]
+    profiles = [
+        item for item in all_profiles
+        if set(str(value) for value in item.get("algorithms") or []).issubset(available_key_ids)
+    ]
+    if not profiles:
+        profiles = [{
+            "id": "hybrid-standard",
+            "label": "Hybrid Standard",
+            "description": "Recommended hybrid signing using Ed25519 and ML-DSA-87.",
+            "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+        }]
+    profile_ids = [str(item.get("id")) for item in profiles]
+    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles]
+    algorithm_by_id = {str(item.get("id") or ""): item for item in algorithm_catalog}
+    classical_ids = [
+        str(item.get("id")) for item in algorithm_catalog
+        if str(item.get("id") or "").startswith("classic:")
+    ]
+    post_quantum_ids = [
+        str(item.get("id")) for item in algorithm_catalog
+        if str(item.get("id") or "").startswith("pq:")
+    ]
+    default_profile_algorithms = list(
+        next((item.get("algorithms") for item in profiles if item.get("id") == "hybrid-standard"),
+             profiles[0].get("algorithms") or _DEFAULT_HYBRID_ALGORITHMS)
+    )
+
+    def algorithm_choice_label(algorithm_id):
+        item = algorithm_by_id.get(algorithm_id, {})
+        name = str(item.get("name") or algorithm_id)
+        strength = _signing_algorithm_strength(algorithm_id)
+        standard = str(item.get("standard") or "Signature algorithm").replace("NIST ", "")
+        return "{}  ·  {}  ·  {}".format(name, strength, standard)
+
+    classical_labels = [algorithm_choice_label(item) for item in classical_ids]
+    post_quantum_labels = [algorithm_choice_label(item) for item in post_quantum_ids]
+    classical_default_indices = [
+        index for index, item in enumerate(classical_ids) if item in default_profile_algorithms
+    ]
+    pq_default_indices = [
+        index for index, item in enumerate(post_quantum_ids) if item in default_profile_algorithms
+    ]
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Sign document", width=620, height=620
     )
@@ -656,109 +714,155 @@ def open_sign_wizard(
         226, 271, 380, 46, color=MUTED_INK,
     )
 
+    add_heading(
+        model, "profile_label", "SIGNATURE PROFILE", 14, 52, 286, 12,
+        font=_readable_font_descriptor(9, True),
+    )
+    add_dropdown(
+        model, "signature_profile", profile_labels, 14, 68, 286, 22,
+        selected_index=0, max_visible_items=6,
+        help_text="Choose a recommended signature profile supported by this Majik Key.",
+    )
+    _add_control(
+        model, "custom_profile", "com.sun.star.awt.UnoControlCheckBoxModel",
+        320, 68, 286, 22, "Use a custom algorithm mix", State=0,
+        TextColor=INK,
+        HelpText="Enable this to select multiple signing algorithms by family and strength.",
+    )
+    add_description(
+        model, "profile_description", str(profiles[0].get("description") or ""),
+        14, 96, 592, 26,
+    )
+    add_heading(
+        model, "classical_algorithms_label", "CLASSICAL SIGNATURES",
+        14, 128, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
+    )
+    add_heading(
+        model, "post_quantum_algorithms_label", "POST-QUANTUM SIGNATURES",
+        320, 128, 286, 12, color=MUTED_INK,
+        font=_readable_font_descriptor(8, True),
+    )
+    add_multi_select_list(
+        model, "classical_algorithms", classical_labels,
+        14, 143, 286, 88, max_visible_items=5,
+        selected_indices=classical_default_indices,
+        help_text="Use Ctrl-click to select or clear multiple classical signing algorithms. Items show strength and standard.",
+    )
+    add_multi_select_list(
+        model, "post_quantum_algorithms", post_quantum_labels,
+        320, 143, 286, 88, max_visible_items=5,
+        selected_indices=pq_default_indices,
+        help_text="Use Ctrl-click to select or clear multiple post-quantum algorithms. Items show NIST category and strength.",
+    )
+    add_description(
+        model, "core_profile_note",
+        "Only signature algorithms are shown. Core key availability does not force an algorithm into the selected signature profile.",
+        14, 236, 592, 24, color=MUTED_INK,
+    )
     _add_control(
         model, "expiry_enabled", "com.sun.star.awt.UnoControlCheckBoxModel",
-        14, 52, 280, 18, "Set signature expiration", State=0,
+        14, 270, 280, 18, "Set signature expiration", State=0,
         TextColor=INK,
     )
     preset_model = add_dropdown(
         model, "expiry_preset",
         [label for _preset_id, label in EXPIRATION_PRESETS],
-        14, 78, 272, 22, max_visible_items=11,
+        300, 268, 306, 22, max_visible_items=11,
         help_text="Check 'Set signature expiration' to enable and choose an expiration preset.",
     )
 
     add_heading(
         model, "custom_expiry_label", "CUSTOM DATE (LOCAL)",
-        14, 108, 190, 12, color=MUTED_INK,
+        14, 300, 190, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_heading(
         model, "custom_time_label", "TIME · 12-HOUR FORMAT",
-        230, 108, 190, 12, color=MUTED_INK,
+        230, 300, 190, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     _add_control(
         model, "custom_expiry_date", "com.sun.star.awt.UnoControlDateFieldModel",
-        14, 123, 204, 22, "",
+        14, 315, 204, 22, "",
         DateFormat=2, Dropdown=True, StrictFormat=True, Border=1,
         BackgroundColor=WARM_SURFACE, TextColor=INK,
     )
     hour_model = add_dropdown(
         model, "custom_expiry_hour", [str(value) for value in range(1, 13)],
-        230, 123, 54, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        230, 315, 54, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
         editable=True, max_visible_items=12, MaxTextLen=2,
     )
     minute_model = add_dropdown(
         model, "custom_expiry_minute",
         ["{:02d}".format(value) for value in range(0, 60, 5)],
-        292, 123, 60, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
+        292, 315, 60, 22, service="com.sun.star.awt.UnoControlComboBoxModel",
         editable=True, max_visible_items=12, MaxTextLen=2,
     )
     meridiem_model = add_dropdown(
         model, "custom_expiry_meridiem", ["AM", "PM"],
-        360, 123, 66, 22, max_visible_items=2,
+        360, 315, 66, 22, max_visible_items=2,
     )
     add_description(
         model, "expiry_hint", "Minutes: 00–59. Hours: 1–12.",
-        14, 151, 592, 14,
+        14, 344, 592, 14,
     )
 
     add_heading(
         model, "contact_label", "EXPECTED SIGNERS",
-        14, 180, 592, 14, font=_readable_font_descriptor(9, True),
+        14, 368, 592, 14, font=_readable_font_descriptor(9, True),
     )
     add_heading(
         model, "contact_search_label", "SEARCH CONTACTS",
-        14, 198, 592, 12, color=MUTED_INK,
+        14, 386, 592, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_search_field(
-        model, "contact_search", 14, 212, 592, 22,
+        model, "contact_search", 14, 400, 592, 22,
         help_text="Search names, fingerprints, or a fragment of a public key.",
     )
     add_heading(
         model, "available_label", "AVAILABLE CONTACTS",
-        14, 239, 286, 12, color=MUTED_INK,
+        14, 426, 286, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_heading(
         model, "selected_label", "SELECTED SIGNERS",
-        320, 239, 286, 12, color=MUTED_INK,
+        320, 426, 286, 12, color=MUTED_INK,
         font=_readable_font_descriptor(8, True),
     )
     add_list_item_selector(
-        model, "available_contacts", (), 14, 253, 286,
-        max_height=96, min_height=96, max_visible_items=5,
+        model, "available_contacts", (), 14, 440, 286,
+        max_height=72, min_height=72, max_visible_items=4,
     )
     add_list_item_selector(
-        model, "selected_contacts", (), 320, 253, 286,
-        max_height=96, min_height=96, max_visible_items=5,
+        model, "selected_contacts", (), 320, 440, 286,
+        max_height=72, min_height=72, max_visible_items=4,
     )
     add_description(
         model, "contacts_empty",
         "No compatible saved contacts match this search. Add or import a contact, or continue with open signing.",
-        18, 257, 278, 84,
+        18, 444, 278, 66,
     )
     add_description(
         model, "selected_empty", "No expected signers selected.",
-        324, 257, 278, 84,
+        324, 444, 278, 66,
     )
     add_button(
-        model, "manage_expected", "Manage contacts", 218, 354, 184, 24,
+        model, "manage_expected", "Manage contacts", 218, 518, 184, 24,
         variant="secondary", enabled=True,
         help_text="Select an available contact to add it, select a selected signer to remove it, or manage contacts when no row is selected.",
     )
     add_description(
         model, "signer_policy_note",
         "OPEN SIGNING: When no expected signers are selected, any compatible Majik Key may sign while the envelope remains unsealed.",
-        14, 411, 592, 34,
+        14, 548, 592, 34,
     )
     add_description(
         model, "continue_info", "", 16, 181, 588, 150,
     )
     add_description(
-        model, "config_error", "", 14, 462, 592, 24,
+        model, "config_error", "", 14, 588, 592, 24,
         color=BRAND_ORANGE,
     )
 
