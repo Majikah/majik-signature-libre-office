@@ -41,6 +41,20 @@ $OutputPath = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) {
     [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot $OutputDirectory))
 }
 
+$ExtensionRoot = [System.IO.Path]::GetFullPath((Join-Path $RepositoryRoot "extension"))
+$ExtensionPrefix = $ExtensionRoot.TrimEnd([char[]]@("\", "/")) + [System.IO.Path]::DirectorySeparatorChar
+$PythonCacheDirectories = Get-ChildItem -LiteralPath $ExtensionRoot -Directory -Filter "__pycache__" -Recurse -Force
+foreach ($CacheDirectory in $PythonCacheDirectories) {
+    $CachePath = [System.IO.Path]::GetFullPath($CacheDirectory.FullName)
+    if (-not $CachePath.StartsWith($ExtensionPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to remove a Python cache directory outside the extension source tree."
+    }
+    if (($CacheDirectory.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "A Python cache directory must not be a symbolic link: $CachePath"
+    }
+    Remove-Item -LiteralPath $CachePath -Recurse -Force
+}
+
 $Arguments = @(
     "scripts/package_universal_oxt.py",
     "--extension-root", "extension",

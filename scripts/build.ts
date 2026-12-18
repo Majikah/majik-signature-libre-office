@@ -20,7 +20,7 @@ if (action === "sbom" || action === "python-test") {
   const pythonArguments =
     action === "sbom"
       ? ["scripts/generate_sbom.py", ...forwardedArguments]
-      : ["-m", "unittest", "discover", "-s", "tests/python", "-v", ...forwardedArguments];
+      : ["-B", "-m", "unittest", "discover", "-s", "tests/python", "-v", ...forwardedArguments];
   let lastError: Error | undefined;
 
   for (const executable of candidates) {
