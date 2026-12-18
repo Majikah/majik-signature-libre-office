@@ -503,7 +503,14 @@ fn import_account(
                 "The ZIP does not contain a valid supported mnemonic recovery backup.",
             )
         })?;
-        return create_recovered_account(store, backup, new_passphrase, label, language_override, requested_keys);
+        return create_recovered_account(
+            store,
+            backup,
+            new_passphrase,
+            label,
+            language_override,
+            requested_keys,
+        );
     }
 
     let kind = classify_json(&bytes)?;
@@ -537,7 +544,14 @@ fn import_account(
                     "The JSON is not a valid Majik Key mnemonic recovery backup.",
                 )
             })?;
-            create_recovered_account(store, backup, new_passphrase, label, language_override, requested_keys)
+            create_recovered_account(
+                store,
+                backup,
+                new_passphrase,
+                label,
+                language_override,
+                requested_keys,
+            )
         }
     }
 }
@@ -933,7 +947,9 @@ mod tests {
             assert!(SignatureHandlerRegistry::get(id).is_some());
             assert!(!id.contains("ml-kem"));
         }
-        assert!(algorithms.iter().all(|item| item["family"] != "web3"));
+        assert!(algorithms
+            .iter()
+            .all(|item| item["family"].as_str() != Some("web3")));
     }
 
     #[test]
