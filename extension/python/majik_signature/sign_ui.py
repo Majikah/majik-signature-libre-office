@@ -438,6 +438,16 @@ def _estimated_text_lines(text, characters_per_line=78):
     )
 
 
+def _has_optional_signing_algorithms(algorithms):
+    """Return whether the account has signing algorithms beyond the required core pair."""
+    core = {"classic:ed25519", "pq:ml-dsa-87"}
+    for item in algorithms or ():
+        algorithm_id = item.get("id") if isinstance(item, dict) else item
+        if str(algorithm_id or "") not in core:
+            return True
+    return False
+
+
 def sign_wizard_page_geometry(
     page, review_text="", sign_text="", configure_state=None, choose_state=None, review_fields=None
 ):
@@ -489,57 +499,57 @@ def sign_wizard_page_geometry(
         custom_expiry = expiration_enabled and bool(configure_state.get("custom_expiry"))
         continuing_existing = bool(configure_state.get("continuing_existing"))
         custom_profile = bool(configure_state.get("custom_profile")) and not continuing_existing
-        profile_layout_offset = 16 if custom_profile else 0
         error_visible = bool(configure_state.get("error_visible"))
-        bounds = {
-            "profile_label": (14, 52, 286, 12),
-            "signature_profile": (14, 68, 286, 22),
-            "custom_profile": (320, 68, 286, 22),
-            "profile_description": (14, 96, 592, 26),
-            "classical_algorithms_label": (14, 128, 286, 12),
-            "post_quantum_algorithms_label": (320, 128, 286, 12),
-            "classical_algorithms": (14, 143, 286, 88),
-            "post_quantum_algorithms": (320, 143, 286, 88),
-            "core_profile_note": (14, 236, 592, 24),
-            "expiry_enabled": (14, 270, 280, 18),
-            "expiry_preset": (300, 268, 306, 22),
-            "expiry_hint": (14, 344, 592, 14),
-        }
+        bounds = {}
 
-        if custom_profile:
-            # The preset selector is unnecessary in custom mode. Hide it, move
-            # the custom toggle into its row, and collapse the section upward.
-            bounds.pop("profile_label")
-            bounds.pop("signature_profile")
-            bounds["custom_profile"] = (14, 52, 286, 22)
-            for name in (
-                "profile_description",
-                "classical_algorithms_label", "post_quantum_algorithms_label",
-                "classical_algorithms", "post_quantum_algorithms",
-                "core_profile_note", "expiry_enabled", "expiry_preset", "expiry_hint",
-            ):
-                x, y, width, height = bounds[name]
-                bounds[name] = (x, y - profile_layout_offset, width, height)
+        # Profile area: preset mode shows only the profile selector and its
+        # description; custom mode shows the algorithm lists and their note.
+        if continuing_existing:
+            profile_content_bottom = 52
+        elif custom_profile:
+            bounds.update({
+                "custom_profile": (14, 52, 286, 22),
+                "profile_description": (14, 80, 592, 26),
+                "classical_algorithms_label": (14, 112, 286, 12),
+                "post_quantum_algorithms_label": (320, 112, 286, 12),
+                "classical_algorithms": (14, 127, 286, 88),
+                "post_quantum_algorithms": (320, 127, 286, 88),
+                "core_profile_note": (14, 220, 592, 24),
+            })
+            profile_content_bottom = 244
+        else:
+            bounds.update({
+                "profile_label": (14, 52, 286, 12),
+                "signature_profile": (14, 68, 286, 22),
+                "custom_profile": (320, 68, 286, 22),
+                "profile_description": (14, 96, 592, 26),
+            })
+            profile_content_bottom = 122
+
+        # Expiration controls share one compact row. Date/time controls receive
+        # their own row only when expiration is enabled and Custom is selected.
+        expiry_row_y = profile_content_bottom + 8
+        bounds["expiry_enabled"] = (14, expiry_row_y, 280, 18)
+        bounds["expiry_preset"] = (300, expiry_row_y - 2, 306, 22)
+        cursor = expiry_row_y + 28
 
         if custom_expiry:
-            custom_bounds = {
-                "custom_expiry_label": (14, 300, 190, 12),
-                "custom_time_label": (230, 300, 300, 12),
-                "custom_expiry_date": (14, 315, 204, 22),
-                "custom_expiry_hour": (230, 315, 66, 22),
-                "custom_expiry_minute": (306, 315, 70, 22),
-                "custom_expiry_meridiem": (386, 315, 76, 22),
-            }
-            if custom_profile:
-                custom_bounds = {
-                    name: (x, y - profile_layout_offset, width, height)
-                    for name, (x, y, width, height) in custom_bounds.items()
-                }
-            bounds.update(custom_bounds)
+            date_heading_y = cursor + 2
+            date_input_y = date_heading_y + 15
+            bounds.update({
+                "custom_expiry_label": (14, date_heading_y, 190, 12),
+                "custom_time_label": (230, date_heading_y, 300, 12),
+                "custom_expiry_date": (14, date_input_y, 204, 22),
+                "custom_expiry_hour": (230, date_input_y, 66, 22),
+                "custom_expiry_minute": (306, date_input_y, 70, 22),
+                "custom_expiry_meridiem": (386, date_input_y, 76, 22),
+            })
+            cursor = date_input_y + 22
 
-        # Reclaim the preset-selector row while retaining stable positioning
-        # between expiration selections within the active profile layout.
-        contacts_top = 368 - profile_layout_offset
+        hint_y = cursor + 5
+        bounds["expiry_hint"] = (14, hint_y, 592, 14)
+        contacts_top = hint_y + 24
+
         if continuing_existing:
             info_lines = max(4, _estimated_text_lines(
                 configure_state.get("continue_info", ""), 68
@@ -573,7 +583,7 @@ def sign_wizard_page_geometry(
 
         footer_y = content_bottom + (10 if error_visible else 8)
         return {
-            "width": 620, "height": max(640, footer_y + 38),
+            "width": 620, "height": max(460, footer_y + 38),
             "footer_y": footer_y, "content_bounds": bounds,
             "contacts_top": contacts_top,
         }
@@ -658,6 +668,7 @@ def open_sign_wizard(
         str(item.get("id")) for item in algorithm_catalog
         if str(item.get("id") or "").startswith("pq:")
     ]
+    custom_profile_available = _has_optional_signing_algorithms(algorithm_catalog)
     strength_order = {
         "Classical · Strong": 0,
         "NIST Category 1 · Strong": 1,
@@ -776,8 +787,13 @@ def open_sign_wizard(
     _add_control(
         model, "custom_profile", "com.sun.star.awt.UnoControlCheckBoxModel",
         320, 68, 286, 22, "Use a custom algorithm mix", State=0,
+        Enabled=custom_profile_available,
         TextColor=INK,
-        HelpText="Enable this to select multiple signing algorithms by family and strength.",
+        HelpText=(
+            "Enable this to select multiple signing algorithms by family and strength."
+            if custom_profile_available else
+            "Custom profiles are unavailable because this Majik Key has only the core signing algorithms."
+        ),
     )
     add_description(
         model, "profile_description", str(profiles[0].get("description") or ""),
@@ -1114,7 +1130,10 @@ def open_sign_wizard(
     def selected_signing_algorithms():
         if continuing_existing():
             return []
-        custom = int(dialog.getControl("custom_profile").getState()) == 1
+        custom = (
+            custom_profile_available
+            and int(dialog.getControl("custom_profile").getState()) == 1
+        )
         if custom:
             selected = (
                 _selected_algorithm_ids("classical_algorithms", classical_ids)
@@ -1128,9 +1147,11 @@ def open_sign_wizard(
 
     def update_profile_selection():
         append_existing = state["page"] == 1 and continuing_existing()
+        custom_control = dialog.getControl("custom_profile")
+        custom_control.setEnable(custom_profile_available and state["page"] == 1 and not append_existing)
         custom = (
-            state["page"] == 1 and not append_existing
-            and int(dialog.getControl("custom_profile").getState()) == 1
+            custom_profile_available and state["page"] == 1 and not append_existing
+            and int(custom_control.getState()) == 1
         )
         profile_control = dialog.getControl("signature_profile")
         profile_selector_visible = state["page"] == 1 and not append_existing and not custom
@@ -1419,7 +1440,10 @@ def open_sign_wizard(
         if page == 1:
             append_existing = continuing_existing()
             update_profile_selection()
-            custom = int(dialog.getControl("custom_profile").getState()) == 1
+            custom = (
+                custom_profile_available
+                and int(dialog.getControl("custom_profile").getState()) == 1
+            )
             profile_controls = (
                 "profile_label", "signature_profile", "custom_profile",
                 "profile_description", "classical_algorithms_label",
@@ -1479,6 +1503,7 @@ def open_sign_wizard(
             "expiration_enabled": expiry_enabled(),
             "custom_expiry": state["expiry_preset"] == "custom",
             "custom_profile": page == 1 and not append_existing
+            and custom_profile_available
             and int(dialog.getControl("custom_profile").getState()) == 1,
             "continuing_existing": append_existing,
             "continue_info": dialog.getControl("continue_info").getText(),
