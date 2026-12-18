@@ -22,6 +22,7 @@ from .ui import (
     _add_control,
     _create_dialog,
     _font_descriptor,
+    _DIALOG_LAYOUT_SCALES,
     _insert_list_items,
     _show,
     open_error,
