@@ -25,7 +25,10 @@ use crate::{
     database::{database_path, lock_connection, open_sqlcipher, SharedConnection},
     BridgeError,
 };
-use majik_signature::{protocol::v2::ExpectedSignerV2, MajikSignature};
+use majik_signature::{
+    protocol::v2::ExpectedSignerV2, SignatureHandlerRegistry, MajikSignature,
+    DEFAULT_SIGNATURE_ALGORITHMS,
+};
 
 const MAX_ACCOUNT_JSON_BYTES: usize = 5 * 1024 * 1024;
 const MAX_ACCOUNT_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -578,6 +581,7 @@ impl AccountStore {
         expected_contact_ids: &[String],
         valid_until: Option<&str>,
         existing_sidecar_path: Option<&str>,
+        requested_algorithms: &[String],
     ) -> Result<Value, BridgeError> {
         let fingerprint = self.selected.as_deref().ok_or_else(|| {
             BridgeError::new(
@@ -597,15 +601,45 @@ impl AccountStore {
                 "Unlock the selected Majik Key account before signing a document.",
             ));
         }
-        if !account
-            .missing_keys(Some(&REQUIRED_SIGNING_KEYS))
-            .is_empty()
-        {
-            return Err(BridgeError::new(
-                "signing_keys_missing",
-                "The selected account does not contain both Ed25519 and ML-DSA-87 private keys.",
-            ));
-        }
+        // Existing envelopes define their own immutable algorithm policy. For a new
+        // signature, validate the user's selection against both the signature registry
+        // and the actual key material held by this account.
+        let algorithms = if existing_sidecar_path.is_some() {
+            Vec::new()
+        } else {
+            let selected = if requested_algorithms.is_empty() {
+                DEFAULT_SIGNATURE_ALGORITHMS.iter().map(|id| id.to_string()).collect::<Vec<_>>()
+            } else {
+                requested_algorithms.to_vec()
+            };
+            let resolved = SignatureHandlerRegistry::resolve(&selected).map_err(|_| {
+                BridgeError::new(
+                    "signature_profile_invalid",
+                    "Choose one or more supported signing algorithms from the available signature registry.",
+                )
+            })?;
+            if !resolved.iter().any(|id| id.starts_with("pq:")) {
+                return Err(BridgeError::new(
+                    "signature_profile_requires_post_quantum",
+                    "A custom signing profile must include at least one post-quantum signature algorithm.",
+                ));
+            }
+            for id in &resolved {
+                let key_id = KeyId::parse(id).ok_or_else(|| {
+                    BridgeError::new(
+                        "signature_profile_invalid",
+                        "A selected signature algorithm is not a valid Majik Key identifier.",
+                    )
+                })?;
+                if !account.has_key(key_id) {
+                    return Err(BridgeError::new(
+                        "signing_keys_missing",
+                        "The selected Majik Key does not contain every signing algorithm required by this profile. Create or import the account with the missing signing keys.",
+                    ));
+                }
+            }
+            resolved
+        };
 
         if existing_sidecar_path.is_some() && !expected_contact_ids.is_empty() {
             return Err(BridgeError::new(
@@ -627,12 +661,12 @@ impl AccountStore {
             // as well as the additional expected contacts.
             let issuer_signer = MajikSignature::expected_signer_from_key_with_algorithms(
                 account,
-                &["classic:ed25519".to_owned(), "pq:ml-dsa-87".to_owned()],
+                &algorithms,
             )
             .map_err(|_| {
                 BridgeError::new(
                     "signing_keys_missing",
-                    "The selected account could not produce the default hybrid issuer descriptor.",
+                    "The selected account could not produce the configured signing-profile issuer descriptor.",
                 )
             })?;
             expected_signers.push(issuer_signer);
@@ -648,18 +682,12 @@ impl AccountStore {
             self.contacts
                 .validate_not_self(contact_id, &self.accounts)?;
             let mut signer = self.contacts.expected_signer(contact_id)?;
-            // The envelope policy uses the issuer's default hybrid signing profile.
-            // Limit each expected-signer descriptor to precisely those algorithms so
-            // imported contacts with additional supported keys still match correctly.
-            signer
-                .keys
-                .retain(|key| key.id == "classic:ed25519" || key.id == "pq:ml-dsa-87");
-            let has_ed25519 = signer.keys.iter().any(|key| key.id == "classic:ed25519");
-            let has_ml_dsa_87 = signer.keys.iter().any(|key| key.id == "pq:ml-dsa-87");
-            if !has_ed25519 || !has_ml_dsa_87 {
+            // Expected signer descriptors must match the issuer's selected profile exactly.
+            signer.keys.retain(|key| algorithms.iter().any(|id| id == &key.id));
+            if algorithms.iter().any(|id| !signer.keys.iter().any(|key| &key.id == id)) {
                 return Err(BridgeError::new(
                     "expected_signer_profile_missing",
-                    "Every expected signer must have both Ed25519 and ML-DSA-87 public keys for the default hybrid signing profile.",
+                    "Every expected signer must have public keys for all algorithms in the selected signing profile.",
                 ));
             }
             expected_signers.push(signer);
@@ -670,6 +698,7 @@ impl AccountStore {
             account,
             overwrite_sidecar,
             &expected_signers,
+            &algorithms,
             valid_until,
             existing_sidecar_path,
         )
