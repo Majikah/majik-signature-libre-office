@@ -2025,7 +2025,7 @@ mod tests {
     use super::*;
     use majik_key::{MajikKeyCreateOptions, MnemonicLanguage};
     use majik_signature::{
-        EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options, DEFAULT_SIGNATURE_ALGORITHMS,
+        DEFAULT_SIGNATURE_ALGORITHMS, EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options,
     };
 
     fn default_signature_algorithms() -> Vec<String> {
