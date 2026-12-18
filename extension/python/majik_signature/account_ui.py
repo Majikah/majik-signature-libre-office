@@ -452,9 +452,13 @@ def _has_optional_signing_algorithms(algorithms):
 
 
 def _account_profile_page_geometry(custom, algorithms_bottom):
-    """Return compact AppFont geometry for preset mode or expanded custom mode."""
-    content_bottom = int(algorithms_bottom) + 30 if custom else 186
-    footer_y = content_bottom + 40
+    """Return compact AppFont geometry with a tighter custom-page footer."""
+    if custom:
+        content_bottom = int(algorithms_bottom) + 30
+        footer_y = content_bottom + 16
+    else:
+        content_bottom = 186
+        footer_y = content_bottom + 40
     return 600, footer_y + 40, footer_y
 
 
@@ -480,9 +484,9 @@ def _custom_profile_controls_visible(page, profile_id):
 
 
 def _build_signing_algorithm_checkboxes(
-    model, algorithms, x=14, y=214, column_width=282, row_height=19
+    model, algorithms, x=14, y=214, column_width=192, row_height=12, columns=3
 ):
-    """Add compact checkbox choices grouped by family and human-readable strength."""
+    """Add dense, readable checkbox choices grouped by security category."""
     core = {"classic:ed25519", "pq:ml-dsa-87"}
     optional = [
         item for item in algorithms
@@ -505,6 +509,7 @@ def _build_signing_algorithm_checkboxes(
 
     controls = {}
     heading_controls = []
+    columns = max(1, int(columns))
     y_cursor = y
     for strength in group_order:
         items = groups.get(strength) or []
@@ -515,32 +520,34 @@ def _build_signing_algorithm_checkboxes(
             model,
             heading_name,
             "POST-QUANTUM  ·  {}".format(strength.upper()),
-            x, y_cursor, column_width * 2, 12,
+            x, y_cursor, column_width * columns, 10,
             color=MUTED_INK,
+            font=_font_descriptor(9, True),
         )
         heading_controls.append(heading_name)
-        y_cursor += 14
+        y_cursor += 10
         for index, item in enumerate(items):
             algorithm_id = str(item.get("id") or "")
             name = str(item.get("name") or algorithm_id)
             control_name = "algorithm_" + algorithm_id.replace(":", "_").replace("-", "_")
-            column = index % 2
-            row = index // 2
+            column = index % columns
+            row = index // columns
             control = _add_control(
                 model,
                 control_name,
                 "com.sun.star.awt.UnoControlCheckBoxModel",
                 x + column * column_width,
                 y_cursor + row * row_height,
-                column_width - 8,
-                17,
-                "{}  ·  {}".format(name, strength),
+                column_width - 6,
+                12,
+                name,
                 State=0,
                 TextColor=INK,
+                FontDescriptor=_font_descriptor(9, False),
                 HelpText=_signing_algorithm_help(item),
             )
             controls[algorithm_id] = control_name
-        y_cursor += ((len(items) + 1) // 2) * row_height + 5
+        y_cursor += ((len(items) + columns - 1) // columns) * row_height + 1
     return controls, tuple(heading_controls), y_cursor
 
 
@@ -639,7 +646,7 @@ def _create_account(context, frame, client):
         color=MUTED_INK,
     )
     algorithm_controls, algorithm_heading_controls, algorithms_bottom = _build_signing_algorithm_checkboxes(
-        model, algorithms, x=12, y=194, column_width=288, row_height=18
+        model, algorithms, x=12, y=190, column_width=192, row_height=12, columns=3
     )
     add_description(
         model, "keys_note",
@@ -825,7 +832,7 @@ def _create_account(context, frame, client):
         dialog.getControl("cancel").setVisible(True)
         next_labels = {
             0: "Choose signing keys",
-            1: "Generate recovery phrase",
+            1: "Generate",
             2: "Confirm recovery phrase",
         }
         if page < 3:
