@@ -28,7 +28,7 @@ from .field_ui import (
     semibold_font_descriptor as _semibold_font_descriptor,
 )
 from .time_format import format_relative_datetime
-from .account_ui import _signing_algorithm_strength, _signing_algorithm_help
+from .account_ui import _signing_algorithm_strength
 from .uno_helpers import log_exception
 from .ui_components import (
     WizardShell,
