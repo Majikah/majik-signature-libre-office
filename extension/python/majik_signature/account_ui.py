@@ -441,6 +441,23 @@ def _signing_profile_catalog(capabilities):
     return algorithms, profiles
 
 
+def _has_optional_signing_algorithms(algorithms):
+    """Whether the catalog contains selectable signing algorithms beyond the core pair."""
+    core = {"classic:ed25519", "pq:ml-dsa-87"}
+    return any(
+        str(item.get("id") or "") not in core
+        for item in (algorithms or ())
+        if isinstance(item, dict)
+    )
+
+
+def _account_profile_page_geometry(custom, algorithms_bottom):
+    """Return compact AppFont geometry for preset mode or expanded custom mode."""
+    content_bottom = int(algorithms_bottom) + 30 if custom else 186
+    footer_y = content_bottom + 40
+    return 600, footer_y + 40, footer_y
+
+
 def _selected_profile_algorithms(profile_id, profiles, custom_controls=None):
     if profile_id == "custom":
         selected = ["classic:ed25519", "pq:ml-dsa-87"]
@@ -543,8 +560,12 @@ def _create_account(context, frame, client):
     ] or ["en"]
     language_labels = [_MNEMONIC_LANGUAGE_LABELS[code] for code in languages]
     word_counts = ["12 words", "24 words"]
-    profile_ids = [str(item.get("id")) for item in profiles] + ["custom"]
-    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles] + ["Custom signing mix"]
+    custom_profile_available = _has_optional_signing_algorithms(algorithms)
+    profile_ids = [str(item.get("id")) for item in profiles]
+    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles]
+    if custom_profile_available:
+        profile_ids.append("custom")
+        profile_labels.append("Custom signing mix")
 
     width, initial_height = 600, 350
     dialog, model, toolkit, parent = _create_dialog(
@@ -593,14 +614,22 @@ def _create_account(context, frame, client):
 
     add_description(
         model, "keys_intro",
-        "Choose a recommended signing setup or build a custom mix. The account's core signing keys (Ed25519 and ML-DSA-87) are always included.",
+        (
+            "Choose a recommended signing setup or build a custom mix. The account's core signing keys (Ed25519 and ML-DSA-87) are always included."
+            if custom_profile_available else
+            "Choose a recommended signing setup. Only the account's core signing algorithms are available in this build."
+        ),
         12, 50, 576, 36,
     )
     add_heading(model, "profile_title", "SIGNING PROFILE", 12, 90, 576, 12, color=MUTED_INK)
     add_dropdown(
         model, "profile_preset", profile_labels, 12, 105, 576, 24,
         selected_index=0, max_visible_items=6,
-        help_text="Presets add the signing algorithms required by that profile. Custom lets you select optional post-quantum signing algorithms.",
+        help_text=(
+            "Presets add the signing algorithms required by that profile. Custom lets you select optional post-quantum signing algorithms."
+            if custom_profile_available else
+            "Choose a signing profile using the core signing algorithms available on this build."
+        ),
     )
     add_description(model, "profile_description", str(profiles[0].get("description") or ""), 12, 135, 576, 28)
     add_description(
@@ -805,12 +834,16 @@ def _create_account(context, frame, client):
             update_profile_controls()
         if page == 2:
             update_phrase_display()
-        geometry = {
-            0: (600, 350, 310),
-            1: (600, max(510, min(580, algorithms_bottom + 82)), max(465, algorithms_bottom + 35)),
-            2: (600, 340, 290),
-            3: (600, 350, 310),
-        }[page]
+        if page == 1:
+            geometry = _account_profile_page_geometry(
+                selected_profile_id() == "custom", algorithms_bottom
+            )
+        else:
+            geometry = {
+                0: (600, 350, 310),
+                2: (600, 340, 290),
+                3: (600, 350, 310),
+            }[page]
         width_value, height_value, footer_y = geometry
         bounds = {
             "back": (12, footer_y, 78, 22),
@@ -946,7 +979,7 @@ def _create_account(context, frame, client):
     saved_listener = _wizard_item_listener(saved_state_changed, "account create saved phrase")
     listeners.append(saved_listener)
     dialog.getControl("saved_confirmed").addItemListener(saved_listener)
-    profile_listener = _wizard_item_listener(update_profile_controls, "account create profile")
+    profile_listener = _wizard_item_listener(update_page, "account create profile")
     listeners.append(profile_listener)
     dialog.getControl("profile_preset").addItemListener(profile_listener)
 
@@ -1027,8 +1060,12 @@ def _import_account(context, frame, client, force_manual=False):
     ] or ["en"]
     language_labels = [_MNEMONIC_LANGUAGE_LABELS[code] for code in languages]
     modes = ["Backup file", "Recovery phrase"]
-    profile_ids = [str(item.get("id")) for item in profiles] + ["custom"]
-    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles] + ["Custom signing mix"]
+    custom_profile_available = _has_optional_signing_algorithms(algorithms)
+    profile_ids = [str(item.get("id")) for item in profiles]
+    profile_labels = [str(item.get("label") or item.get("id")) for item in profiles]
+    if custom_profile_available:
+        profile_ids.append("custom")
+        profile_labels.append("Custom signing mix")
 
     dialog, model, toolkit, parent = _create_dialog(
         context, frame, "Import a Majik Key", width=600, height=350
@@ -1072,14 +1109,22 @@ def _import_account(context, frame, client, force_manual=False):
 
     add_description(
         model, "keys_intro",
-        "Choose the signing algorithms to provision when the source is a mnemonic recovery backup. Existing encrypted account imports keep their stored keys unchanged.",
+        (
+            "Choose the signing algorithms to provision when the source is a mnemonic recovery backup. Existing encrypted account imports keep their stored keys unchanged."
+            if custom_profile_available else
+            "Choose a recommended signing setup. Existing encrypted account imports keep their stored keys unchanged."
+        ),
         12, 50, 576, 36,
     )
     add_heading(model, "profile_title", "SIGNING PROFILE", 12, 90, 576, 12, color=MUTED_INK)
     add_dropdown(
         model, "profile_preset", profile_labels, 12, 105, 576, 24,
         selected_index=0, max_visible_items=6,
-        help_text="Presets add supported signing algorithms. Custom lets you select optional post-quantum signatures.",
+        help_text=(
+            "Presets add supported signing algorithms. Custom lets you select optional post-quantum signatures."
+            if custom_profile_available else
+            "Choose a signing profile using the core signing algorithms available on this build."
+        ),
     )
     add_description(model, "profile_description", str(profiles[0].get("description") or ""), 12, 135, 576, 28)
     add_description(
@@ -1201,6 +1246,7 @@ def _import_account(context, frame, client, force_manual=False):
     def update_profile_controls():
         profile_id = selected_profile_id()
         custom = profile_id == "custom"
+        show_custom = _custom_profile_controls_visible(state["page"], profile_id)
         for control_name in custom_controls:
             dialog.getControl(control_name).setVisible(show_custom)
         if custom:
@@ -1242,11 +1288,15 @@ def _import_account(context, frame, client, force_manual=False):
             for name in ("passphrase_title", "passphrase", "confirm_title", "confirm"):
                 dialog.getControl(name).setVisible(manual)
             dialog.getControl("file_passphrase_note").setVisible(not manual)
-        geometry = {
-            0: (600, 350, 310),
-            1: (600, max(510, min(580, algorithms_bottom + 82)), max(465, algorithms_bottom + 35)),
-            2: (600, 350, 310),
-        }[page]
+        if page == 1:
+            geometry = _account_profile_page_geometry(
+                selected_profile_id() == "custom", algorithms_bottom
+            )
+        else:
+            geometry = {
+                0: (600, 350, 310),
+                2: (600, 350, 310),
+            }[page]
         width_value, height_value, footer_y = geometry
         shell.set_page_geometry(
             width_value,
@@ -1394,7 +1444,7 @@ def _import_account(context, frame, client, force_manual=False):
         listeners.append(listener)
         dialog.getControl(name).addActionListener(listener)
     source_listener = _wizard_item_listener(update_source_mode, "account import source mode")
-    profile_listener = _wizard_item_listener(update_profile_controls, "account import profile")
+    profile_listener = _wizard_item_listener(update_page, "account import profile")
     listeners.extend((source_listener, profile_listener))
     dialog.getControl("source_mode").addItemListener(source_listener)
     dialog.getControl("profile_preset").addItemListener(profile_listener)
