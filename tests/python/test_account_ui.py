@@ -13,6 +13,8 @@ from majik_signature.bridge_client import BridgeError
 from majik_signature.account_ui import (
     _account_label,
     _custom_profile_controls_visible,
+    _has_optional_signing_algorithms,
+    _account_profile_page_geometry,
     _export_data_archive,
     _export_selected_key,
     _write_new_binary,
@@ -104,6 +106,36 @@ class AccountWizardFlowTests(unittest.TestCase):
         ):
             with self.subTest(page=page, profile=profile_id):
                 self.assertFalse(_custom_profile_controls_visible(page, profile_id))
+
+    def test_custom_profiles_require_optional_signing_algorithms(self):
+        core_only = [
+            {"id": "classic:ed25519"},
+            {"id": "pq:ml-dsa-87"},
+        ]
+        self.assertFalse(_has_optional_signing_algorithms(core_only))
+        self.assertFalse(_has_optional_signing_algorithms([]))
+        self.assertTrue(_has_optional_signing_algorithms(
+            core_only + [{"id": "pq:slh-dsa-sha2-128s"}]
+        ))
+
+    def test_preset_profile_shell_is_compact_and_custom_shell_fits_algorithm_choices(self):
+        preset = _account_profile_page_geometry(False, 460)
+        custom = _account_profile_page_geometry(True, 460)
+        self.assertEqual(preset, (600, 266, 226))
+        self.assertEqual(custom, (600, 570, 530))
+        self.assertLess(preset[1], custom[1])
+
+    def test_create_and_import_wizards_refresh_shell_after_profile_selection(self):
+        self.assertEqual(
+            self.source.count('profile_listener = _wizard_item_listener(update_page, "account create profile")'),
+            1,
+        )
+        self.assertEqual(
+            self.source.count('profile_listener = _wizard_item_listener(update_page, "account import profile")'),
+            1,
+        )
+        self.assertEqual(self.source.count("if custom_profile_available:"), 2)
+        self.assertEqual(self.source.count('profile_ids.append("custom")'), 2)
 
 
 class AccountUiTests(unittest.TestCase):
