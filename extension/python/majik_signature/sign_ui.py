@@ -635,6 +635,24 @@ def open_sign_wizard(
         str(item.get("id")) for item in algorithm_catalog
         if str(item.get("id") or "").startswith("pq:")
     ]
+    strength_order = {
+        "Classical · Strong": 0,
+        "NIST Category 1 · Strong": 1,
+        "NIST Category 2 · Strong": 2,
+        "NIST Category 3 · Very strong": 3,
+        "NIST Category 5 · Very strong": 4,
+        "Experimental · Post-quantum": 5,
+    }
+
+    def algorithm_order(algorithm_id):
+        item = algorithm_by_id.get(algorithm_id, {})
+        return (
+            strength_order.get(_signing_algorithm_strength(algorithm_id), 99),
+            str(item.get("name") or algorithm_id).casefold(),
+        )
+
+    classical_ids.sort(key=algorithm_order)
+    post_quantum_ids.sort(key=algorithm_order)
     default_profile_algorithms = list(
         next((item.get("algorithms") for item in profiles if item.get("id") == "hybrid-standard"),
              profiles[0].get("algorithms") or _DEFAULT_HYBRID_ALGORITHMS)
