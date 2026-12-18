@@ -1037,6 +1037,97 @@ def open_sign_wizard(
             if normalized is not None and normalized != control.getText().strip():
                 control.setText(normalized)
 
+    def _selected_algorithm_ids(control_name, ids):
+        control = dialog.getControl(control_name)
+        try:
+            positions = [int(index) for index in control.getSelectedItemsPos()]
+        except Exception:
+            positions = []
+        return [
+            ids[index] for index in positions
+            if 0 <= index < len(ids)
+        ]
+
+    def _set_multi_selection(control_name, ids, selected_ids):
+        control = dialog.getControl(control_name)
+        indexes = tuple(
+            index for index, algorithm_id in enumerate(ids)
+            if algorithm_id in selected_ids
+        )
+        try:
+            control.selectItemsPos(indexes, True)
+            return
+        except Exception:
+            pass
+        try:
+            control.getModel().setPropertyValue("SelectedItems", indexes)
+        except Exception:
+            pass
+
+    def selected_profile_record():
+        selected_index = int(dialog.getControl("signature_profile").getSelectedItemPos())
+        if 0 <= selected_index < len(profiles):
+            return profiles[selected_index]
+        return profiles[0]
+
+    def selected_signing_algorithms():
+        if continuing_existing():
+            return []
+        custom = int(dialog.getControl("custom_profile").getState()) == 1
+        if custom:
+            selected = (
+                _selected_algorithm_ids("classical_algorithms", classical_ids)
+                + _selected_algorithm_ids("post_quantum_algorithms", post_quantum_ids)
+            )
+        else:
+            selected = [
+                str(item) for item in (selected_profile_record().get("algorithms") or [])
+            ]
+        return list(dict.fromkeys(selected))
+
+    def update_profile_selection():
+        append_existing = state["page"] == 1 and continuing_existing()
+        custom = (
+            state["page"] == 1 and not append_existing
+            and int(dialog.getControl("custom_profile").getState()) == 1
+        )
+        profile_control = dialog.getControl("signature_profile")
+        profile_control.setVisible(state["page"] == 1 and not append_existing)
+        profile_control.setEnable(not custom and not append_existing)
+        dialog.getControl("profile_label").setVisible(state["page"] == 1 and not append_existing)
+        dialog.getControl("custom_profile").setVisible(state["page"] == 1 and not append_existing)
+        profile = selected_profile_record()
+        description = (
+            "Choose a custom combination below. Select at least one post-quantum "
+            "signature algorithm; every selection must be available on this Majik Key."
+            if custom else str(profile.get("description") or "")
+        )
+        dialog.getControl("profile_description").setText(description)
+        dialog.getControl("profile_description").setVisible(state["page"] == 1 and not append_existing)
+        for name in (
+            "classical_algorithms_label", "post_quantum_algorithms_label",
+            "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
+        ):
+            control = dialog.getControl(name)
+            control.setVisible(custom)
+            control.setEnable(custom)
+        if state["page"] == 1 and not append_existing and not custom:
+            chosen = list(profile.get("algorithms") or [])
+            _set_multi_selection("classical_algorithms", classical_ids, chosen)
+            _set_multi_selection("post_quantum_algorithms", post_quantum_ids, chosen)
+        if state["page"] == 1 and not append_existing:
+            try:
+                refresh_expected_signers()
+            except NameError:
+                pass
+
+    def profile_selection_changed():
+        if int(dialog.getControl("custom_profile").getState()) != 1:
+            selected = list(selected_profile_record().get("algorithms") or [])
+            _set_multi_selection("classical_algorithms", classical_ids, selected)
+            _set_multi_selection("post_quantum_algorithms", post_quantum_ids, selected)
+        update_profile_selection()
+
     def update_expected_signer_buttons():
         available_index = int(dialog.getControl("available_contacts").getSelectedItemPos())
         selected_index = int(dialog.getControl("selected_contacts").getSelectedItemPos())
@@ -1072,8 +1163,18 @@ def open_sign_wizard(
                     log_exception("ui.sign_wizard.public_key_search_failed", error)
                     public_key_search_cache[normalized_query] = ()
             public_key_matches = public_key_search_cache[normalized_query]
+        required_algorithms = selected_signing_algorithms() or default_profile_algorithms
+        compatible_contacts = eligible_expected_signer_contacts(
+            contacts, required_algorithms
+        )
+        compatible_ids = {
+            str(contact.get("id") or "") for contact in compatible_contacts
+        }
+        state["selected_contact_ids"] = [
+            item for item in state["selected_contact_ids"] if item in compatible_ids
+        ]
         matches = search_expected_signer_contacts(
-            contacts,
+            compatible_contacts,
             search_query,
             state["selected_contact_ids"],
             public_key_matches,
