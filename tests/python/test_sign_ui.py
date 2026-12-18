@@ -433,7 +433,7 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertIn("custom_expiry_date", bounds)
         self.assertIn("custom_expiry_hour", bounds)
         self.assertIn("expiry_hint", bounds)
-        self.assertEqual(bounds["contact_label"][1], bounds["expiry_hint"][1] + bounds["expiry_hint"][3] + 8)
+        self.assertEqual(bounds["contact_label"][1], bounds["expiry_hint"][1] + bounds["expiry_hint"][3] + 10)
         self.assertEqual(bounds["custom_expiry_date"][1], 315)
         self.assertGreaterEqual(geometry["height"], 640)
         self.assertLess(geometry["height"], 700)
