@@ -15,6 +15,7 @@ from majik_signature.result_ui import (
     result_dialog_geometry,
     signature_output_directory,
     signature_summary_label,
+    signing_algorithm_summary,
 )
 
 
@@ -83,6 +84,49 @@ class ResultDialogGeometryTests(unittest.TestCase):
     def test_technical_detail_lists_handle_empty_and_primitive_values(self):
         self.assertEqual(dict(_technical_table_rows({"signing_result": {"notes": []}}))["Notes"], "None")
         self.assertEqual(dict(_technical_table_rows({"verification_result": {"modes": ["TOFU", "Account"]}}))["Modes"], "TOFU, Account")
+
+    def test_signing_success_profile_uses_actual_envelope_algorithms_with_friendly_names(self):
+        result = {
+            "algorithms": [
+                "classic:ed25519",
+                "pq:ml-dsa-65",
+                "pq:slh-dsa-sha2-192f",
+            ],
+        }
+        capabilities = {
+            "supported_signing_algorithms": [
+                {"id": "classic:ed25519", "name": "Ed25519"},
+                {"id": "pq:ml-dsa-65", "name": "ML-DSA-65"},
+                {"id": "pq:slh-dsa-sha2-192f", "name": "SLH-DSA-SHA2-192f"},
+            ],
+        }
+
+        summary = signing_algorithm_summary(result, capabilities)
+
+        self.assertEqual(
+            summary,
+            "Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-192f",
+        )
+        self.assertNotIn("classic:", summary)
+        self.assertNotIn("pq:", summary)
+
+    def test_signing_success_profile_friendly_fallback_never_displays_namespace_ids(self):
+        summary = signing_algorithm_summary({
+            "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+        })
+
+        self.assertEqual(summary, "Ed25519 + ML-DSA-87")
+        self.assertNotIn("classic:", summary)
+        self.assertNotIn("pq:", summary)
+
+    def test_signing_success_panel_uses_envelope_algorithms_instead_of_a_default_profile(self):
+        source = (PYTHON_ROOT / "majik_signature" / "result_ui.py").read_text(encoding="utf-8")
+        self.assertIn('("Profile", signing_algorithm_summary(result, signing_capabilities))', source)
+        self.assertNotIn('("Profile", "Ed25519 + ML-DSA-87")', source)
+
+        component = (PYTHON_ROOT / "majik_signature" / "component.py").read_text(encoding="utf-8")
+        self.assertIn("signing_capabilities=signing_capabilities", component)
+
 
     def test_signature_summary_uses_all_valid_when_every_signature_passes(self):
         self.assertEqual(
