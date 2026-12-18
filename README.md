@@ -8,6 +8,10 @@ Bring local-first Majik Signature document signing and verification into LibreOf
 
 This repository contains the LibreOffice Python/UNO extension, a local Rust bridge, tests, build tooling, and release documentation. It is an integration adapter around the Majik cryptographic SDKs, not a separate cryptographic implementation.
 
+[![Majik Signature](https://github.com/user-attachments/assets/8b5df018-b42a-465c-919a-c72e3663a11f)](https://majikah.solutions/products/majik-signature)
+
+---
+
 ## What it does
 
 - **Detached signing:** signs the exact bytes of a saved local document and creates a separate `Signed_` copy with a `.mjksig` signature sidecar. An unsaved document can enter the workflow only after an explicit save confirmation and a successful local Save As.
@@ -48,6 +52,8 @@ The account-creation wizard always provisions the core Ed25519 and ML-DSA-87 sig
 Algorithm names and availability come from the installed Rust signing registry. Encryption/key-agreement algorithms such as ML-KEM and Web3 wallet options are not selectable as document-signature algorithms. See [Signature Profiles](docs/SIGNATURE_PROFILES.md) for the profile and key-compatibility rules.
 
 ## Document support and validation
+
+[![Majik Signature](https://github.com/user-attachments/assets/a34cdd2a-9b6b-4e1d-a0e4-ab90ed3aff35)](https://majikah.solutions/products/majik-signature/ext/libre-office)
 
 The adapter recognizes local **Writer, Calc, Impress, and Draw** documents. Signing and verification are format-agnostic: the bridge hashes the exact file bytes and does not parse the internal ODF or OOXML structure. Math and other modules are not supported.
 
