@@ -17,6 +17,7 @@ from majik_signature.sign_ui import (
     _wizard_action_callbacks,
     eligible_expected_signer_contacts,
     expiration_to_utc,
+    _has_optional_signing_algorithms,
     search_expected_signer_contacts,
     sign_wizard_page_geometry,
 )
@@ -70,17 +71,21 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertIn('range(0, 60, 5)', source)
         self.assertNotIn("custom_expiry_time", source)
 
-    def test_step_two_reserves_expiration_controls_and_expected_signer_positions(self):
+    def test_step_two_preset_profile_uses_compact_expected_signer_geometry(self):
         geometry = sign_wizard_page_geometry(
             1,
             configure_state={
                 "expiration_enabled": False,
                 "custom_expiry": False,
+                "custom_profile": False,
             },
         )
-        self.assertEqual(geometry["contacts_top"], 368)
         bounds = geometry["content_bounds"]
-        self.assertEqual(bounds["available_contacts"][1], 440)
+        self.assertEqual(geometry["contacts_top"], 187)
+        self.assertEqual(bounds["available_contacts"][1], 259)
+        self.assertNotIn("classical_algorithms", bounds)
+        self.assertNotIn("post_quantum_algorithms", bounds)
+        self.assertEqual(geometry["height"], 477)
         self.assertGreater(
             bounds["contact_label"][1],
             bounds["expiry_hint"][1] + bounds["expiry_hint"][3],
@@ -90,6 +95,58 @@ class SignWizardConfigurationTests(unittest.TestCase):
         self.assertIn("wizard_shell.set_page_geometry(", source)
         self.assertIn("resize_window=False", components_source)
         self.assertIn('"Sign document", width=620, height=620', source)
+
+    def test_custom_profile_expands_only_for_optional_algorithm_controls(self):
+        preset = sign_wizard_page_geometry(
+            1,
+            configure_state={"expiration_enabled": False, "custom_profile": False},
+        )
+        custom = sign_wizard_page_geometry(
+            1,
+            configure_state={"expiration_enabled": False, "custom_profile": True},
+        )
+        bounds = custom["content_bounds"]
+        self.assertNotIn("profile_label", bounds)
+        self.assertNotIn("signature_profile", bounds)
+        self.assertEqual(bounds["custom_profile"], (14, 52, 286, 22))
+        self.assertEqual(bounds["profile_description"][1], 80)
+        self.assertEqual(bounds["classical_algorithms_label"][1], 112)
+        self.assertEqual(custom["contacts_top"], 309)
+        self.assertEqual(bounds["available_contacts"][1], 381)
+        self.assertGreater(custom["height"], preset["height"])
+
+    def test_custom_profile_is_unavailable_when_account_has_only_core_keys(self):
+        self.assertFalse(_has_optional_signing_algorithms([
+            "classic:ed25519", "pq:ml-dsa-87",
+        ]))
+        self.assertTrue(_has_optional_signing_algorithms([
+            "classic:ed25519", "pq:ml-dsa-87", "pq:slh-dsa-sha2-128s",
+        ]))
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn("Enabled=custom_profile_available", source)
+        self.assertIn("Custom profiles are unavailable because this Majik Key has only the core signing algorithms.", source)
+
+    def test_custom_expiration_picker_uses_space_only_when_enabled_and_custom(self):
+        without_picker = sign_wizard_page_geometry(
+            1,
+            configure_state={"expiration_enabled": True, "custom_expiry": False},
+        )
+        with_picker = sign_wizard_page_geometry(
+            1,
+            configure_state={"expiration_enabled": True, "custom_expiry": True},
+        )
+        disabled_but_custom_preset = sign_wizard_page_geometry(
+            1,
+            configure_state={"expiration_enabled": False, "custom_expiry": True},
+        )
+        self.assertNotIn("custom_expiry_date", without_picker["content_bounds"])
+        self.assertIn("custom_expiry_date", with_picker["content_bounds"])
+        self.assertNotIn("custom_expiry_date", disabled_but_custom_preset["content_bounds"])
+        self.assertEqual(without_picker["contacts_top"], 187)
+        self.assertEqual(with_picker["contacts_top"], 226)
+        self.assertEqual(without_picker["height"], 477)
+        self.assertEqual(with_picker["height"], 516)
+        self.assertEqual(disabled_but_custom_preset["height"], without_picker["height"])
 
     def test_custom_12_hour_time_normalizes_am_and_pm_boundaries(self):
         self.assertEqual(normalize_12h_time("12", "05", "AM"), (0, 5))
@@ -416,8 +473,7 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         list_bottom = bounds["available_contacts"][1] + bounds["available_contacts"][3]
         manage_top = bounds["manage_expected"][1]
         self.assertGreaterEqual(manage_top - list_bottom, 6)
-        self.assertGreaterEqual(geometry["height"], 640)
-        self.assertLess(geometry["height"], 700)
+        self.assertEqual(geometry["height"], 477)
 
 
     def test_custom_profile_hides_preset_selector_and_collapses_configure_layout(self):
@@ -443,9 +499,9 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertEqual(bounds["custom_profile"], (14, 52, 286, 22))
         self.assertEqual(bounds["profile_description"][1], 80)
         self.assertEqual(bounds["classical_algorithms_label"][1], 112)
-        self.assertEqual(custom["contacts_top"], 352)
-        self.assertEqual(bounds["available_contacts"][1], 424)
-        self.assertLess(custom["height"], preset["height"])
+        self.assertEqual(custom["contacts_top"], 309)
+        self.assertEqual(bounds["available_contacts"][1], 381)
+        self.assertGreater(custom["height"], preset["height"])
 
     def test_custom_profile_toggle_refreshes_visibility_and_dynamic_geometry(self):
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
@@ -464,8 +520,7 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertIn("profile_description", geometry["content_bounds"])
         self.assertIn("expiry_preset", geometry["content_bounds"])
         self.assertNotIn("custom_expiry_date", geometry["content_bounds"])
-        self.assertGreaterEqual(geometry["height"], 640)
-        self.assertLess(geometry["height"], 700)
+        self.assertEqual(geometry["height"], 477)
 
     def test_configure_step_adds_custom_date_controls_without_empty_gaps(self):
         geometry = sign_wizard_page_geometry(1, configure_state={
@@ -476,9 +531,9 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertIn("custom_expiry_hour", bounds)
         self.assertIn("expiry_hint", bounds)
         self.assertEqual(bounds["contact_label"][1], bounds["expiry_hint"][1] + bounds["expiry_hint"][3] + 10)
-        self.assertEqual(bounds["custom_expiry_date"][1], 315)
-        self.assertGreaterEqual(geometry["height"], 640)
-        self.assertLess(geometry["height"], 700)
+        self.assertEqual(bounds["custom_expiry_date"][1], 175)
+        self.assertEqual(geometry["contacts_top"], 226)
+        self.assertEqual(geometry["height"], 516)
 
     def test_review_expiration_tooltip_uses_its_own_value_control(self):
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
