@@ -75,7 +75,14 @@ class AccountWizardFlowTests(unittest.TestCase):
             ),
             2,
         )
-        self.assertEqual(self.source.count("setVisible(show_custom)"), 2)
+        self.assertEqual(
+            self.source.count("dialog.getControl(control_name).setVisible(show_custom)"),
+            2,
+        )
+        self.assertEqual(
+            self.source.count('dialog.getControl("keys_note").setVisible(show_custom)'),
+            2,
+        )
 
     def test_account_wizard_back_buttons_are_enabled_on_revisited_steps(self):
         self.assertEqual(
