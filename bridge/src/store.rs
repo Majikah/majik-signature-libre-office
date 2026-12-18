@@ -608,7 +608,10 @@ impl AccountStore {
             Vec::new()
         } else {
             let selected = if requested_algorithms.is_empty() {
-                DEFAULT_SIGNATURE_ALGORITHMS.iter().map(|id| id.to_string()).collect::<Vec<_>>()
+                DEFAULT_SIGNATURE_ALGORITHMS
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect::<Vec<_>>()
             } else {
                 requested_algorithms.to_vec()
             };
@@ -683,8 +686,13 @@ impl AccountStore {
                 .validate_not_self(contact_id, &self.accounts)?;
             let mut signer = self.contacts.expected_signer(contact_id)?;
             // Expected signer descriptors must match the issuer's selected profile exactly.
-            signer.keys.retain(|key| algorithms.iter().any(|id| id == &key.id));
-            if algorithms.iter().any(|id| !signer.keys.iter().any(|key| &key.id == id)) {
+            signer
+                .keys
+                .retain(|key| algorithms.iter().any(|id| id == &key.id));
+            if algorithms
+                .iter()
+                .any(|id| !signer.keys.iter().any(|key| &key.id == id))
+            {
                 return Err(BridgeError::new(
                     "expected_signer_profile_missing",
                     "Every expected signer must have public keys for all algorithms in the selected signing profile.",
