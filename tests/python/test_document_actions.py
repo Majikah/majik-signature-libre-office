@@ -305,6 +305,18 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["expected_contact_ids"], expected_ids)
         self.assertEqual(parameters["valid_until"], expiry)
+        self.assertEqual(parameters["signature_algorithms"], [])
+
+    def test_forwards_custom_signature_algorithm_selection(self):
+        selected = ["classic:ed25519", "pq:ml-dsa-65", "pq:slh-dsa-sha2-192f"]
+        result = self.call(
+            FakeDocument(self.document_path),
+            signature_algorithms=selected,
+        )
+        self.assertTrue(result["signed"])
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["signature_algorithms"], selected)
 
     def test_seal_helper_requires_a_regular_absolute_sidecar(self):
         from majik_signature.document_actions import seal_detached_writer_sidecar
@@ -465,6 +477,7 @@ class DocumentActionsTests(unittest.TestCase):
                 "expected_contact_ids": [],
                 "valid_until": "2027-01-15T08:30:00.000Z",
                 "existing_sidecar_path": sidecar,
+                "signature_algorithms": [],
             }),
         )
 
@@ -540,7 +553,7 @@ class DocumentActionsTests(unittest.TestCase):
             self.client.calls,
             [(
                 "sign_document_detached",
-                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None},
+                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None, "signature_algorithms": []},
             )],
         )
 
@@ -566,6 +579,7 @@ class DocumentActionsTests(unittest.TestCase):
                 "expected_contact_ids": [],
                 "valid_until": None,
                 "existing_sidecar_path": None,
+                "signature_algorithms": [],
             }),
         )
 
