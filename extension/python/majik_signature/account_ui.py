@@ -964,55 +964,6 @@ def _restore_phrase(context, frame, client):
 
 
 
-    """Restore a user-owned 12/24-word phrase into a new encrypted local account."""
-    values = _form(
-        context, frame, "Restore from recovery phrase",
-        [("mnemonic", "Enter your 12 or 24 recovery words", False, ""),
-         ("language", "Wordlist language code", False, "en"),
-         ("label", "Account label (optional)", False, ""),
-         ("passphrase", "New vault passphrase", True, ""),
-         ("confirm", "Confirm passphrase", True, "")],
-        width=238,
-        instructions="This creates a new encrypted local vault from your phrase. Enter the original words in their original order.",
-    )
-    if values is None:
-        return False
-    mnemonic = values["mnemonic"].strip()
-    passphrase = values["passphrase"]
-    try:
-        word_count = len(mnemonic.split())
-        if word_count not in (12, 24):
-            _show(context, frame, "Invalid recovery phrase", "Only 12-word and 24-word phrases are supported.")
-            return False
-        if not passphrase:
-            _show(context, frame, "Passphrase required", "Enter a new vault passphrase.")
-            return False
-        if passphrase != values["confirm"]:
-            _show(context, frame, "Passphrases do not match", "The two passphrase entries must match.")
-            return False
-        language = values["language"].strip().lower() or "en"
-        result = client.request(
-            "account_create",
-            mnemonic=mnemonic,
-            passphrase=passphrase,
-            label=values["label"].strip() or None,
-            language=language,
-        )
-        account = result.get("account") or {}
-        fingerprint = account.get("fingerprint") or result.get("fingerprint")
-        if fingerprint:
-            client.request("account_select", fingerprint=fingerprint)
-        _show_key_success(
-            context, frame, "Majik Key restored",
-            "The phrase was validated and a new encrypted local key was saved to the SQLCipher database.",
-        )
-        return True
-    finally:
-        mnemonic = ""
-        passphrase = ""
-        values.clear()
-
-
 def _choose_import_file(context, frame):
     """Return selected file bytes in a mutable buffer, or None if cancelled."""
     import uno
