@@ -15,6 +15,7 @@ from majik_signature.account_ui import (
     _custom_profile_controls_visible,
     _has_optional_signing_algorithms,
     _account_profile_page_geometry,
+    _build_signing_algorithm_checkboxes,
     _export_data_archive,
     _export_selected_key,
     _write_new_binary,
@@ -118,12 +119,48 @@ class AccountWizardFlowTests(unittest.TestCase):
             core_only + [{"id": "pq:slh-dsa-sha2-128s"}]
         ))
 
-    def test_preset_profile_shell_is_compact_and_custom_shell_fits_algorithm_choices(self):
-        preset = _account_profile_page_geometry(False, 460)
-        custom = _account_profile_page_geometry(True, 460)
+    def test_preset_and_custom_profile_shells_use_compact_geometry(self):
+        preset = _account_profile_page_geometry(False, 341)
+        custom = _account_profile_page_geometry(True, 341)
         self.assertEqual(preset, (600, 266, 226))
-        self.assertEqual(custom, (600, 570, 530))
+        self.assertEqual(custom, (600, 427, 387))
         self.assertLess(preset[1], custom[1])
+        self.assertLessEqual(custom[1], 440)
+
+    def test_algorithm_checkbox_shows_only_presentation_name(self):
+        algorithm = {
+            "id": "pq:ml-dsa-44",
+            "name": "ML-DSA-44",
+            "standard": "FIPS 204",
+        }
+        with (
+            mock.patch(
+                "majik_signature.account_ui._add_control", return_value=object()
+            ) as add_control,
+            mock.patch("majik_signature.account_ui.add_heading") as add_heading,
+            mock.patch(
+                "majik_signature.account_ui._font_descriptor", return_value="font"
+            ),
+        ):
+            controls, headings, bottom = _build_signing_algorithm_checkboxes(
+                object(), [algorithm],
+                x=12, y=190, column_width=192, row_height=12, columns=3,
+            )
+
+        self.assertEqual(add_control.call_args.args[7], "ML-DSA-44")
+        self.assertIn("NIST CATEGORY 2 · STRONG", add_heading.call_args.args[2])
+        self.assertEqual(set(controls), {"pq:ml-dsa-44"})
+        self.assertEqual(len(headings), 1)
+        self.assertEqual(bottom, 213)
+
+    def test_create_profile_step_uses_compact_columns_and_generate_label(self):
+        self.assertEqual(
+            self.source.count(
+                "model, algorithms, x=12, y=190, column_width=192, row_height=12, columns=3"
+            ),
+            2,
+        )
+        self.assertIn('1: "Generate"', self.source)
 
     def test_create_and_import_wizards_refresh_shell_after_profile_selection(self):
         self.assertEqual(
