@@ -196,6 +196,43 @@ def add_list_item_selector(
     return model
 
 
+def add_multi_select_list(
+    dialog_model, name, items, x, y, width, height,
+    max_visible_items=8, selected_indices=(), help_text="", padded=False, **properties
+):
+    """Add a bounded native multi-select list for custom signature mixes."""
+    labels = tuple(_choice_label(item, padded) for item in (items or ()))
+    control_properties = {
+        "MultiSelection": True,
+        "Dropdown": False,
+        "LineCount": max(1, min(int(max_visible_items), max(1, len(labels)))),
+        "Border": 1,
+        "BackgroundColor": WARM_SURFACE,
+        "TextColor": INK,
+    }
+    if help_text:
+        control_properties["HelpText"] = str(help_text)
+    control_properties.update(properties)
+    model = _add_control(
+        dialog_model, name, LIST_BOX, x, y, width, height, "",
+        **control_properties
+    )
+    _insert_list_items(model, labels)
+    selected = tuple(
+        int(index) for index in selected_indices
+        if 0 <= int(index) < len(labels)
+    )
+    if selected:
+        try:
+            model.setPropertyValue("SelectedItems", selected)
+        except Exception:
+            try:
+                model.SelectedItems = selected
+            except Exception:
+                pass
+    return model
+
+
 def replace_list_selector_items(control, items, padded=True, clear_selection=True):
     """Replace a selector's rows without growing its viewport."""
     labels = tuple(_choice_label(item, padded) for item in (items or ()))
