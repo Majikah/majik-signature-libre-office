@@ -45,6 +45,7 @@ pub(crate) fn sign_document_detached_with_options(
     key: &MajikKey,
     overwrite_sidecar: bool,
     expected_signers: &[ExpectedSignerV2],
+    signature_algorithms: &[String],
     valid_until: Option<&str>,
     existing_sidecar_path: Option<&str>,
 ) -> Result<Value, BridgeError> {
@@ -76,6 +77,7 @@ pub(crate) fn sign_document_detached_with_options(
         mode: Some(BatchSignModeV2::Separate),
         continue_on_error: false,
         expected_signers: (!expected_signers.is_empty()).then(|| expected_signers.to_vec()),
+        algorithms: Some(signature_algorithms.to_vec()),
         valid_until: validated_expiry.clone(),
         ..Default::default()
     };
@@ -286,6 +288,19 @@ fn append_signature_to_detached_sidecar(
         return Err(BridgeError::new(
             "signature_already_sealed",
             "This envelope is already sealed and cannot receive additional signatures.",
+        ));
+    }
+    // The SDK allowlist check validates the key profile and authorization policy,
+    // but does not by itself prevent an identity from appending a second record.
+    // Enforce one signature per signer identity before doing any expensive signing.
+    if envelope
+        .signatures()
+        .iter()
+        .any(|record| record.signer_id() == key.fingerprint())
+    {
+        return Err(BridgeError::new(
+            "expected_signer_not_authorized",
+            "The selected Majik Key has already signed this envelope and cannot append another signature.",
         ));
     }
     let algorithms = envelope.allowed_signing_algorithms();
@@ -676,6 +691,8 @@ pub(crate) fn inspect_detached_sidecar(sidecar_path: &str) -> Result<Value, Brid
 pub(crate) fn seal_document_detached(
     sidecar_path: &str,
     sealed_by: &str,
+    output_directory: Option<&str>,
+    overwrite_output: bool,
 ) -> Result<Value, BridgeError> {
     if sealed_by.trim().is_empty() {
         return Err(BridgeError::new(
@@ -772,8 +789,12 @@ pub(crate) fn seal_document_detached(
             "The sealed envelope could not be serialized as an MJKSIG sidecar.",
         )
     })?;
-    let destination = sealed_sidecar_path_for(&source_path)?;
-    write_sidecar_noclobber(&destination, &sealed_bytes)?;
+    let destination = sealed_sidecar_path_for(&source_path, output_directory)?;
+    if overwrite_output {
+        write_sidecar_replace(&destination, &sealed_bytes)?;
+    } else {
+        write_sidecar_noclobber(&destination, &sealed_bytes)?;
+    }
 
     let sealed_info = sealed.get_envelope_info();
     let technical_envelope = serde_json::to_value(sealed.to_json()).map_err(|_| {
@@ -805,19 +826,46 @@ pub(crate) fn seal_document_detached(
     }))
 }
 
-fn sealed_sidecar_path_for(source: &Path) -> Result<PathBuf, BridgeError> {
+fn sealed_sidecar_path_for(
+    source: &Path,
+    output_directory: Option<&str>,
+) -> Result<PathBuf, BridgeError> {
     let file_name = source.file_name().ok_or_else(|| {
         BridgeError::new(
             "invalid_signature_sidecar_path",
             "The detached signature filename is invalid.",
         )
     })?;
+    let output_parent = if let Some(directory) = output_directory {
+        let requested = Path::new(directory);
+        if !requested.is_absolute() {
+            return Err(BridgeError::new(
+                "invalid_output_directory",
+                "Choose a valid absolute local folder for the sealed signature.",
+            ));
+        }
+        let canonical = fs::canonicalize(requested).map_err(|_| {
+            BridgeError::new(
+                "output_directory_unavailable",
+                "The selected sealed-signature folder could not be found or accessed.",
+            )
+        })?;
+        if !canonical.is_dir() {
+            return Err(BridgeError::new(
+                "invalid_output_directory",
+                "The selected sealed-signature location must be a folder.",
+            ));
+        }
+        canonical
+    } else {
+        source
+            .parent()
+            .ok_or_else(|| document_error("sidecar_write_failed"))?
+            .to_path_buf()
+    };
     let mut sealed_name = OsString::from("Sealed_");
     sealed_name.push(file_name);
-    Ok(source
-        .parent()
-        .ok_or_else(|| document_error("sidecar_write_failed"))?
-        .join(sealed_name))
+    Ok(output_parent.join(sealed_name))
 }
 
 fn resolve_source_path(source_path: &str) -> Result<PathBuf, BridgeError> {
@@ -1976,7 +2024,16 @@ fn resolve_expected_signer(
 mod tests {
     use super::*;
     use majik_key::{MajikKeyCreateOptions, MnemonicLanguage};
-    use majik_signature::{EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options};
+    use majik_signature::{
+        EnvelopeInputV2, SignFileV2Options, VerifyFileV2Options, DEFAULT_SIGNATURE_ALGORITHMS,
+    };
+
+    fn default_signature_algorithms() -> Vec<String> {
+        DEFAULT_SIGNATURE_ALGORITHMS
+            .iter()
+            .map(|algorithm| algorithm.to_string())
+            .collect()
+    }
 
     fn ready_key() -> MajikKey {
         let mnemonic =
@@ -2048,6 +2105,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2116,6 +2174,7 @@ mod tests {
                     &issuer,
                     false,
                     &allowlist,
+                    &default_signature_algorithms(),
                     Some("2027-01-15T12:00:00.000Z"),
                     None,
                 )
@@ -2214,12 +2273,47 @@ mod tests {
                     issuer.fingerprint()
                 );
 
-                let seal_result = seal_document_detached(&sidecar, issuer.fingerprint())
-                    .expect("original issuer seals completed envelope");
+                let output_directory = directory.path().join("sealed output");
+                fs::create_dir(&output_directory).expect("create alternate seal output directory");
+                let sealed_filename = format!(
+                    "Sealed_{}",
+                    Path::new(&sidecar)
+                        .file_name()
+                        .expect("sidecar filename")
+                        .to_string_lossy()
+                );
+                let prior_output = output_directory.join(&sealed_filename);
+                fs::write(&prior_output, b"existing sealed file")
+                    .expect("write existing sealed output");
+
+                let conflict = seal_document_detached(
+                    &sidecar,
+                    issuer.fingerprint(),
+                    Some(output_directory.to_str().expect("UTF-8 output directory")),
+                    false,
+                )
+                .expect_err("existing sealed output must require a user decision");
+                assert_eq!(conflict.code, "sidecar_exists");
+                assert_eq!(
+                    fs::read(&prior_output).expect("read existing sealed output"),
+                    b"existing sealed file"
+                );
+
+                let seal_result = seal_document_detached(
+                    &sidecar,
+                    issuer.fingerprint(),
+                    Some(output_directory.to_str().expect("UTF-8 output directory")),
+                    true,
+                )
+                .expect("explicit overwrite seals to alternate folder");
                 let sealed_path = seal_result["sealed_sidecar_path"]
                     .as_str()
                     .expect("sealed sidecar path");
-                assert_ne!(sealed_path, sidecar);
+                assert_eq!(Path::new(sealed_path).file_name(), prior_output.file_name());
+                assert_eq!(
+                    fs::canonicalize(Path::new(sealed_path)).expect("canonical sealed path"),
+                    fs::canonicalize(&prior_output).expect("canonical expected sealed path")
+                );
                 assert_eq!(seal_result["sealed"], true);
                 assert!(Path::new(sealed_path).is_file());
 
@@ -2263,6 +2357,7 @@ mod tests {
                     &issuer,
                     false,
                     &allowlist,
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2270,6 +2365,8 @@ mod tests {
                 let error = seal_document_detached(
                     result["sidecar_path"].as_str().expect("sidecar path"),
                     issuer.fingerprint(),
+                    None,
+                    false,
                 )
                 .expect_err("sealing must wait until all expected signers complete");
                 assert_eq!(error.code, "seal_signers_pending");
@@ -2292,6 +2389,7 @@ mod tests {
             &key,
             false,
             &[],
+            &default_signature_algorithms(),
             None,
             None,
         )
@@ -2321,6 +2419,7 @@ mod tests {
             &key,
             false,
             &[],
+            &default_signature_algorithms(),
             None,
             None,
         )
@@ -2346,6 +2445,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2410,6 +2510,7 @@ mod tests {
                     &signer_key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2624,6 +2725,7 @@ mod tests {
                     &key,
                     false,
                     &[],
+                    &default_signature_algorithms(),
                     None,
                     None,
                 )
@@ -2701,5 +2803,211 @@ mod tests {
         )
         .expect_err("selected symlink sidecar must be rejected");
         assert_eq!(error.code, "signature_sidecar_not_regular");
+    }
+
+    #[test]
+    fn two_independent_expected_signers_complete_before_issuer_sealing_and_verification() {
+        std::thread::Builder::new()
+            .name("writer-two-expected-signers-regression".to_owned())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let directory = tempfile::tempdir().expect("test directory");
+                let document = directory.path().join("two-signer-report.odt");
+                let original = b"synthetic multi-signer Writer evidence\\n";
+                fs::write(&document, original).expect("write document");
+
+                // Each generated key is independent; only the issuer's public policy
+                // is shared with the two expected signers.
+                let issuer = ready_key();
+                let signer_a = ready_key();
+                let signer_b = ready_key();
+                let unauthorized = ready_key();
+                assert_ne!(issuer.fingerprint(), signer_a.fingerprint());
+                assert_ne!(signer_a.fingerprint(), signer_b.fingerprint());
+
+                let allowlist = [
+                    MajikSignature::expected_signer_from_key(&issuer)
+                        .expect("issuer public descriptor"),
+                    MajikSignature::expected_signer_from_key(&signer_a)
+                        .expect("first expected signer descriptor"),
+                    MajikSignature::expected_signer_from_key(&signer_b)
+                        .expect("second expected signer descriptor"),
+                ];
+                let created = sign_document_detached_with_options(
+                    document.to_str().expect("UTF-8 document path"),
+                    &issuer,
+                    false,
+                    &allowlist,
+                    &default_signature_algorithms(),
+                    None,
+                    None,
+                )
+                .expect("issuer creates two-signer envelope");
+                let sidecar = created["sidecar_path"]
+                    .as_str()
+                    .expect("created sidecar path")
+                    .to_owned();
+                assert_eq!(created["expected_signer_count"], 3);
+                assert_eq!(created["signed_signer_count"], 1);
+                assert_eq!(created["pending_signer_count"], 2);
+                assert_eq!(created["can_seal"], false);
+
+                let original_sidecar = fs::read(&sidecar).expect("read initial sidecar");
+                let pending = inspect_detached_sidecar(&sidecar).expect("inspect pending envelope");
+                assert_eq!(pending["pending_signer_count"], 2);
+                assert_eq!(pending["can_be_sealed"], false);
+
+                let rejected = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &unauthorized,
+                    None,
+                )
+                .expect_err("a signer outside the issuer allowlist must be rejected");
+                assert_eq!(rejected.code, "expected_signer_not_authorized");
+                assert_eq!(
+                    fs::read(&sidecar).expect("sidecar remains unchanged after rejection"),
+                    original_sidecar
+                );
+
+                let first_append = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &signer_a,
+                    None,
+                )
+                .expect("first invited signer appends");
+                assert_eq!(first_append["signed_signer_count"], 2);
+                assert_eq!(first_append["pending_signer_count"], 1);
+                assert_eq!(first_append["can_seal"], false);
+                let sidecar_after_first_append =
+                    fs::read(&sidecar).expect("capture sidecar before duplicate attempt");
+
+                let duplicate = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &signer_a,
+                    None,
+                )
+                .expect_err("the same expected signer must not sign twice");
+                assert_eq!(duplicate.code, "expected_signer_not_authorized");
+                assert_eq!(
+                    fs::read(&sidecar)
+                        .expect("sidecar remains unchanged after duplicate rejection"),
+                    sidecar_after_first_append
+                );
+
+                let second_append = append_signature_to_detached_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    &sidecar,
+                    &signer_b,
+                    None,
+                )
+                .expect("second invited signer appends");
+                assert_eq!(second_append["signed_signer_count"], 3);
+                assert_eq!(second_append["pending_signer_count"], 0);
+                assert_eq!(second_append["can_seal"], false);
+                assert_eq!(fs::read(&document).expect("read signed document"), original);
+
+                let completed =
+                    inspect_detached_sidecar(&sidecar).expect("inspect completed envelope");
+                assert_eq!(completed["pending_signer_count"], 0);
+                assert_eq!(completed["can_be_sealed"], true);
+
+                let all_trusted = [
+                    MajikSignature::expected_signer_from_key(&issuer)
+                        .expect("issuer trust descriptor"),
+                    MajikSignature::expected_signer_from_key(&signer_a)
+                        .expect("signer A trust descriptor"),
+                    MajikSignature::expected_signer_from_key(&signer_b)
+                        .expect("signer B trust descriptor"),
+                ];
+                let fully_pinned = verify_document_detached(
+                    document.to_str().expect("UTF-8 document path"),
+                    None,
+                    &all_trusted,
+                )
+                .expect("verify using all three independent trust descriptors");
+                assert_eq!(fully_pinned["integrity_valid"], true);
+                assert_eq!(fully_pinned["identity_trusted"], true);
+                assert_eq!(fully_pinned["trust_status"], "identity_pinned");
+                assert_eq!(fully_pinned["trusted_signer_count"], 3);
+
+                // The bridge's user-facing verification modes intentionally select
+                // one independent identity at a time. The other records remain
+                // integrity-checked but are not silently promoted to trusted.
+                let one_contact = MajikSignature::expected_signer_from_key(&signer_a)
+                    .expect("one contact trust descriptor");
+                let partially_pinned = verify_document_detached(
+                    document.to_str().expect("UTF-8 document path"),
+                    None,
+                    &[one_contact],
+                )
+                .expect("verify with one explicitly trusted signer");
+                assert_eq!(partially_pinned["integrity_valid"], true);
+                assert_eq!(partially_pinned["identity_trusted"], false);
+                assert_eq!(partially_pinned["trust_status"], "partially_trusted");
+                assert_eq!(partially_pinned["trusted_signer_count"], 1);
+
+                let wrong_issuer =
+                    seal_document_detached(&sidecar, unauthorized.fingerprint(), None, false)
+                        .expect_err("only the original issuer may seal");
+                assert_eq!(wrong_issuer.code, "seal_issuer_required");
+
+                let sealed = seal_document_detached(&sidecar, issuer.fingerprint(), None, false)
+                    .expect("original issuer seals the completed envelope");
+                assert_eq!(sealed["sealed"], true);
+                let sealed_path = sealed["sealed_sidecar_path"]
+                    .as_str()
+                    .expect("sealed sidecar path");
+                assert!(Path::new(sealed_path).is_file());
+
+                let sealed_verification = verify_document_detached_with_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    sealed_path,
+                    None,
+                    &all_trusted,
+                )
+                .expect("verify all signer records and the seal");
+                assert_eq!(sealed_verification["integrity_valid"], true);
+                assert_eq!(sealed_verification["identity_trusted"], true);
+                assert_eq!(sealed_verification["seal_present"], true);
+                assert_eq!(sealed_verification["seal_integrity_valid"], true);
+
+                // Sealing creates a distinct evidence file and never mutates the
+                // completed unsealed envelope that was originally circulated.
+                let preserved_original = MajikSignatureEnvelopeV2::from_mjksig(
+                    &fs::read(&sidecar).expect("read original envelope"),
+                )
+                .expect("parse original unsealed envelope");
+                assert!(!preserved_original.is_sealed());
+
+                fs::write(&document, b"attacker-modified document bytes\\n")
+                    .expect("tamper with document");
+                let tampered = verify_document_detached_with_sidecar(
+                    document.to_str().expect("UTF-8 document path"),
+                    sealed_path,
+                    None,
+                    &all_trusted,
+                )
+                .expect("tampering produces a verification result");
+                assert_eq!(tampered["integrity_valid"], false);
+                assert_eq!(tampered["identity_trusted"], false);
+                assert_eq!(tampered["trust_status"], "invalid");
+            })
+            .expect("spawn high-stack two-signer regression")
+            .join()
+            .expect("two-signer regression should finish");
+    }
+
+    #[test]
+    fn expiration_inputs_reject_malformed_and_past_values() {
+        let malformed = validate_valid_until("not-an-iso8601-date")
+            .expect_err("malformed expiration must be rejected");
+        assert_eq!(malformed.code, "valid_until_invalid");
+
+        let past = validate_valid_until("2000-01-01T00:00:00Z")
+            .expect_err("past expiration must be rejected");
+        assert_eq!(past.code, "valid_until_past");
     }
 }

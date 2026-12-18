@@ -13,6 +13,13 @@ from .ui import (
     _font_descriptor,
     _insert_list_items,
 )
+from .ui_components import (
+    add_button,
+    add_description,
+    add_dropdown,
+    add_heading,
+    add_searchable_list,
+)
 
 
 def verification_mode_ready(mode, accounts, contacts, selected_account_index, selected_contact_index):
@@ -26,19 +33,27 @@ def verification_mode_ready(mode, accounts, contacts, selected_account_index, se
     return False
 
 
-def verification_mode_visibility(mode, accounts, contacts):
-    """Return the native dialog control visibility for the selected mode."""
+def verification_mode_visibility(
+    mode, accounts, contacts, filtered_accounts=None, filtered_contacts=None
+):
+    """Return visibility for identity pickers, their search fields and empty states."""
     is_account = mode == "account"
     is_contact = mode == "contact"
     is_tofu = mode == "tofu"
+    visible_accounts = accounts if filtered_accounts is None else filtered_accounts
+    visible_contacts = contacts if filtered_contacts is None else filtered_contacts
     return {
         "tofu_note": is_tofu,
         "account_label": is_account and bool(accounts),
-        "accounts": is_account and bool(accounts),
+        "account_search": is_account and bool(accounts),
+        "accounts": is_account and bool(visible_accounts),
         "account_empty": is_account and not accounts,
+        "account_no_results": is_account and bool(accounts) and not visible_accounts,
         "contact_label": is_contact and bool(contacts),
-        "contacts": is_contact and bool(contacts),
+        "contact_search": is_contact and bool(contacts),
+        "contacts": is_contact and bool(visible_contacts),
         "contact_empty": is_contact and not contacts,
+        "contact_no_results": is_contact and bool(contacts) and not visible_contacts,
         "manage_keys": is_account and not accounts,
         "manage_contacts": is_contact and not contacts,
     }
@@ -77,100 +92,6 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
 
     accounts = list(accounts or [])
     contacts = list(contacts or [])
-    dialog, model, toolkit, parent = _create_dialog(
-        context, frame, "Verify document", width=354, height=250
-    )
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 9, 330, 15, "MAJIK SIGNATURE  ·  VERIFY IDENTITY",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True),
-    )
-    _add_control(
-        model, "intro", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 28, 330, 28,
-        "Choose which public identity source should be used for this verification.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
-    )
-    _add_control(
-        model, "mode_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 60, 330, 12, "VERIFY USING", TextColor=INK,
-    )
-    mode_model = _add_control(
-        model, "mode", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 74, 330, 52, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _insert_list_items(mode_model, (
-        "Embedded signature keys (TOFU)",
-        "My Majik Key account",
-        "Trusted signer contact",
-    ))
-
-    _add_control(
-        model, "account_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 134, 330, 12, "SELECT YOUR LOCAL ACCOUNT", TextColor=INK,
-    )
-    account_model = _add_control(
-        model, "accounts", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 148, 330, 42, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _insert_list_items(account_model, (_account_label(item) for item in accounts))
-    _add_control(
-        model, "account_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 148, 326, 38,
-        "No local Majik Key account is available. Create or import an account to verify against yourself.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
-    )
-
-    _add_control(
-        model, "contact_label", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 134, 330, 12, "SELECT A TRUSTED SIGNER", TextColor=INK,
-    )
-    contact_model = _add_control(
-        model, "contacts", "com.sun.star.awt.UnoControlListBoxModel",
-        12, 148, 330, 42, MultiSelection=False, Border=1,
-        BackgroundColor=WARM_SURFACE, TextColor=INK,
-    )
-    _insert_list_items(contact_model, (_contact_label(item) for item in contacts))
-    _add_control(
-        model, "contact_empty", "com.sun.star.awt.UnoControlFixedTextModel",
-        14, 148, 326, 38,
-        "No trusted signer contacts are saved. Import a Majik Contact JSON card or PNG contact card to continue.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
-    )
-
-    _add_control(
-        model, "tofu_note", "com.sun.star.awt.UnoControlFixedTextModel",
-        12, 140, 330, 36,
-        "TOFU verifies with the public keys embedded in the signature envelope. It does not independently establish signer identity.",
-        TextColor=MUTED_INK, MultiLine=True, WordBreak=True,
-    )
-    buttons = (
-        ("verify", "Verify", 12, 211, 88, True),
-        ("manage_keys", "Manage Keys", 108, 211, 106, False),
-        ("manage_contacts", "Add / Import Contact", 108, 211, 142, False),
-        ("cancel", "Cancel", 280, 211, 62, True),
-    )
-    for name, label, x, y, width, enabled in buttons:
-        _add_control(
-            model, name, "com.sun.star.awt.UnoControlButtonModel",
-            x, y, width, 20, label, Enabled=enabled,
-            BackgroundColor=BRAND_ORANGE if name == "verify" else WARM_SURFACE,
-            TextColor=WHITE if name == "verify" else INK,
-            DefaultButton=name == "verify",
-        )
-
-    _activate_dialog(dialog, model, toolkit, parent)
-    mode_control = dialog.getControl("mode")
-    account_control = dialog.getControl("accounts")
-    contact_control = dialog.getControl("contacts")
-    verify_button = dialog.getControl("verify")
-    manage_keys_button = dialog.getControl("manage_keys")
-    manage_contacts_button = dialog.getControl("manage_contacts")
-    state = {"action": "cancel", "mode": "tofu"}
-
-    mode_control.selectItemPos(0, True)
     selected_account_index = next(
         (
             index for index, account in enumerate(accounts)
@@ -178,8 +99,104 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
         ),
         -1,
     )
-    if selected_account_index >= 0:
-        account_control.selectItemPos(selected_account_index, True)
+    dialog, model, toolkit, parent = _create_dialog(
+        context, frame, "Verify document", width=390, height=336
+    )
+    add_heading(
+        model, "brand", "MAJIK SIGNATURE  ·  VERIFY IDENTITY",
+        12, 9, 366, 15, color=BRAND_ORANGE, font=_font_descriptor(12, True),
+    )
+    add_description(
+        model, "intro",
+        "Choose which public identity source should be used for this verification.",
+        12, 28, 366, 28,
+    )
+    add_heading(
+        model, "mode_label", "VERIFY USING", 12, 60, 366, 12,
+        font=_font_descriptor(9, True),
+    )
+    add_dropdown(
+        model, "mode", (
+            "Embedded signature keys (TOFU)",
+            "My Majik Key account",
+            "Trusted signer contact",
+        ), 12, 74, 366, 42, max_visible_items=3,
+    )
+
+    add_heading(
+        model, "account_label", "SELECT YOUR LOCAL ACCOUNT",
+        12, 123, 366, 12, font=_font_descriptor(9, True),
+    )
+    account_searchable = add_searchable_list(
+        model,
+        "accounts",
+        accounts,
+        _account_label,
+        12, 139, 169, 366,
+        list_height=104,
+        max_visible_items=5,
+        search_name="account_search",
+        no_results_name="account_no_results",
+        help_text="Search account names, fingerprints, or key identifiers.",
+        no_results_text="No accounts match this search. Try a name or a different key fragment.",
+        name_fields=("label", "name", "account_name"),
+        key_fields=(
+            "fingerprint", "id", "account_id", "public_key_fingerprint",
+            "available_keys",
+        ),
+        selected_index=selected_account_index,
+    )
+    add_description(
+        model, "account_empty",
+        "No local Majik Key account is available. Create or import an account to verify against yourself.",
+        14, 173, 362, 54,
+    )
+
+    add_heading(
+        model, "contact_label", "SELECT A TRUSTED SIGNER",
+        12, 123, 366, 12, font=_font_descriptor(9, True),
+    )
+    contact_searchable = add_searchable_list(
+        model,
+        "contacts",
+        contacts,
+        _contact_label,
+        12, 139, 169, 366,
+        list_height=104,
+        max_visible_items=5,
+        search_name="contact_search",
+        no_results_name="contact_no_results",
+        help_text="Search contact names, fingerprints, or public-key identifiers.",
+        no_results_text="No contacts match this search. Try a name or a different key fragment.",
+        name_fields=("label", "name"),
+        key_fields=(
+            "fingerprint", "signer_id", "id", "public_key_fingerprint",
+            "public_keys", "algorithms",
+        ),
+        selected_index=-1,
+    )
+    add_description(
+        model, "contact_empty",
+        "No trusted signer contacts are saved. Import a Majik Contact JSON card or PNG contact card to continue.",
+        14, 173, 362, 54,
+    )
+
+    add_description(
+        model, "tofu_note",
+        "TOFU verifies with the public keys embedded in the signature envelope. It does not independently establish signer identity.",
+        12, 130, 366, 74,
+    )
+    add_button(model, "verify", "Verify", 12, 296, 88, 22, variant="primary", default=True)
+    add_button(model, "manage_keys", "Manage keys", 108, 296, 106, 22, variant="secondary")
+    add_button(model, "manage_contacts", "Add / import contact", 108, 296, 158, 22, variant="secondary")
+    add_button(model, "cancel", "Cancel", 306, 296, 72, 22, variant="secondary")
+
+    _activate_dialog(dialog, model, toolkit, parent)
+    mode_control = dialog.getControl("mode")
+    verify_button = dialog.getControl("verify")
+    state = {"action": "cancel", "mode": "tofu"}
+
+    mode_control.selectItemPos(0, True)
 
     def get_index(control):
         try:
@@ -191,39 +208,56 @@ def open_verify_panel(context, frame, accounts, contacts, selected_fingerprint=N
         mode_index = get_index(mode_control)
         mode = ("tofu", "account", "contact")[mode_index] if mode_index in (0, 1, 2) else "tofu"
         state["mode"] = mode
-        visibility = verification_mode_visibility(mode, accounts, contacts)
+        visible_accounts = account_searchable.filtered_records()
+        visible_contacts = contact_searchable.filtered_records()
+        visibility = verification_mode_visibility(
+            mode, accounts, contacts, visible_accounts, visible_contacts
+        )
         for control_name, visible in visibility.items():
             dialog.getControl(control_name).setVisible(visible)
 
         identity = verification_identity_selection(
             mode,
-            accounts,
-            contacts,
-            get_index(account_control),
-            get_index(contact_control),
+            visible_accounts,
+            visible_contacts,
+            account_searchable.selected_position(),
+            contact_searchable.selected_position(),
         )
         verify_button.setEnable(identity is not None)
 
-    class SelectionListener(unohelper.Base, XItemListener):
+    def on_account_changed():
+        record = account_searchable.selected_record()
+        state["selected_account_fingerprint"] = (
+            str(record.get("fingerprint") or "") if record else None
+        )
+        update_controls()
+
+    def on_contact_changed():
+        record = contact_searchable.selected_record()
+        state["selected_contact_id"] = str(record.get("id") or "") if record else None
+        update_controls()
+
+    class ModeSelectionListener(unohelper.Base, XItemListener):
         def itemStateChanged(self, event):
             update_controls()
 
         def disposing(self, event):
             return None
 
-    # Keep UNO listener proxies alive for the lifetime of the modal dialog.
-    listeners = [SelectionListener(), SelectionListener(), SelectionListener()]
-    mode_control.addItemListener(listeners[0])
-    account_control.addItemListener(listeners[1])
-    contact_control.addItemListener(listeners[2])
+    mode_listener = ModeSelectionListener()
+    mode_control.addItemListener(mode_listener)
+    account_searchable.attach(dialog, on_change=on_account_changed)
+    contact_searchable.attach(dialog, on_change=on_contact_changed)
 
     def run_verify():
+        visible_accounts = account_searchable.filtered_records()
+        visible_contacts = contact_searchable.filtered_records()
         identity = verification_identity_selection(
             state["mode"],
-            accounts,
-            contacts,
-            get_index(account_control),
-            get_index(contact_control),
+            visible_accounts,
+            visible_contacts,
+            account_searchable.selected_position(),
+            contact_searchable.selected_position(),
         )
         if identity is None:
             return

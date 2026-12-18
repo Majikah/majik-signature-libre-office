@@ -1,0 +1,45 @@
+name: Node release tooling CI
+
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "scripts/**/*.ts"
+      - ".github/workflows/node-build-tools-ci.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "scripts/**/*.ts"
+      - ".github/workflows/node-build-tools-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install pinned release tooling
+        run: npm ci
+
+      - name: Type-check build and release scripts
+        run: npm run typecheck

@@ -12,7 +12,10 @@ from majik_signature.document_actions import (
     DocumentActionError,
     _same_file_identity,
     _validate_existing_signed_output,
+    can_sign_active_writer_document,
+    can_seal_active_writer_document,
     can_verify_active_writer_document,
+    ensure_local_document_saved_for_signing,
     create_signed_output_copy,
 
     sign_active_writer_document,
@@ -134,6 +137,141 @@ class FileIdentityTests(unittest.TestCase):
 
 
 class DocumentActionsTests(unittest.TestCase):
+    def test_sign_eligibility_does_not_require_an_existing_file_location(self):
+        self.assertTrue(
+            can_sign_active_writer_document(
+                FakeFrame(FakeDocument(self.document_path, located=False))
+            )
+        )
+
+    def test_sign_eligibility_rejects_read_only_and_unsupported_documents(self):
+        self.assertFalse(
+            can_sign_active_writer_document(
+                FakeFrame(FakeDocument(self.document_path, readonly=True))
+            )
+        )
+        self.assertFalse(
+            can_sign_active_writer_document(
+                FakeFrame(FakeDocument(self.document_path, writer=False, module=None))
+            )
+        )
+
+    def test_unsaved_document_requires_confirmation_before_save_as(self):
+        document = FakeDocument(self.document_path, located=False)
+        calls = []
+        allowed = ensure_local_document_saved_for_signing(
+            FakeFrame(document),
+            lambda current: calls.append(("confirm", current)) or False,
+            lambda: calls.append(("save_as", None)),
+        )
+        self.assertFalse(allowed)
+        self.assertEqual(calls, [("confirm", document)])
+
+    def test_confirmed_unsaved_document_proceeds_only_after_local_save(self):
+        document = FakeDocument(self.document_path, located=False)
+        calls = []
+
+        def save_as():
+            calls.append("save_as")
+            document.located = True
+            document.url = self.document_path.as_uri()
+
+        allowed = ensure_local_document_saved_for_signing(
+            FakeFrame(document),
+            lambda current: calls.append("confirm") or True,
+            save_as,
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(calls, ["confirm", "save_as"])
+
+    def test_cancelled_save_as_does_not_proceed_to_signing(self):
+        document = FakeDocument(self.document_path, located=False)
+        allowed = ensure_local_document_saved_for_signing(
+            FakeFrame(document),
+            lambda _current: True,
+            lambda: None,
+        )
+        self.assertFalse(allowed)
+
+    def test_existing_local_document_does_not_get_an_extra_save_prompt(self):
+        document = FakeDocument(self.document_path, located=True, modified=True)
+        calls = []
+        allowed = ensure_local_document_saved_for_signing(
+            FakeFrame(document),
+            lambda _current: calls.append("confirm") or True,
+            lambda: calls.append("save_as"),
+        )
+        self.assertTrue(allowed)
+        self.assertEqual(calls, [])
+
+    def test_new_document_saved_to_remote_url_is_not_eligible(self):
+        document = FakeDocument(self.document_path, located=False)
+        document.url = "https://example.invalid/document.odt"
+        with self.assertRaises(DocumentActionError) as caught:
+            ensure_local_document_saved_for_signing(
+                FakeFrame(document),
+                lambda _current: True,
+                lambda: setattr(document, "located", True),
+            )
+        self.assertEqual(caught.exception.code, "local_file_required")
+
+    def test_seal_menu_eligibility_requires_current_issuer_and_completed_envelope(self):
+        sidecar = Path(str(self.document_path) + ".mjksig")
+        sidecar.write_bytes(b"sidecar fixture")
+        self.client.is_ready = True
+        self.client.responses["account_list"] = {
+            "selected_fingerprint": "issuer-fingerprint",
+            "accounts": [{
+                "fingerprint": "issuer-fingerprint",
+                "locked": False,
+            }],
+        }
+        self.client.responses["account_readiness"] = {
+            "account": {
+                "locked": False,
+                "can_sign_with_default_hybrid_profile": True,
+            },
+        }
+        self.client.responses["inspect_document_detached"] = {
+            "can_be_sealed": True,
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+        }
+        document = FakeDocument(self.document_path)
+        with patch.dict(sys.modules, {"uno": self.uno}):
+            self.assertTrue(
+                can_seal_active_writer_document(FakeFrame(document), self.client)
+            )
+
+        self.client.responses["inspect_document_detached"] = {
+            "can_be_sealed": True,
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 1,
+        }
+        with patch.dict(sys.modules, {"uno": self.uno}):
+            self.assertFalse(
+                can_seal_active_writer_document(FakeFrame(document), self.client)
+            )
+
+        # Without a local issuer account, an eligible sidecar still enables the
+        # menu command so dispatch can open onboarding and the user can restore it.
+        self.client.responses["account_list"] = {
+            "selected_fingerprint": None,
+            "accounts": [],
+        }
+        self.client.responses["inspect_document_detached"] = {
+            "can_be_sealed": True,
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+        }
+        with patch.dict(sys.modules, {"uno": self.uno}):
+            self.assertTrue(
+                can_seal_active_writer_document(FakeFrame(document), self.client)
+            )
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -167,6 +305,18 @@ class DocumentActionsTests(unittest.TestCase):
         self.assertEqual(operation, "sign_document_detached")
         self.assertEqual(parameters["expected_contact_ids"], expected_ids)
         self.assertEqual(parameters["valid_until"], expiry)
+        self.assertEqual(parameters["signature_algorithms"], [])
+
+    def test_forwards_custom_signature_algorithm_selection(self):
+        selected = ["classic:ed25519", "pq:ml-dsa-65", "pq:slh-dsa-sha2-192f"]
+        result = self.call(
+            FakeDocument(self.document_path),
+            signature_algorithms=selected,
+        )
+        self.assertTrue(result["signed"])
+        operation, parameters = self.client.calls[0]
+        self.assertEqual(operation, "sign_document_detached")
+        self.assertEqual(parameters["signature_algorithms"], selected)
 
     def test_seal_helper_requires_a_regular_absolute_sidecar(self):
         from majik_signature.document_actions import seal_detached_writer_sidecar
@@ -201,6 +351,53 @@ class DocumentActionsTests(unittest.TestCase):
                 ("inspect_document_detached", {"sidecar_path": str(sidecar)}),
                 ("seal_document_detached", {"sidecar_path": str(sidecar)}),
             ],
+        )
+
+    def test_seal_helper_forwards_an_alternate_folder_and_explicit_overwrite(self):
+        from majik_signature.document_actions import seal_detached_writer_sidecar
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        sidecar.write_bytes(b"fixture")
+        output_directory = self.root / "alternate"
+        output_directory.mkdir()
+        self.client.responses["inspect_document_detached"] = {
+            "is_sealed": False,
+            "issuer_signer_id": "issuer-fingerprint",
+            "pending_signer_count": 0,
+            "can_be_sealed": True,
+        }
+        self.client.responses["seal_document_detached"] = {
+            "sealed": True,
+            "sealed_sidecar_path": str(output_directory / "Sealed_Signed_report.odt.mjksig"),
+        }
+        result = seal_detached_writer_sidecar(
+            self.client,
+            str(sidecar),
+            "issuer-fingerprint",
+            output_directory=str(output_directory),
+            overwrite_output=True,
+        )
+        self.assertTrue(result["sealed"])
+        self.assertEqual(
+            self.client.calls[-1],
+            (
+                "seal_document_detached",
+                {
+                    "sidecar_path": str(sidecar),
+                    "output_directory": str(output_directory),
+                    "overwrite_output": True,
+                },
+            ),
+        )
+
+    def test_sealed_sidecar_output_path_uses_selected_folder(self):
+        from majik_signature.document_actions import sealed_sidecar_output_path
+
+        sidecar = self.root / "Signed_report.odt.mjksig"
+        output_directory = self.root / "alternate"
+        self.assertEqual(
+            sealed_sidecar_output_path(str(sidecar), str(output_directory)),
+            str(output_directory / "Sealed_Signed_report.odt.mjksig"),
         )
 
     def test_seal_helper_explains_non_issuer_and_pending_signers(self):
@@ -280,6 +477,7 @@ class DocumentActionsTests(unittest.TestCase):
                 "expected_contact_ids": [],
                 "valid_until": "2027-01-15T08:30:00.000Z",
                 "existing_sidecar_path": sidecar,
+                "signature_algorithms": [],
             }),
         )
 
@@ -355,7 +553,7 @@ class DocumentActionsTests(unittest.TestCase):
             self.client.calls,
             [(
                 "sign_document_detached",
-                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None},
+                {"source_path": str(signed_path), "overwrite_sidecar": True, "expected_contact_ids": [], "valid_until": None, "existing_sidecar_path": None, "signature_algorithms": []},
             )],
         )
 
@@ -381,6 +579,7 @@ class DocumentActionsTests(unittest.TestCase):
                 "expected_contact_ids": [],
                 "valid_until": None,
                 "existing_sidecar_path": None,
+                "signature_algorithms": [],
             }),
         )
 

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod contacts;
+mod database;
 mod document;
 mod protocol;
 mod store;

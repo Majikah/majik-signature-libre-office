@@ -30,6 +30,88 @@ def supported_document_module(document):
             continue
     return None
 
+def _active_document(frame):
+    """Return the active frame's document model, or None if it cannot be resolved."""
+    if frame is None:
+        return None
+    try:
+        controller = frame.getController()
+        return controller.getModel() if controller else None
+    except Exception:
+        return None
+
+
+def can_sign_active_writer_document(frame):
+    """Return whether the active document can enter signing, including a new unsaved file.
+
+    A missing URL is intentionally not an exclusion here: signing presents an explicit
+    Save As prompt before the wizard. Verification has stricter saved/unchanged rules.
+    """
+    document = _active_document(frame)
+    if supported_document_module(document) is None:
+        return False
+    try:
+        return not bool(document.isReadonly())
+    except Exception:
+        return False
+
+
+def ensure_local_document_saved_for_signing(frame, confirm_save, save_as):
+    """Ask before Save As for a new document and require a resulting local file URL.
+
+    Existing local documents pass through without an extra prompt; the signing adapter
+    persists their pending edits later, before it hashes the file. For an unsaved
+    document, cancelling either the confirmation or Save As returns False.
+    """
+    document = _active_document(frame)
+    if document is None:
+        raise DocumentActionError(
+            "no_active_document",
+            "Open a Writer, Calc, Impress, or Draw document before signing.",
+        )
+    if supported_document_module(document) is None:
+        raise DocumentActionError(
+            "unsupported_document_module",
+            "Detached signing supports Writer, Calc, Impress, and Draw documents.",
+        )
+
+    try:
+        has_location = bool(document.hasLocation())
+    except Exception:
+        raise DocumentActionError(
+            "document_state_unavailable",
+            "LibreOffice could not determine whether this document has been saved.",
+        )
+
+    if not has_location:
+        if not callable(confirm_save) or not confirm_save(document):
+            return False
+        if not callable(save_as):
+            raise DocumentActionError(
+                "save_dialog_unavailable",
+                "LibreOffice could not open its Save As dialog for this document.",
+            )
+        save_as()
+        try:
+            has_location = bool(document.hasLocation())
+        except Exception:
+            has_location = False
+        if not has_location:
+            # The user cancelled Save As or LibreOffice did not commit a destination.
+            return False
+
+    try:
+        document_url = str(document.getURL() or "")
+    except Exception:
+        document_url = ""
+    parsed = urlsplit(document_url)
+    if parsed.scheme.lower() != "file" or parsed.netloc.lower() not in ("", "localhost"):
+        raise DocumentActionError(
+            "local_file_required",
+            "Save the document to a local file before opening the signing wizard.",
+        )
+    return True
+
 
 def _validate_local_document_file(path):
     """Require a non-symlink local regular file within the bridge's size limit."""
@@ -312,7 +394,7 @@ def choose_output_directory(context, initial_directory=None):
         "com.sun.star.ui.dialogs.FolderPicker", context
     )
     try:
-        picker.setTitle("Choose a different folder for the Signed_ document")
+        picker.setTitle("Choose a different folder for the signature output")
         if initial_directory:
             try:
                 picker.setDisplayDirectory(uno.systemPathToFileUrl(initial_directory))
@@ -364,6 +446,7 @@ def sign_active_writer_document(
     expected_contact_ids=None,
     valid_until=None,
     existing_sidecar_path=None,
+    signature_algorithms=None,
 ):
     """Save the active LibreOffice document, then ask the Rust bridge for detached signing.
 
@@ -468,6 +551,7 @@ def sign_active_writer_document(
             expected_contact_ids=list(expected_contact_ids or []),
             valid_until=valid_until,
             existing_sidecar_path=existing_sidecar_path,
+            signature_algorithms=list(signature_algorithms or []),
         )
     except Exception:
         # Keep the Signed_ copy for inspection/retry; never delete user document data
@@ -485,8 +569,21 @@ def sign_active_writer_document(
     return result
 
 
-def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None):
-    """Seal only a completed envelope when the selected account is its original issuer."""
+def sealed_sidecar_output_path(sidecar_path, output_directory=None):
+    """Return the deterministic Sealed_ output path for a selected .mjksig file."""
+    source_path = os.path.abspath(str(sidecar_path))
+    directory = (
+        os.path.abspath(output_directory)
+        if output_directory else os.path.dirname(source_path)
+    )
+    return os.path.join(directory, "Sealed_" + os.path.basename(source_path))
+
+
+def seal_detached_writer_sidecar(
+    client, sidecar_path, selected_fingerprint=None,
+    output_directory=None, overwrite_output=False,
+):
+    """Seal a completed envelope, optionally selecting and replacing its output file."""
     _validate_selected_signature_sidecar(sidecar_path)
     if not selected_fingerprint:
         listing = client.request("account_list")
@@ -533,8 +630,13 @@ def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None
             "This signature envelope is not eligible for sealing.",
         )
 
+    parameters = {"sidecar_path": sidecar_path}
+    if output_directory is not None:
+        parameters["output_directory"] = os.path.abspath(output_directory)
+    if overwrite_output:
+        parameters["overwrite_output"] = True
     try:
-        result = client.request("seal_document_detached", sidecar_path=sidecar_path)
+        result = client.request("seal_document_detached", **parameters)
     except BridgeError as error:
         raise DocumentActionError(error.code, error.message)
     if not isinstance(result, dict) or result.get("sealed") is not True:
@@ -543,6 +645,74 @@ def seal_detached_writer_sidecar(client, sidecar_path, selected_fingerprint=None
             "The local bridge did not confirm that the detached signature was sealed.",
         )
     return result
+
+
+def can_seal_active_writer_document(frame, client):
+    """Return whether the active local document has an issuer-sealable adjacent sidecar.
+
+    The bridge must already be running; menu status checks must not start a process or
+    block LibreOffice while the menu is being painted.
+    """
+    if frame is None or client is None or not bool(getattr(client, "is_ready", False)):
+        return False
+
+    document = _active_document(frame)
+    if supported_document_module(document) is None:
+        return False
+
+    try:
+        if not document.hasLocation() or document.isModified():
+            return False
+        parsed = urlsplit(document.getURL() or "")
+        if parsed.scheme.lower() != "file" or parsed.netloc.lower() not in ("", "localhost"):
+            return False
+
+        import uno
+        document_path = uno.fileUrlToSystemPath(document.getURL())
+        _validate_local_document_file(document_path)
+        sidecar_path = document_path + ".mjksig"
+        _validate_selected_signature_sidecar(sidecar_path)
+
+        listing = client.request("account_list")
+        accounts = listing.get("accounts") or []
+        fingerprint = str(listing.get("selected_fingerprint") or "")
+        account = next(
+            (
+                item for item in accounts
+                if str(item.get("fingerprint") or "") == fingerprint
+            ),
+            None,
+        )
+        inspection = client.request(
+            "inspect_document_detached", sidecar_path=sidecar_path
+        )
+        if (
+            inspection.get("can_be_sealed") is not True
+            or inspection.get("is_sealed") is True
+            or int(inspection.get("pending_signer_count") or 0) != 0
+        ):
+            return False
+
+        # A sealable sidecar remains actionable without a local account: dispatch
+        # opens the account manager so the issuer key can be imported or restored.
+        # The seal operation itself still enforces the issuer fingerprint.
+        if not accounts or not fingerprint or account is None:
+            return True
+        if account.get("locked"):
+            return False
+
+        readiness = client.request(
+            "account_readiness", fingerprint=fingerprint
+        ).get("account", {})
+        if (
+            readiness.get("locked")
+            or readiness.get("can_sign_with_default_hybrid_profile") is not True
+        ):
+            return False
+
+        return str(inspection.get("issuer_signer_id") or "") == fingerprint
+    except Exception:
+        return False
 
 
 def can_verify_active_writer_document(frame):

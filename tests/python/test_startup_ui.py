@@ -9,7 +9,7 @@ PYTHON_ROOT = Path(__file__).resolve().parents[2] / "extension" / "python"
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
-from majik_signature import startup_ui
+from majik_signature import startup_ui, ui_components
 
 
 class FakeDialog:
@@ -51,8 +51,9 @@ class StartupOverlayTests(unittest.TestCase):
                 return_value=(dialog, model, object(), None),
             ),
             patch.object(startup_ui, "_add_control", side_effect=lambda *args, **kwargs: controls.append((args, kwargs))),
+            patch.object(ui_components, "_add_control", side_effect=lambda *args, **kwargs: controls.append((args, kwargs))),
             patch.object(startup_ui, "_add_brand_logo"),
-            patch.object(startup_ui, "_font_descriptor", return_value=None),
+            patch.object(ui_components, "_font_descriptor", return_value=None),
             patch.object(startup_ui, "_activate_dialog"),
             patch.object(startup_ui.threading, "Thread", ImmediateThread),
             patch.object(

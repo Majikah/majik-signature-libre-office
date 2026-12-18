@@ -2,8 +2,13 @@
 
 ## Scope
 
-The adapter recognizes saved local LibreOffice Writer, Calc, Impress, and Draw documents. Remote/cloud URLs, unsaved documents, and other unsupported LibreOffice modules are not included. The bridge signs exact saved file bytes and does not parse the document's internal office format. The project owner has confirmed installed signing/verification for Writer and Calc; Impress and Draw still need interactive validation. Detached verification is documented separately in [LibreOffice Detached Verification](./WRITER_VERIFICATION.md).
+The adapter recognizes local LibreOffice Writer, Calc, Impress, and Draw documents. Remote/cloud URLs and unsupported LibreOffice modules are not included. A new unsaved document may be signed after the user explicitly confirms and completes LibreOffice's native Save As flow. The bridge signs exact saved file bytes and does not parse the document's internal office format. The project owner has confirmed installed signing/verification for Writer and Calc; Impress and Draw still need interactive validation. Detached verification is documented separately in [LibreOffice Detached Verification](./WRITER_VERIFICATION.md).
 
+## Save-before-wizard preflight
+
+Before Step 1 appears, the extension checks whether the active supported document already has a local file location. An existing local document proceeds without an extra prompt. A new unsaved document first displays **Save and continue** / **Cancel**. Only after explicit consent does the extension invoke LibreOffice's native Save As command. The signing wizard opens only after LibreOffice reports that the document has a local file URL. Cancelling the confirmation or Save As stops the signing action before Step 1; remote/cloud destinations are not accepted.
+
+Once the wizard has opened, the existing signing adapter stores pending edits before copying and hashing the document bytes for a new detached signature. The source document remains unchanged by the detached signature output.
 ## Four-stage signing wizard
 
 The native UNO wizard follows the desktop sequence:

@@ -3,15 +3,12 @@
 import threading
 
 from .ui import (
-    BRAND_ORANGE,
-    INK,
-    MUTED_INK,
     _activate_dialog,
     _add_brand_logo,
     _add_control,
     _create_dialog,
-    _font_descriptor,
 )
+from .ui_components import add_title, add_heading, add_description
 from .ui_thread import post_to_main_thread
 from .uno_helpers import log_diagnostic, log_exception
 
@@ -29,20 +26,18 @@ def start_startup_overlay(context, frame, initializer, on_complete):
         context, frame, "Starting Majik Signature", width=320, height=212
     )
     _add_brand_logo(model, context, "brand_logo", 134, 14, 52)
-    _add_control(
-        model, "brand", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 76, 288, 18, "MAJIK SIGNATURE",
-        TextColor=BRAND_ORANGE, FontDescriptor=_font_descriptor(12, True), Align=1,
+    add_title(
+        model, "brand", "MAJIK SIGNATURE",
+        16, 76, 288, 18, Align=1,
     )
-    _add_control(
-        model, "headline", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 99, 288, 16, "Preparing your local key service",
-        TextColor=INK, FontDescriptor=_font_descriptor(10, True), Align=1,
+    add_heading(
+        model, "headline", "Preparing your local key service",
+        16, 99, 288, 16, Align=1,
     )
-    _add_control(
-        model, "detail", "com.sun.star.awt.UnoControlFixedTextModel",
-        16, 119, 288, 28, "Loading encrypted account metadata.\nYour keys remain on this device.",
-        TextColor=MUTED_INK, FontDescriptor=_font_descriptor(8), MultiLine=True, Align=1,
+    add_description(
+        model, "detail",
+        "Loading encrypted account metadata.\nYour keys remain on this device.",
+        16, 119, 288, 28, Align=1,
     )
     _add_control(
         model, "spinner", "com.sun.star.awt.SpinningProgressControlModel",

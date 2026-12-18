@@ -1,147 +1,142 @@
 # Majik Signature for LibreOffice
 
-**Sign. Verify. Trust the Chain. Just like Majik**
+**Sign. Verify. Trust the Chain. Just like Majik.**
 
-Bring local-first Majik Signature signing and verification into LibreOffice Writer, Calc, Impress, and Draw.
+Bring local-first Majik Signature document signing and verification into LibreOffice. Create detached signature evidence, collect signatures from expected signers, seal completed envelopes, and inspect document integrity without modifying the original source file.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](./LICENSE)
-![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange)
+![Version: 1.0.0](https://img.shields.io/badge/version-1.0.0-blue)
 
-Majik Signature for LibreOffice connects the existing Majik Signature cryptographic ecosystem to LibreOffice through a native, local-first extension. The product is free to use for core signing and verification, with hybrid Ed25519 + ML-DSA-87 (NIST FIPS 204) signatures and user-controlled local keys.
+## What it does
 
-The extension includes a persistent local key-service bridge, native UNO account manager, quick Home-panel account selector, and a standard-library OXT packager with a Windows x86-64 build script. Detached signing and verification are implemented for saved local Writer, Calc, Impress, and Draw documents by hashing their exact file bytes. The four-stage Choose → Configure → Review → Sign wizard supports expiration, Majik Contact expected signers, sequential V2 envelope append, and issuer-only sealing. Verification supports explicit TOFU/account/contact identity modes, revision commitments, archive-assisted history checks, and one-time alternate-sidecar selection. The project owner confirms that the extension installs and signs/verifies Writer and Calc in a real LibreOffice installation. Impress and Draw still need interactive confirmation; Math and other modules are unsupported. Majik Key PNG recovery, live progress/cancellation, full OXT build/install CI, and public release work remain outstanding.
+Majik Signature for LibreOffice integrates the Majik Key and Majik Signature Rust SDKs with the LibreOffice desktop environment.
 
-## Project goals
+- **Detached signing:** signs the exact bytes of a saved local document and creates a separate Signed_ copy with a .mjksig signature sidecar.
+- **Hybrid cryptography:** uses the default Ed25519 + ML-DSA-87 signing profile. ML-DSA-87 is standardized in NIST FIPS 204.
+- **Multi-signer envelopes:** let an issuer define expected Majik Contact signers, collect their signatures sequentially, and seal the completed envelope.
+- **Verification:** checks document bytes, signature records, envelope policy, revisions, and optional seal integrity.
+- **Explicit identity checks:** verify using embedded envelope keys (TOFU), one local Majik Key account, or one imported Majik Contact.
+- **Local key management:** create or import supported Majik Keys, select an account, and unlock or lock it for signing. Export a selected key as MJKKEY or export all data, keys only, or contacts only as a portable ZIP.
+- **Revision history:** verify historical signature commitments and, when retained earlier document files are supplied, check the actual historical file bytes.
 
-- Add a dedicated Majik Signature menu and accessible commands to LibreOffice.
-- Provide first-class Majik Key onboarding and a quick Home-panel selector. The first account is highlighted by default without unlocking it; a single click selects the active account for the current LibreOffice session, and Sign uses that selection.
-- Create or import supported Majik Keys using recovery phrases and existing backup/account formats.
-- Sign the exact saved bytes of a document using the existing Majik Signature Rust SDK.
-- Make detached `.mjksig` signatures the initial default so source documents remain unchanged.
-- Resolve existing `Signed_` outputs explicitly: users may replace only the adjacent `.mjksig` sidecar for the existing output or choose another folder for a fresh copy.
-- Verify signature integrity and, when supplied, verify against signer public keys obtained from a trusted source.
-- Keep cryptographic operations in Rust; use Python/UNO only as the LibreOffice integration layer.
-- Produce a reproducible, installable `.oxt` package suitable for submission to the official [LibreOffice Extensions](https://extensions.libreoffice.org/) catalog.
+The extension uses a Python/UNO integration layer and a local Rust bridge. Signing and verification operate on local files; the bridge is not a network service and does not upload document contents to Majikah.
 
-A catalog listing would be a third-party extension listing, not a claim that the extension is built into or endorsed by The Document Foundation.
+## Where to find the commands
 
-## Architecture
+In a supported open document, use:
 
-```text
-LibreOffice Writer / Calc / Impress / Draw
-              |
-       Python + UNO layer
-   menus, dialogs, document state
-              |
-       Local Rust bridge
-       structured IPC contract
-              |
-  majik-key + majik-signature Rust crates
-  account import/create, unlock, key checks,
-  signing, verification, streaming and .mjksig
-              |
-        local encrypted key store
-        detached signature evidence
-```
+**File → Digital Signatures → Majik Signature →**
+- Sign
+- Verify
+- Seal
+- Open Majik Signature
+- Manage Keys
+- About
 
-The bridge uses the Rust SDK APIs directly for secure, in-memory key operations. The existing `majik-key` CLI remains useful for standalone management, diagnostics, and parity testing; it is not invoked for every UI operation. The bridge does not put passphrases or recovery phrases in command-line arguments, environment variables, logs, or temporary plaintext files.
+The separate **Majik Signature** menu also provides quick access to Open Majik Signature, Manage Keys, and About in the LibreOffice modules where that menu is registered.
 
-## Trusted signer contacts and verification modes
+## Supported documents and validation status
 
-Trusted signers are stored as **Majik Contact** identities, not as copies of local Majik Key accounts. The Rust bridge validates imported contact records and contact-card JSON with the `majik-contact` crate, normalizes them to versioned JSON, and stores those records locally under the extension's private data directory. There is no separate contact file format.
+The document adapter recognizes saved local **Writer, Calc, Impress, and Draw** documents. It hashes exact saved file bytes; it does not parse the internal ODF or OOXML structure.
 
-The contact manager accepts a Majik Contact JSON record, exported contact-card JSON, or a MajikBytes PNG contact card. It rejects a contact when its fingerprint matches any locally stored account or when any supported signing public key matches a local account's corresponding public key. A contact must also contain at least one supported signing key. Contact summaries shown in dialogs expose labels, fingerprints, and algorithm identifiers only.
+The repository's recorded installed interactive validation confirms signing and verification in **Writer and Calc**. Impress and Draw adapter paths are implemented, but those modules still require release-specific interactive validation before they should be represented as fully validated. Math and other modules are not supported.
 
-Each document verification begins with an explicit identity choice:
+Documents must be local files. Remote/cloud URLs are not supported. Verification requires the saved document to have no unsaved edits.
 
-| Mode | Verification source |
-| --- | --- |
-| **TOFU** | Public keys embedded in the signature envelope. No local account or trusted contact is applied. |
-| **My Majik Key account** | One selected local account. The active account is preselected when available; an account must be created or imported before this mode can run. |
-| **Trusted signer contact** | One deliberately selected saved contact. The user must import a contact before this mode can run. |
+## Get started
 
-Only the identity chosen for the current verification is supplied to the verification engine. Saved contacts and other local accounts are not automatically combined. A passing integrity check under TOFU does not by itself establish the signer's real-world identity.
+1. Install the universal OXT package using the [Installation Guide](./docs/INSTALLATION.md).
+2. Open **Manage Keys** and create a new Majik Key or import a supported account/recovery file.
+3. Select the account you intend to use. Unlock it when prompted during signing.
+4. Open a saved local Writer or Calc document and choose **Sign**.
+5. Follow the four-stage **Choose → Configure → Review → Sign** wizard.
+6. To check a signature, choose **Verify** and select the identity source you want to trust.
 
-## Majik Key onboarding
+See the complete [How to Use Guide](./docs/USER_GUIDE.md) for key onboarding, trusted contacts, signing, sequential signing, sealing, verification, and revision history.
 
-Signing requires a supported Majik Key account with the private key material required by the selected signature profile. Current onboarding support and remaining format gaps:
+## Documentation
 
-| Source | Current support |
-| --- | --- |
-| Direct 12- or 24-word BIP-39 phrase | **Implemented:** create/restore a local encrypted vault with a new passphrase. |
-| Majik Key PNG backup | **Unsupported:** compatible Rust MajikByte `PngCodec` and interoperability fixtures are still required. |
-| Mnemonic backup JSON | **Implemented:** validate recovery payload and create a fresh encrypted vault with a new passphrase. |
-| Encrypted account JSON | **Implemented:** preserve the existing encrypted account and unlock it with its existing passphrase. |
-| Portable `.mjkkey` account file | **Implemented:** validate/load the binary container, preserve the encrypted account, and unlock with the existing passphrase. |
-| JSON-only Majik Key ZIP backup | **Implemented:** import supported JSON-only archives. ZIPs containing PNG remain unsupported. |
+### For users
 
-Recovery backups and encrypted account files are different formats and must not be treated interchangeably. See [Key onboarding](./docs/KEY_ONBOARDING.md) for the format matrix, onboarding UX, Rust/CLI capabilities, and security boundaries.
+- [Installation Guide](./docs/INSTALLATION.md) — install, update, remove, and troubleshoot the OXT.
+- [How to Use Guide](./docs/USER_GUIDE.md) — complete walkthrough of the extension's user-facing workflows.
+- [FAQ](./docs/FAQ.md) — common questions about signing, verification, keys, contacts, and compatibility.
+- [LibreOffice Extensions listing copy](./docs/EXTENSION_CATALOG_SUMMARY.md) — short summary, suggested tags, and full description prepared for catalog submission.
 
-New local LibreOffice vault files use the passphrase-encrypted `.mjkkey` binary container. Existing encrypted account JSON files remain readable and are migrated after a validated MJKKEY replacement is committed; JSON recovery backups continue to be accepted as imports.
+### For developers and maintainers
+
+- [Masterplan](./MASTERPLAN.md) — goals, architecture decisions, phases, and release gates.
+- [Implementation checklist](./CHECKLIST.md) — actionable project-wide checklist.
+- [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
+- [Bridge protocol](./docs/BRIDGE_PROTOCOL.md) — versioned local JSONL request/response contract.
+- [Rust bridge guide](./bridge/README.md) — build, operations, import semantics, and security boundaries.
+- [UNO shell](./docs/UNO_SHELL.md) — native dialog and menu implementation.
+- [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
+- [Key onboarding implementation](./docs/KEY_ONBOARDING.md) — supported key sources, formats, flows, and compatibility gaps.
+- [Detached signing and sealing](./docs/WRITER_SIGNING.md) — signing workflow, sidecar behavior, and current limits.
+- [Detached verification](./docs/WRITER_VERIFICATION.md) — integrity, identity trust, and history verification.
+- [OXT packaging](./docs/OXT_PACKAGING.md) — package builder, target identifiers, checksums, and release gates.
+- [Windows bridge build](./docs/BUILDING_ON_WINDOWS.md) — build the Windows x64 native bridge.
+- [Linux bridge build](./docs/BUILDING_ON_LINUX.md) — build the Linux x64 native bridge.
+- [macOS bridge build](./docs/BUILDING_ON_MACOS.md) — prepare the Apple Silicon native bridge.
+- [Final universal OXT](./docs/BUILDING_FINAL_OXT.md) — combine binaries staged under bin/ into one OXT.
+- [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, typography, adaptive appearance, and UI constraints.
+- [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — publication preparation and release checklist.
+- [Release readiness](./docs/RELEASE_READINESS.md) — first-release scope, evidence, blockers, and final release sequence.
+- [Changelog](./CHANGELOG.md) — user-facing changes for version 1.0.0.
+- [Release guide](./RELEASE_GUIDE.MD) — binary builds, universal packaging, local key signing, dry-run, and publication procedure.
+- [LibreOffice extension description](./LIBREOFFICE_EXTENSION_README.md) — short and long product descriptions for distribution listings.
+- [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
+- [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
+
+## Build commands
+
+Install the TypeScript/Node.js tooling once with npm install, then use:
+
+~~~text
+npm run build:windows     # Build Windows x64 bridge
+npm run build:linux       # Build Linux x64 bridge
+npm run build:macos       # Build macOS Apple Silicon bridge (future platform)
+npm run build:current     # Detect and build the current supported host
+npm run build:final-oxt   # Assemble one OXT from binaries in bin/
+npm run typecheck         # Type-check TypeScript build tooling
+npm run test:python       # Run Python packaging/unit tests
+npm run release:sbom      # Generate the SPDX SBOM and report
+npm run release:dry-run   # Prepare and sign locally without publishing
+~~~
+
+The final OXT packager requires Windows x64 and Linux x64 bridge binaries under bin/<target>/; it includes the macOS arm64 bridge automatically when present. See Building the final universal OXT. The final OXT and changelog are staged in release-staging/<version>/. The Python test npm command automatically selects python or python3.
+## Important security and trust notes
+
+- A passing cryptographic integrity check does **not** automatically identify the real-world person who controls a signing key.
+- TOFU verifies with public keys embedded in the signature envelope. It does not independently authenticate those keys.
+- Account and contact modes compare signers against exactly one identity selected by the user.
+- Signature timestamps currently come from the local system clock. They are not trusted timestamp-authority (TSA) or RFC 3161 attestations.
+- A Majik Signature envelope is cryptographic signature evidence; this extension is not a legal notarization service and does not make a legal-validity determination.
+- Keep recovery phrases and passphrases private. Do not send them with documents or signature sidecars.
+
+## Current implementation notes
+
+The default hybrid signing profile requires both classic:ed25519 and pq:ml-dsa-87. Majik Contact identities are public verification identities stored in the `contacts` table, alongside account records, in the same SQLCipher-encrypted database. Account records are stored as passphrase-protected MJKKEY binary BLOBs rather than `MajikKeyJSON`.
+
+The local database key follows the machine-identifier approach used by Majik Signature Desktop, with an application-specific domain string. A machine ID is not a secret: this is machine-bound at-rest encryption, not protection against a local attacker who can read that ID. The database may become inaccessible if the machine identifier changes; export portable data before moving to another device or reinstalling an operating system.
+
+The Manager panel supports ZIP export of all data, keys only, or contacts only, and standalone export of one selected MJKKEY. The trusted-contact manager supports standalone JSON export for one contact. MJKKEY files retain their account passphrase protection. Bulk ZIP archives are not themselves password-encrypted and contain public contact metadata, so keep them secure.
+
+Majik Key import currently supports 12- or 24-word recovery phrases, mnemonic recovery JSON, JSON-only backup ZIP archives, encrypted account JSON, and portable .mjkkey files. **Majik Key PNG recovery files and ZIP archives containing PNG are not supported yet.** This does not apply to Majik Contact PNG cards, which are supported as contact imports.
+
+For packaging status, platform support, and validation evidence, see [OXT packaging](./docs/OXT_PACKAGING.md). A package builder recognizing a target does not mean that a matching OXT has been built and interactively validated for that platform.
 
 ## Upstream cryptographic projects
 
 - [Majik Signature for Rust](https://github.com/Majikah/majik-signature-rs) — primary signing and verification implementation.
+- [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — key creation, account import, unlock, and serialization.
+- [Majik Contact for Rust](https://github.com/Majikah/majik-contact-rs) — versioned contact identities and contact-card validation.
 - [Majik Signature for TypeScript](https://github.com/Majikah/majik-signature) — companion SDK and protocol reference.
-- [Majik Key for Rust](https://github.com/Majikah/majik-key-rs) — primary key creation, account import, unlock, and serialization library.
-- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for PNG backup interoperability and existing onboarding behavior.
-- [Majik Contact for Rust](https://github.com/Majikah/majik-contact-rs) — versioned contact identities, contact cards, and strict JSON validation.
+- [Majik Key for TypeScript](https://github.com/Majikah/majik-key) — reference implementation for existing key backup formats.
 
-This project is an integration adapter, not a new cryptographic implementation or a new language port.
-
-## Initial product scope
-
-1. Majik Key onboarding, local account selection, secure unlock/lock, and signing-profile compatibility checks.
-2. LibreOffice Writer, Calc, Impress, and Draw: saved-document state handling, detached signing, detached verification, and signature details. The bridge hashes exact saved file bytes without parsing the office format.
-3. Interactive validation of every declared module and representative ODF/OOXML file types; Writer and Calc are currently owner-confirmed, while Impress and Draw remain unverified in an installed build.
-4. Platform-specific packaging, installation testing, accessibility, localization, and release automation.
-
-The supported document extensions and LibreOffice versions will be declared only after compatibility tests. Saved ODF and OOXML files are treated as opaque byte streams; representative format-specific installed tests are still needed before those extensions are advertised as validated.
-
-## Documentation
-
-- [Masterplan](./MASTERPLAN.md) — goals, architecture decisions, phases, and release gates.
-- [Implementation checklist](./CHECKLIST.md) — actionable project-wide checklist.
-- [Key onboarding](./docs/KEY_ONBOARDING.md) — supported key sources, formats, flows, and compatibility gaps.
-- [Bridge protocol](./docs/BRIDGE_PROTOCOL.md) — versioned local JSONL request/response contract.
-- [Rust bridge guide](./bridge/README.md) — build, operations, import semantics, and security boundaries.
-- [UNO shell](./docs/UNO_SHELL.md) — native dialog and menu implementation.
-- [Branding and UI](./docs/BRANDING_AND_UI.md) — palette, Fira Sans behavior, and UI constraints.
-- [Architecture](./docs/ARCHITECTURE.md) — component boundaries, key lifecycle, signing flow, and security requirements.
-- [Bridge integration](./docs/BRIDGE_INTEGRATION.md) — Python process lifecycle, executable layout, and account UI protocol mapping.
-- [OXT packaging](./docs/OXT_PACKAGING.md) — package builder, supported target identifiers, local build process, checksums, and remaining CI/install gates.
-- [Local Windows build](./docs/BUILDING_ON_WINDOWS.md) — Windows requirements, PowerShell build steps, checksum verification, and LibreOffice installation.
-- [LibreOffice signing](./docs/WRITER_SIGNING.md) — save-before-sign workflow, bounded streaming behavior, sidecar safety, and current limits.
-- [LibreOffice verification](./docs/WRITER_VERIFICATION.md) — streaming sidecar verification, integrity vs identity trust, and current limitations.
-- [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md) — `.oxt` package and submission readiness.
-- [Contributing](./CONTRIBUTING.md) — development and pull-request expectations.
-- [Security policy](./SECURITY.md) — safe handling of keys, documents, and vulnerability reports.
-
-## Current validation evidence
-
-The project owner reports that the extension has been installed successfully and that detached signing and verification work in Writer and Calc in a real LibreOffice installation. The exact OS/LibreOffice build, extension version, and OXT checksum still need to be recorded in the release validation matrix. Adapter unit tests cover Impress and Draw service paths, but those modules have not yet been confirmed in an installed interactive test.
-
-Current GitHub Actions workflows run the Rust bridge checks and Python/UNO shell checks on Windows and Ubuntu. They do not yet build the full OXT target matrix or execute the integration scripts under `tests/integration/`.
-
-## Project status
-
-| Area | Status |
-| --- | --- |
-| Repository scaffold and project plan | Complete |
-| Majik Key onboarding and account manager | Rust lifecycle and native UNO account manager implemented |
-| Rust process bridge | Persistent JSONL bridge with encrypted account lifecycle, Majik Contact management, module-neutral detached signing/verification, envelope inspection, append, and issuer sealing |
-| UNO extension | Native shell, account/contact managers, multi-module file adapter, signing wizard, verification panel, sealing, and structured result UI |
-| Detached signing | Four-stage wizard, hybrid expected-signer allowlists, external sidecars, expiry presets, sequential V2 signer append, and issuer sealing implemented |
-| Detached verification | Revision-aware verification for supported LibreOffice modules with commitment-only and archive-assisted history, TOFU/account/contact modes, and structured results |
-| `.oxt` packaging | Standard-library packager, target validation for Linux x86-64/Windows x86-64/macOS arm64, committed Cargo.lock, and Windows local build script; full OXT matrix/install CI not yet wired |
-| Interactive module validation | Writer and Calc confirmed by project owner; Impress and Draw pending |
-| Official catalog submission | Not started |
+This extension is an integration adapter around the existing Majik cryptographic projects, not a new cryptographic implementation.
 
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE). Before catalog submission, confirm the current Extension Center license requirements and metadata workflow; see [Official catalog publishing](./docs/OFFICIAL_PUBLISHING.md).
-
-
-### Native UI experience
-
-The extension package declares the Majik PNG logo as its Extension Manager icon. Native dialogs are scaled and centered within LibreOffice's taskbar-aware usable desktop area, keeping the panels and their navigation controls visible on shorter screens. Cold Rust bridge initialization is shown in a branded non-blocking startup overlay. The signing wizard provides native expiration controls, bounded 12-hour time entry with five-minute dropdown steps, external sidecar loading, and searchable available/selected expected-signer panes. Signing and verification timestamps appear as localized relative times with the full local date/time available on hover. Contact search prioritizes exact and substring matches, supports fuzzy name matching, and searches public-key fragments within the Rust bridge without exporting key bytes to the UI.
+Apache-2.0. See [LICENSE](./LICENSE).

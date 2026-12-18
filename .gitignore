@@ -16,6 +16,18 @@ Cargo.lock
 # Keep Cargo.lock for application/bridge binaries once the bridge workspace is added.
 !bridge/Cargo.lock
 
+# Node / TypeScript release tooling
+node_modules/
+.npm/
+*.tsbuildinfo
+
+# Native bridge staging binaries (built separately per platform)
+/bin/
+
+# Local release signing key and generated release packages
+/_key/
+/release-staging/
+
 # Build artifacts
 dist/
 build/

@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <description xmlns="http://openoffice.org/extensions/description/2006" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dep="http://openoffice.org/extensions/description/2006">
   <identifier value="org.majikah.signature.libreoffice"/>
-  <version value="0.1.10"/>
+  <version value="1.0.0"/>
   <display-name><name lang="en">Majik Signature for LibreOffice</name></display-name>
   <icon>
     <default xlink:href="assets/icon.png"/>
   </icon>
   <publisher><name xlink:href="https://majikah.solutions" lang="en">Majikah Solutions</name></publisher>
+  <platform value="windows_x86_64,linux_x86_64"/>
   <dependencies>
     <OpenOffice.org-minimal-version value="2.4" dep:name="OpenOffice.org 2.4 or newer"/>
   </dependencies>

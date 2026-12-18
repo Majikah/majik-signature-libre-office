@@ -17,7 +17,7 @@ The package prototype must validate at least:
 - UNO configuration such as `Addons.xcu` for menu/toolbar integration, as applicable.
 - Python UNO component entry points and the resources they reference.
 - License text and third-party notices.
-- Bundled helper binaries or a documented platform-specific distribution arrangement.
+- One universal OXT containing the shared extension and a separately validated native bridge executable for each declared OS/architecture.
 - No private keys, secrets, development paths, untracked dependencies, or real documents.
 
 Use the Extension Manager and `unopkg` to test installation, update, disable/enable, and removal on clean LibreOffice profiles.
@@ -35,7 +35,7 @@ Prepare the following information before creating the catalog project. The exact
 | Information | Planned value / action |
 | --- | --- |
 | Title | Majik Signature for LibreOffice |
-| Categories | Writer, Calc, Impress, and Draw only when each module is validated in the submitted release |
+| Initial release scope | One universal OXT with Windows x86-64 and Linux x86-64 bridges; Writer and Calc are the modules with recorded installed sign/verify confirmation |
 | Project summary | Short plain-language description of signing and verifying office documents with Majik Signature |
 | Full description | Features, supported modules/formats, detached-signature behavior, security model, limitations, and installation instructions |
 | Contact | Maintained Majikah contact address or project website |
@@ -50,7 +50,7 @@ Prepare the following information before creating the catalog project. The exact
 
 The extension code recognizes Writer, Calc, Impress, and Draw and signs/verifies exact saved file bytes using detached `.mjksig` evidence. The project owner has confirmed installed signing and verification for Writer and Calc. Adapter-level tests cover the other module services, but Impress and Draw are not yet confirmed in an installed interactive environment. Do not list a module, file format, OS, or LibreOffice version in catalog metadata until it has release-specific test evidence.
 
-The current GitHub Actions workflows run Python/UNO shell checks and Rust bridge checks on Windows and Ubuntu. They do not currently build a full OXT platform matrix or run the existing installed-LibreOffice integration scripts.
+The tag-only GitHub Actions release workflow builds Windows x64 and Linux x64 bridges on native runners, combines them into one universal OXT, generates release metadata, signs the release set, and publishes a GitHub Release. Normal Rust, Python, and TypeScript development checks remain separate and run on PRs/main. The release workflow does not run installed-LibreOffice interactive tests; those remain manual release gates. macOS is not part of the initial automatic release matrix.
 
 ## Release-level information
 
@@ -70,7 +70,7 @@ The historical guide lists version, release summary, license, and compatibility 
 
 ## Pre-submission checklist
 
-- [ ] Extension package installs on clean LibreOffice profiles. A successful project-owner installation and Writer/Calc sign/verify smoke test has been reported; exact environment and artifact evidence still need to be recorded.
+- [ ] The same universal OXT installs on clean Windows x64 and Linux x64 LibreOffice profiles. Record the environment and artifact SHA-256 for each. Writer/Calc sign/verify confirmation exists, but exact environment and artifact evidence still need to be recorded.
 - [ ] Package metadata and manifest validate.
 - [ ] All declared modules, representative formats, OS targets, and LibreOffice versions have test evidence. Writer and Calc currently have owner-confirmed installed sign/verify validation; Impress and Draw do not yet have interactive confirmation.
 - [ ] Apache-2.0 and dependency licenses have been reviewed for catalog suitability.
@@ -87,3 +87,12 @@ The historical guide lists version, release summary, license, and compatibility 
 - [Extension Manager help](https://help.libreoffice.org/latest/en-US/text/shared/01/packagemanager.html)
 - [Publishing Extensions for LibreOffice (historical guide, 2011)](https://wiki.documentfoundation.org/images/1/14/Publishing_extensions.pdf)
 - [Extension package file format](https://wiki.openoffice.org/wiki/Documentation/DevGuide/Extensions/File_Format)
+
+
+## Initial universal OXT release decision
+
+The first release is distributed as one universal Windows x64 + Linux x64 OXT, not two separate OXT downloads. The package includes the shared Python/UNO extension plus separate target-native Rust executables. Its platform declarations list Windows and Linux, and the runtime selects the matching bridge. Install the same OXT on either declared platform, but validate each platform's LibreOffice environment independently.
+
+The packager also recognizes macOS Apple Silicon and automatically includes its bridge when present. Mac is not part of the initial release workflow; add it only after a native build and installed validation are ready.
+
+The current development and upstream repository locations have private visibility. A public source repository or public mirror must be available before using repository links in a public catalog submission. See [Release Readiness](./RELEASE_READINESS.md) for the current release blockers.

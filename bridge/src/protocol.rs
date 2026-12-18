@@ -5,6 +5,11 @@ use majik_key::{
     looks_like_png, looks_like_zip, KeyId, MajikKey, MajikKeyBackup, MajikKeyCreateOptions,
     MnemonicLanguage,
 };
+use majik_signature::{
+    SignatureHandlerRegistry, SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
+    SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS, SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
+    SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use zeroize::{Zeroize, Zeroizing};
@@ -46,6 +51,8 @@ pub(crate) enum Operation {
         label: Option<String>,
         #[serde(default = "default_language")]
         language: String,
+        #[serde(default)]
+        keys: Vec<String>,
     },
     AccountImport {
         data_base64: SecretString,
@@ -55,6 +62,8 @@ pub(crate) enum Operation {
         label: Option<String>,
         #[serde(default)]
         language: Option<String>,
+        #[serde(default)]
+        keys: Vec<String>,
     },
     AccountList,
     AccountSelect {
@@ -78,6 +87,10 @@ pub(crate) enum Operation {
     AccountExport {
         fingerprint: String,
         format: String,
+    },
+    DataExport {
+        scope: String,
+        output_path: String,
     },
     AccountRemove {
         fingerprint: String,
@@ -105,9 +118,15 @@ pub(crate) enum Operation {
         valid_until: Option<String>,
         #[serde(default)]
         existing_sidecar_path: Option<String>,
+        #[serde(default)]
+        signature_algorithms: Vec<String>,
     },
     SealDocumentDetached {
         sidecar_path: String,
+        #[serde(default)]
+        output_directory: Option<String>,
+        #[serde(default)]
+        overwrite_output: bool,
     },
     InspectDocumentDetached {
         sidecar_path: String,
@@ -247,11 +266,13 @@ pub(crate) fn dispatch(
                 passphrase,
                 label,
                 language,
+                keys,
             } => {
                 validate_recovery_word_count(mnemonic.as_str())?;
                 let language = parse_language(&language)?;
                 let options = MajikKeyCreateOptions {
                     mnemonic_language: Some(language),
+                    keys: resolve_optional_signing_keys(&keys)?,
                     ..MajikKeyCreateOptions::default()
                 };
                 let account = MajikKey::create(
@@ -274,17 +295,18 @@ pub(crate) fn dispatch(
                 new_passphrase,
                 label,
                 language,
+                keys,
             } => import_account(
                 store,
                 data_base64.as_str(),
                 new_passphrase.as_ref(),
                 label.as_deref(),
                 language.as_deref(),
+                &keys,
             ),
             Operation::AccountList => Ok(json!({
                 "accounts": store.list(),
-                "selected_fingerprint": store.selected_fingerprint(),
-                "storage_directory": store.storage_directory().to_string_lossy().into_owned()
+                "selected_fingerprint": store.selected_fingerprint()
             })),
             Operation::AccountSelect { fingerprint } => {
                 let summary = store.select(&fingerprint)?;
@@ -313,6 +335,7 @@ pub(crate) fn dispatch(
                 fingerprint,
                 format,
             } => store.export(&fingerprint, &format),
+            Operation::DataExport { scope, output_path } => store.export_data(&scope, &output_path),
             Operation::AccountRemove { fingerprint } => {
                 store.remove(&fingerprint)?;
                 Ok(json!({ "removed": true, "fingerprint": fingerprint }))
@@ -357,16 +380,24 @@ pub(crate) fn dispatch(
                 expected_contact_ids,
                 valid_until,
                 existing_sidecar_path,
+                signature_algorithms,
             } => store.sign_document_detached(
                 &source_path,
                 overwrite_sidecar,
                 &expected_contact_ids,
                 valid_until.as_deref(),
                 existing_sidecar_path.as_deref(),
+                &signature_algorithms,
             ),
-            Operation::SealDocumentDetached { sidecar_path } => {
-                store.seal_document_detached(&sidecar_path)
-            }
+            Operation::SealDocumentDetached {
+                sidecar_path,
+                output_directory,
+                overwrite_output,
+            } => store.seal_document_detached(
+                &sidecar_path,
+                output_directory.as_deref(),
+                overwrite_output,
+            ),
             Operation::InspectDocumentDetached { sidecar_path } => {
                 store.inspect_document_detached(&sidecar_path)
             }
@@ -414,6 +445,7 @@ fn import_account(
     new_passphrase: Option<&SecretString>,
     label: Option<&str>,
     language_override: Option<&str>,
+    requested_keys: &[String],
 ) -> Result<Value, BridgeError> {
     if encoded.len() > (MAX_IMPORT_BYTES * 4 / 3) + 16 {
         return Err(BridgeError::new(
@@ -471,7 +503,14 @@ fn import_account(
                 "The ZIP does not contain a valid supported mnemonic recovery backup.",
             )
         })?;
-        return create_recovered_account(store, backup, new_passphrase, label, language_override);
+        return create_recovered_account(
+            store,
+            backup,
+            new_passphrase,
+            label,
+            language_override,
+            requested_keys,
+        );
     }
 
     let kind = classify_json(&bytes)?;
@@ -505,7 +544,14 @@ fn import_account(
                     "The JSON is not a valid Majik Key mnemonic recovery backup.",
                 )
             })?;
-            create_recovered_account(store, backup, new_passphrase, label, language_override)
+            create_recovered_account(
+                store,
+                backup,
+                new_passphrase,
+                label,
+                language_override,
+                requested_keys,
+            )
         }
     }
 }
@@ -516,6 +562,7 @@ fn create_recovered_account(
     new_passphrase: Option<&SecretString>,
     label: Option<&str>,
     language_override: Option<&str>,
+    requested_keys: &[String],
 ) -> Result<Value, BridgeError> {
     let new_passphrase = new_passphrase.ok_or_else(|| {
         BridgeError::new(
@@ -537,6 +584,7 @@ fn create_recovered_account(
     };
     let options = MajikKeyCreateOptions {
         mnemonic_language: Some(language),
+        keys: resolve_optional_signing_keys(requested_keys)?,
         ..MajikKeyCreateOptions::default()
     };
     let account =
@@ -688,6 +736,36 @@ fn validate_recovery_word_count(mnemonic: &str) -> Result<(), BridgeError> {
     }
 }
 
+fn resolve_optional_signing_keys(requested: &[String]) -> Result<Vec<KeyId>, BridgeError> {
+    let supported = MajikKey::supported_keys();
+    let mut resolved = Vec::with_capacity(requested.len());
+    for value in requested {
+        let id = KeyId::parse(value).ok_or_else(|| {
+            BridgeError::new(
+                "unsupported_signing_key",
+                "One of the selected signing algorithms is not recognized by this Majik Key SDK version.",
+            )
+        })?;
+        if !supported.contains(&id)
+            || SignatureHandlerRegistry::get(value).is_none()
+            || !(value.starts_with("classic:") || value.starts_with("pq:"))
+        {
+            return Err(BridgeError::new(
+                "unsupported_signing_key",
+                "Only implemented, supported signing algorithms can be added to a new account. Key-agreement, encryption, ML-KEM, and Web3 wallet options are not selectable here.",
+            ));
+        }
+        if resolved.contains(&id) {
+            return Err(BridgeError::new(
+                "duplicate_signing_key",
+                "A signing algorithm may only be selected once.",
+            ));
+        }
+        resolved.push(id);
+    }
+    Ok(resolved)
+}
+
 fn parse_language(value: &str) -> Result<MnemonicLanguage, BridgeError> {
     match value {
         "en" => Ok(MnemonicLanguage::En),
@@ -708,14 +786,58 @@ fn parse_language(value: &str) -> Result<MnemonicLanguage, BridgeError> {
 }
 
 fn capabilities() -> Value {
+    let supported_keys = MajikKey::supported_keys();
+    let signing_algorithms = SignatureHandlerRegistry::list()
+        .iter()
+        .filter(|algorithm| {
+            KeyId::parse(algorithm.id).is_some_and(|id| supported_keys.contains(&id))
+        })
+        .map(|algorithm| {
+            json!({
+                "id": algorithm.id,
+                "name": algorithm.name,
+                "family": if algorithm.id.starts_with("classic:") { "classic" } else { "pq" },
+                "standard": algorithm.standard,
+                "signature_bytes": algorithm.signature_bytes,
+            })
+        })
+        .collect::<Vec<_>>();
+    let signature_profiles = vec![
+        json!({
+            "id": "hybrid-standard",
+            "label": "Hybrid Standard",
+            "description": "Recommended for most signing. Combines Ed25519 with ML-DSA-87.",
+            "algorithms": SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS,
+        }),
+        json!({
+            "id": "hybrid-light",
+            "label": "Hybrid Light",
+            "description": "A lighter hybrid option using Ed25519 with ML-DSA-44.",
+            "algorithms": SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
+        }),
+        json!({
+            "id": "pq-hybrid-compact",
+            "label": "PQ Hybrid Compact",
+            "description": "Combines two post-quantum signatures with a smaller hash-based signature.",
+            "algorithms": SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+        }),
+        json!({
+            "id": "maximum-pq",
+            "label": "Maximum Post-Quantum",
+            "description": "Combines ML-DSA-87 with a higher-category hash-based signature.",
+            "algorithms": SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
+        }),
+    ];
     json!({
         "protocol_version": PROTOCOL_VERSION,
         "bridge_version": env!("CARGO_PKG_VERSION"),
         "key_sdk": "majik-key 1.4.0",
-        "signature_sdk": "majik-signature 2.2.0",
+        "signature_sdk": "majik-signature 2.3.0",
         "supported_mnemonic_word_counts": [12, 24],
         "supported_mnemonic_languages": MnemonicLanguage::ALL.iter().map(MnemonicLanguage::as_str).collect::<Vec<_>>(),
-        "supported_key_ids": MajikKey::supported_keys().iter().map(KeyId::as_str).collect::<Vec<_>>(),
+        "supported_key_ids": supported_keys.iter().map(KeyId::as_str).collect::<Vec<_>>(),
+        "supported_signing_algorithms": signing_algorithms,
+        "signature_profiles": signature_profiles,
         "default_hybrid_signing_keys": REQUIRED_SIGNING_KEYS.iter().map(KeyId::as_str).collect::<Vec<_>>(),
         "import_formats": {
             "mnemonic_backup_json": true,
@@ -738,7 +860,8 @@ fn capabilities() -> Value {
         "verification_modes": ["tofu", "account", "contact"],
         "max_document_bytes": crate::document::MAX_DOCUMENT_BYTES,
         "supported_document_modules": ["writer", "calc", "impress", "draw"],
-        "account_storage": "encrypted_account_json_in_user_data_directory",
+        "account_storage": "sqlcipher_database_with_passphrase_encrypted_mjkkey_blobs",
+        "data_export": true,
         "secrets_transport": "stdin_jsonl_only"
     })
 }
@@ -788,6 +911,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["classic:ed25519", "pq:ml-dsa-87"]
         );
+    }
+
+    #[test]
+    fn account_provisioning_accepts_supported_signatures_and_rejects_kem_or_web3() {
+        assert_eq!(
+            resolve_optional_signing_keys(&["pq:ml-dsa-65".to_owned()])
+                .expect("supported post-quantum signature key"),
+            vec![KeyId::MlDsa65]
+        );
+        assert_eq!(
+            resolve_optional_signing_keys(&["pq:ml-kem-768".to_owned()])
+                .expect_err("ML-KEM is an encryption key, not a signature algorithm")
+                .code,
+            "unsupported_signing_key"
+        );
+        assert_eq!(
+            resolve_optional_signing_keys(&["web3:eth".to_owned()])
+                .expect_err("Web3 wallet keys are not signing-algorithm choices")
+                .code,
+            "unsupported_signing_key"
+        );
+    }
+
+    #[test]
+    fn capability_signing_catalog_contains_only_registered_signature_algorithms() {
+        let catalog = capabilities();
+        let algorithms = catalog["supported_signing_algorithms"]
+            .as_array()
+            .expect("signing algorithm catalog");
+        assert!(!algorithms.is_empty());
+        for algorithm in algorithms {
+            let id = algorithm["id"].as_str().expect("algorithm ID");
+            assert!(id.starts_with("classic:") || id.starts_with("pq:"));
+            assert!(SignatureHandlerRegistry::get(id).is_some());
+            assert!(!id.contains("ml-kem"));
+        }
+        assert!(algorithms
+            .iter()
+            .all(|item| item["family"].as_str() != Some("web3")));
     }
 
     #[test]
@@ -895,5 +1057,36 @@ mod tests {
             }
             _ => panic!("expected revision-history operation"),
         }
+    }
+
+    #[test]
+    fn sensitive_response_values_are_zeroized_recursively_before_drop() {
+        let mut response = json!({
+            "mnemonic": "synthetic recovery phrase sentinel",
+            "nested": {
+                "passphrase": "synthetic passphrase sentinel",
+                "items": ["synthetic export sentinel", 7]
+            },
+            "non_secret_flag": true
+        });
+
+        zeroize_json_value(&mut response);
+
+        assert_eq!(response["mnemonic"], "");
+        assert_eq!(response["nested"]["passphrase"], "");
+        assert_eq!(response["nested"]["items"][0], "");
+        assert_eq!(response["nested"]["items"][1], 7);
+        assert_eq!(response["non_secret_flag"], true);
+    }
+
+    #[test]
+    fn secret_fields_reject_non_string_json_values() {
+        let number: Result<SecretString, _> = serde_json::from_str("123");
+        let boolean: Result<SecretString, _> = serde_json::from_str("true");
+        let array: Result<SecretString, _> = serde_json::from_str(r#"["phrase"]"#);
+
+        assert!(number.is_err());
+        assert!(boolean.is_err());
+        assert!(array.is_err());
     }
 }

@@ -17,7 +17,9 @@ from majik_signature.ui import (
     open_home,
     open_information,
     open_information_action,
+    confirm_save_before_signing,
     choose_signed_output_conflict,
+    choose_sealed_output_conflict,
 )
 from majik_signature.ui_thread import post_to_main_thread
 from majik_signature.startup_ui import start_startup_overlay
@@ -33,15 +35,20 @@ from majik_signature.uno_helpers import (
 from majik_signature.bridge_client import BridgeError, get_bridge_client
 from majik_signature.account_ui import (
     open_account_manager,
+    select_account_for_document_action,
     unlock_account_for_signing,
 )
 from majik_signature.trusted_signer_ui import open_trusted_signer_manager
 from majik_signature.verify_ui import open_verify_panel
 from majik_signature.document_actions import (
     DocumentActionError,
+    can_sign_active_writer_document,
     can_verify_active_writer_document,
+    can_seal_active_writer_document,
+    ensure_local_document_saved_for_signing,
     choose_output_directory,
     choose_signature_sidecar,
+    sealed_sidecar_output_path,
     sign_active_writer_document,
     seal_detached_writer_sidecar,
     verify_active_writer_document,
@@ -135,6 +142,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         self._frame = None
         self._startup_in_progress = False
         self._startup_command = None
+        self._status_listeners = {}
 
     def initialize(self, arguments):
         # ProtocolHandler.XInitialization supplies the XFrame directly as
@@ -176,7 +184,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         try:
             bridge_commands = {
                 "Home", "Open", "ManageKeys", "ManageTrust",
-                "SignDocument", "VerifyDocument",
+                "SignDocument", "VerifyDocument", "SealDocument",
             }
             if command in bridge_commands:
                 client = get_bridge_client(self._context)
@@ -200,6 +208,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         raise
                     return
             self._dispatch_command(command)
+            self._notify_all_menu_statuses()
             log_diagnostic("callback.complete command={}".format(command))
         except BridgeError as error:
             log_diagnostic("callback.bridge_failed command={}".format(command))
@@ -402,6 +411,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 accounts=accounts,
                 selected_fingerprint=selected,
                 account_select_callback=select_home_account if client is not None else None,
+                account_setup_available=client is not None,
             )
             if bridge_error is not None:
                 self._show_bridge_error("Local key service unavailable", bridge_error, command)
@@ -413,6 +423,8 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             self._sign_active_document()
         elif command == "VerifyDocument":
             self._verify_active_document()
+        elif command == "SealDocument":
+            self._seal_signature()
         elif command == "About":
             open_information(
                 self._context, self._frame, "About Majik Signature", about_message()
@@ -451,29 +463,39 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except BridgeError as error:
             self._show_bridge_error("Trusted signers unavailable", error, "ManageTrust")
 
+    def _save_as_active_document(self):
+        """Invoke LibreOffice's native Save As flow for a new active document."""
+        import uno
+
+        if self._frame is None:
+            raise DocumentActionError(
+                "save_dialog_unavailable",
+                "LibreOffice could not open its Save As dialog for this document.",
+            )
+        transformer = self._context.ServiceManager.createInstanceWithContext(
+            "com.sun.star.util.URLTransformer", self._context
+        )
+        command = uno.createUnoStruct("com.sun.star.util.URL")
+        command.Complete = ".uno:SaveAs"
+        _, command = transformer.parseStrict(command)
+        dispatch = self._frame.queryDispatch(command, "_self", 0)
+        if dispatch is None:
+            raise DocumentActionError(
+                "save_dialog_unavailable",
+                "LibreOffice could not open its Save As dialog for this document.",
+            )
+        dispatch.dispatch(command, tuple())
+
     def _sign_active_document(self, selected_fingerprint=None):
-        """Run the desktop-equivalent four-stage Writer signing wizard."""
+        """Save a new document with explicit consent, then run the four-stage signing wizard."""
         try:
             client = get_bridge_client(self._context)
-            listing = client.request("account_list")
-            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
-            account = next(
-                (
-                    item for item in (listing.get("accounts") or [])
-                    if item.get("fingerprint") == fingerprint
-                ),
-                None,
+            fingerprint, account = select_account_for_document_action(
+                self._context, self._frame, client, selected_fingerprint
             )
             if not fingerprint or account is None:
-                open_information(
-                    self._context,
-                    self._frame,
-                    "Select a Majik Key",
-                    "Create or import a Majik Key, then select it in the home panel before signing.",
-                )
                 return
 
-            client.request("account_select", fingerprint=fingerprint)
             readiness = client.request(
                 "account_readiness", fingerprint=fingerprint
             ).get("account", {})
@@ -503,6 +525,21 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     "Open Manage Keys to review the account.\n\n{}"
                     .format(missing or "Required key material is unavailable."),
                 )
+                return
+
+            def confirm_save(document):
+                try:
+                    title = document.getTitle() or "Untitled document"
+                except Exception:
+                    title = "Untitled document"
+                return confirm_save_before_signing(
+                    self._context, self._frame, title
+                )
+
+            if not ensure_local_document_saved_for_signing(
+                self._frame, confirm_save, self._save_as_active_document
+            ):
+                log_diagnostic("sign.pre_wizard_save.cancelled_or_not_saved")
                 return
 
             try:
@@ -589,6 +626,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         "can_seal_existing": can_seal,
                     }
 
+                signing_capabilities = client.request("capabilities")
                 selection = open_sign_wizard(
                     self._context,
                     self._frame,
@@ -597,6 +635,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     contacts,
                     contact_search_callback=search_contact_public_keys,
                     load_sidecar_callback=load_existing_signature,
+                    signing_capabilities=signing_capabilities,
                 )
                 action = selection.get("action")
                 if action in ("cancel", None):
@@ -605,12 +644,17 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     self._manage_trusted_signers()
                     continue
                 if action == "seal_existing":
-                    sealed = seal_detached_writer_sidecar(
-                        client,
-                        document_summary.get("sidecar_path") or sidecar_path,
-                        fingerprint,
-                    )
-                    open_sealing_result(self._context, self._frame, sealed)
+                    try:
+                        sealed = self._seal_sidecar_with_conflict(
+                            client,
+                            document_summary.get("sidecar_path") or sidecar_path,
+                            fingerprint,
+                        )
+                    except DocumentActionError as error:
+                        self._show_document_error("Cannot seal signature", error, "SealDocument")
+                        return
+                    if sealed:
+                        open_sealing_result(self._context, self._frame, sealed)
                     return
                 if action != "sign":
                     return
@@ -619,6 +663,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             expected_contact_ids = selection.get("expected_contact_ids") or []
             valid_until = selection.get("valid_until")
             existing_sidecar_path = selection.get("existing_sidecar_path")
+            signature_algorithms = selection.get("signature_algorithms") or []
 
             try:
                 result = sign_active_writer_document(
@@ -627,6 +672,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                     expected_contact_ids=expected_contact_ids,
                     valid_until=valid_until,
                     existing_sidecar_path=existing_sidecar_path,
+                    signature_algorithms=signature_algorithms,
                 )
             except DocumentActionError as error:
                 if error.code != "signed_output_exists":
@@ -652,6 +698,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         expected_contact_ids=expected_contact_ids,
                         valid_until=valid_until,
                         existing_sidecar_path=existing_sidecar_path,
+                        signature_algorithms=signature_algorithms,
                     )
                 elif choice == "folder":
                     output_directory = choose_output_directory(
@@ -666,6 +713,7 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                         output_directory=output_directory,
                         expected_contact_ids=expected_contact_ids,
                         valid_until=valid_until,
+                        signature_algorithms=signature_algorithms,
                     )
                 else:
                     log_diagnostic("sign.output_conflict.cancelled")
@@ -679,14 +727,18 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
                 result,
                 account,
                 current_contacts,
+                signing_capabilities=signing_capabilities,
             )
             if action == "action":
-                sealed = seal_detached_writer_sidecar(
-                    client,
-                    result.get("sidecar_path") or "",
-                    fingerprint,
-                )
-                open_sealing_result(self._context, self._frame, sealed)
+                try:
+                    sealed = self._seal_sidecar_with_conflict(
+                        client, result.get("sidecar_path") or "", fingerprint
+                    )
+                except DocumentActionError as error:
+                    self._show_document_error("Cannot seal signature", error, "SealDocument")
+                    return
+                if sealed:
+                    open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Could not sign document", error, "SignDocument")
         except BridgeError as error:
@@ -719,21 +771,48 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             else:
                 self._show_bridge_error("Could not sign document", error, "SignDocument")
 
+    def _seal_sidecar_with_conflict(self, client, sidecar_path, fingerprint):
+        """Seal once, prompting only when the generated Sealed_ output already exists."""
+        output_directory = None
+        overwrite_output = False
+        while True:
+            try:
+                return seal_detached_writer_sidecar(
+                    client,
+                    sidecar_path,
+                    fingerprint,
+                    output_directory=output_directory,
+                    overwrite_output=overwrite_output,
+                )
+            except DocumentActionError as error:
+                if error.code != "sidecar_exists":
+                    raise
+                output_path = sealed_sidecar_output_path(sidecar_path, output_directory)
+                choice = choose_sealed_output_conflict(
+                    self._context, self._frame, output_path
+                )
+                if choice == "replace":
+                    overwrite_output = True
+                    continue
+                if choice == "folder":
+                    output_directory = choose_output_directory(
+                        self._context, os.path.dirname(output_path)
+                    )
+                    if not output_directory:
+                        return None
+                    overwrite_output = False
+                    continue
+                return None
+
     def _seal_signature(self, selected_fingerprint=None):
         """Seal the adjacent or explicitly selected .mjksig using the original issuer account."""
         try:
             client = get_bridge_client(self._context)
-            listing = client.request("account_list")
-            fingerprint = selected_fingerprint or listing.get("selected_fingerprint")
-            if not fingerprint:
-                open_information(
-                    self._context,
-                    self._frame,
-                    "Select the issuer account",
-                    "Choose the Majik Key account that originally created this signature before sealing.",
-                )
+            fingerprint, account = select_account_for_document_action(
+                self._context, self._frame, client, selected_fingerprint
+            )
+            if not fingerprint or account is None:
                 return
-            client.request("account_select", fingerprint=fingerprint)
 
             current_path = None
             try:
@@ -755,8 +834,9 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
             if not sidecar_path:
                 return
 
-            sealed = seal_detached_writer_sidecar(client, sidecar_path, fingerprint)
-            open_sealing_result(self._context, self._frame, sealed)
+            sealed = self._seal_sidecar_with_conflict(client, sidecar_path, fingerprint)
+            if sealed:
+                open_sealing_result(self._context, self._frame, sealed)
         except DocumentActionError as error:
             self._show_document_error("Cannot seal signature", error, "SealDocument")
         except BridgeError as error:
@@ -915,11 +995,72 @@ class MajikSignatureProtocolHandler(unohelper.Base, XDispatchProvider, XDispatch
         except BridgeError as error:
             self._show_bridge_error("Could not verify document", error, "VerifyDocument")
 
+    @staticmethod
+    def _command_for_url(url):
+        """Extract a protocol-handler command from a UNO URL."""
+        command = (getattr(url, "Path", "") or "").strip("/")
+        if not command:
+            command = (getattr(url, "Name", "") or "").strip("/")
+        return command
+
+    def _menu_command_enabled(self, command):
+        """Compute context-sensitive enabled state for File > Digital Signatures actions."""
+        if command in ("Home", "Open", "ManageKeys", "About"):
+            return True
+        if command == "SignDocument":
+            # A new unsaved document is eligible: the command performs an explicit
+            # Save As confirmation before the signing wizard is displayed.
+            return can_sign_active_writer_document(self._frame)
+        if command == "VerifyDocument":
+            return can_verify_active_writer_document(self._frame)
+        if command == "SealDocument":
+            try:
+                client = get_bridge_client(self._context)
+                return can_seal_active_writer_document(self._frame, client)
+            except Exception as error:
+                log_exception("menu.seal_eligibility_unavailable", error)
+                return False
+        return False
+
+    def _notify_menu_status(self, listener, url, command):
+        """Push one XDispatch status event to LibreOffice's menu controller."""
+        try:
+            import uno
+
+            event = uno.createUnoStruct("com.sun.star.frame.FeatureStateEvent")
+            event.Source = self
+            event.FeatureURL = url
+            event.IsEnabled = bool(self._menu_command_enabled(command))
+            event.Requery = False
+            listener.statusChanged(event)
+        except Exception as error:
+            log_exception(
+                "menu.status_update_failed command={!r}".format(command), error
+            )
+
+    def _notify_all_menu_statuses(self):
+        """Refresh currently subscribed menu items after a bridge/document action."""
+        for command, registrations in list(self._status_listeners.items()):
+            for listener, url in list(registrations):
+                self._notify_menu_status(listener, url, command)
+
     def addStatusListener(self, listener, url):
-        return None
+        command = self._command_for_url(url)
+        registrations = self._status_listeners.setdefault(command, [])
+        if not any(existing is listener for existing, _ in registrations):
+            registrations.append((listener, url))
+        self._notify_menu_status(listener, url, command)
 
     def removeStatusListener(self, listener, url):
-        return None
+        command = self._command_for_url(url)
+        registrations = self._status_listeners.get(command, [])
+        registrations[:] = [
+            (existing, existing_url)
+            for existing, existing_url in registrations
+            if existing is not listener
+        ]
+        if not registrations:
+            self._status_listeners.pop(command, None)
 
     def getImplementationName(self):
         return IMPLEMENTATION_NAME

@@ -28,6 +28,8 @@ MAX_PACKAGE_FILE_BYTES = 128 * 1024 * 1024
 LOGO_RELATIVE_PATH = "assets/icon.png"
 LOGO_MEDIA_TYPE = "image/png"
 DESCRIPTION_TEXT_MEDIA_TYPE = "text/plain"
+PROJECT_LICENSE_RELATIVE_PATH = "LICENSE"
+PROJECT_LICENSE_MEDIA_TYPE = "text/plain"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_LOGO_BYTES = 16 * 1024 * 1024
 
@@ -277,6 +279,39 @@ def _stage_optional_logo_asset(source_root, stage):
     _register_manifest_entry(stage, LOGO_RELATIVE_PATH, LOGO_MEDIA_TYPE)
     return True
 
+def _stage_project_license(source_root, stage):
+    """Include the repository's Apache-2.0 license in the installable OXT."""
+    source_root = Path(source_root)
+    stage = Path(stage)
+    source_license = source_root.parent / PROJECT_LICENSE_RELATIVE_PATH
+    staged_license = stage / PROJECT_LICENSE_RELATIVE_PATH
+
+    if source_license.is_symlink():
+        raise PackageError("The repository-level LICENSE must not be a symbolic link")
+    if not source_license.is_file():
+        raise PackageError("The repository-level LICENSE file is missing")
+    if staged_license.exists():
+        if staged_license.is_symlink() or not staged_license.is_file():
+            raise PackageError("The staged OXT LICENSE must be a regular file")
+        if staged_license.read_bytes() != source_license.read_bytes():
+            raise PackageError("Conflicting LICENSE files exist in the extension and repository root")
+    else:
+        shutil.copy2(str(source_license), str(staged_license))
+
+    try:
+        license_text = staged_license.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise PackageError("The repository LICENSE must be readable UTF-8 text: {}".format(error))
+    if not license_text.strip():
+        raise PackageError("The repository LICENSE file must not be empty")
+
+    _register_manifest_entry(
+        stage,
+        PROJECT_LICENSE_RELATIVE_PATH,
+        PROJECT_LICENSE_MEDIA_TYPE,
+    )
+
+
 def _zip_timestamp():
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "315532800"))
     epoch = max(epoch, 315532800)
@@ -322,6 +357,7 @@ def build_package(extension_root, bridge_binary, target, output_path):
 
         bridge_relative_path = "bridge/bin/{}/{}".format(target, binary_name)
         _register_executable_manifest_entry(stage, bridge_relative_path)
+        _stage_project_license(source_root, stage)
         _stage_optional_logo_asset(source_root, stage)
 
         # Validate the staged tree again, including the exact platform-specific executable.
@@ -379,6 +415,8 @@ def validate_package(package_path, target):
                 _safe_relative(name)
             if "META-INF/manifest.xml" not in names:
                 raise PackageError("OXT is missing META-INF/manifest.xml")
+            if PROJECT_LICENSE_RELATIVE_PATH not in names:
+                raise PackageError("OXT is missing the project LICENSE file")
             manifest_root = ET.fromstring(archive.read("META-INF/manifest.xml"))
             manifest_entries = {}
             for entry in manifest_root.findall(MANIFEST_NS + "file-entry"):
@@ -390,6 +428,14 @@ def validate_package(package_path, target):
                     if path in manifest_entries:
                         raise PackageError("OXT manifest contains duplicate file entries: {}".format(path))
                     manifest_entries[path] = media_type
+            if manifest_entries.get(PROJECT_LICENSE_RELATIVE_PATH) != PROJECT_LICENSE_MEDIA_TYPE:
+                raise PackageError("OXT manifest must register LICENSE as text/plain")
+            try:
+                license_text = archive.read(PROJECT_LICENSE_RELATIVE_PATH).decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise PackageError("OXT LICENSE is not UTF-8 text: {}".format(error))
+            if not license_text.strip():
+                raise PackageError("OXT LICENSE must not be empty")
             if manifest_entries.get(expected_binary) != EXECUTABLE_MEDIA_TYPE:
                 raise PackageError(
                     "OXT manifest must register the Rust bridge as {}".format(EXECUTABLE_MEDIA_TYPE)
