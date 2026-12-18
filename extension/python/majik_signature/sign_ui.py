@@ -490,7 +490,7 @@ def sign_wizard_page_geometry(
         continuing_existing = bool(configure_state.get("continuing_existing"))
         error_visible = bool(configure_state.get("error_visible"))
         bounds = {
-            "profile_label": (14, 52, 286, 14),
+            "profile_label": (14, 52, 286, 12),
             "signature_profile": (14, 68, 286, 22),
             "custom_profile": (320, 68, 286, 22),
             "profile_description": (14, 96, 592, 26),
@@ -499,19 +499,19 @@ def sign_wizard_page_geometry(
             "classical_algorithms": (14, 143, 286, 88),
             "post_quantum_algorithms": (320, 143, 286, 88),
             "core_profile_note": (14, 236, 592, 24),
-            "expiry_enabled": (14, 270, 280, 30),
+            "expiry_enabled": (14, 270, 280, 18),
             "expiry_preset": (300, 268, 306, 22),
-            "expiry_hint": (14, 344, 592, 16),
+            "expiry_hint": (14, 344, 592, 14),
         }
 
         if custom_expiry:
             bounds.update({
-                "custom_expiry_label": (14, 300, 190, 16),
-                "custom_time_label": (230, 300, 300, 16),
-                "custom_expiry_date": (14, 315, 204, 26),
-                "custom_expiry_hour": (230, 315, 66, 26),
-                "custom_expiry_minute": (306, 315, 70, 26),
-                "custom_expiry_meridiem": (386, 315, 76, 26),
+                "custom_expiry_label": (14, 300, 190, 12),
+                "custom_time_label": (230, 300, 300, 12),
+                "custom_expiry_date": (14, 315, 204, 22),
+                "custom_expiry_hour": (230, 315, 66, 22),
+                "custom_expiry_minute": (306, 315, 70, 22),
+                "custom_expiry_meridiem": (386, 315, 76, 22),
             })
 
         # Reserve the profile and expiration sections so expected-signer
@@ -533,15 +533,15 @@ def sign_wizard_page_geometry(
             policy_y = manage_y + 30
             error_y = policy_y + 40
             bounds.update({
-                "contact_label": (14, contacts_top, 592, 22),
-                "contact_search_label": (14, contacts_top + 18, 592, 18),
+                "contact_label": (14, contacts_top, 592, 14),
+                "contact_search_label": (14, contacts_top + 18, 592, 12),
                 "contact_search": (14, contacts_top + 32, 592, 22),
                 "available_label": (14, contacts_top + 58, 286, 12),
                 "selected_label": (320, contacts_top + 58, 286, 12),
                 "available_contacts": (14, contacts_top + 72, 286, list_height),
                 "selected_contacts": (320, contacts_top + 72, 286, list_height),
-                "contacts_empty": (18, contacts_top + 76, 278, max(1, list_height - 8)),
-                "selected_empty": (324, contacts_top + 76, 278, max(1, list_height - 8)),
+                "contacts_empty": (18, contacts_top + 76, 278, max(1, list_height - 6)),
+                "selected_empty": (324, contacts_top + 76, 278, max(1, list_height - 6)),
                 "manage_expected": (218, manage_y, 184, 24),
                 "signer_policy_note": (14, policy_y, 592, 34),
                 "config_error": (14, error_y, 592, 24),
