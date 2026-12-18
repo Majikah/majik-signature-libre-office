@@ -32,6 +32,35 @@ class FixedRandom:
         return [1, 5, 9]
 
 
+class AccountWizardFlowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (
+            Path(__file__).resolve().parents[2]
+            / "extension" / "python" / "majik_signature" / "account_ui.py"
+        ).read_text(encoding="utf-8")
+
+    def test_create_wizard_restricts_recovery_length_and_uses_mnemonic_language_dropdown(self):
+        self.assertIn('word_counts = ["12 words", "24 words"]', self.source)
+        self.assertIn('model, "word_count", word_counts', self.source)
+        self.assertIn('model, "language", language_labels', self.source)
+        self.assertIn("supported_mnemonic_languages", self.source)
+        self.assertNotIn('("word_count", "Recovery phrase length (12 or 24)', self.source)
+
+    def test_create_wizard_reuses_wizard_shell_and_supports_repeated_seed_generation(self):
+        self.assertIn("WizardShell(dialog, toolkit, parent, layout_scale)", self.source)
+        self.assertIn('"regenerate": regenerate', self.source)
+        self.assertIn("Generate another phrase", self.source)
+        self.assertIn('client.request(\n            "mnemonic_generate"', self.source)
+
+    def test_import_wizard_supports_backup_and_manual_recovery_sources(self):
+        self.assertIn('modes = ["Backup file", "Recovery phrase"]', self.source)
+        self.assertIn("def _import_account(context, frame, client, force_manual=False):", self.source)
+        self.assertIn('model, "source_mode", modes', self.source)
+        self.assertIn('model, "mnemonic"', self.source)
+        self.assertIn("keys=selected_keys", self.source)
+
+
 class AccountUiTests(unittest.TestCase):
     def test_account_list_and_selected_key_label_include_the_human_name(self):
         account = {
