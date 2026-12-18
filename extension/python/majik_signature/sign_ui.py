@@ -490,24 +490,33 @@ def sign_wizard_page_geometry(
         continuing_existing = bool(configure_state.get("continuing_existing"))
         error_visible = bool(configure_state.get("error_visible"))
         bounds = {
-            "expiry_enabled": (14, 52, 280, 30),
-            "expiry_preset": (300, 52, 306, 30),
-            "expiry_hint": (14, 132, 592, 16),
+            "profile_label": (14, 52, 286, 14),
+            "signature_profile": (14, 68, 286, 22),
+            "custom_profile": (320, 68, 286, 22),
+            "profile_description": (14, 96, 592, 26),
+            "classical_algorithms_label": (14, 128, 286, 12),
+            "post_quantum_algorithms_label": (320, 128, 286, 12),
+            "classical_algorithms": (14, 143, 286, 88),
+            "post_quantum_algorithms": (320, 143, 286, 88),
+            "core_profile_note": (14, 236, 592, 24),
+            "expiry_enabled": (14, 270, 280, 30),
+            "expiry_preset": (300, 268, 306, 22),
+            "expiry_hint": (14, 344, 592, 16),
         }
 
         if custom_expiry:
             bounds.update({
-                "custom_expiry_label": (14, 86, 190, 16),
-                "custom_time_label": (230, 86, 300, 16),
-                "custom_expiry_date": (14, 104, 204, 26),
-                "custom_expiry_hour": (230, 104, 66, 26),
-                "custom_expiry_minute": (306, 104, 70, 26),
-                "custom_expiry_meridiem": (386, 104, 76, 26),
+                "custom_expiry_label": (14, 300, 190, 16),
+                "custom_time_label": (230, 300, 300, 16),
+                "custom_expiry_date": (14, 315, 204, 26),
+                "custom_expiry_hour": (230, 315, 66, 26),
+                "custom_expiry_minute": (306, 315, 70, 26),
+                "custom_expiry_meridiem": (386, 315, 76, 26),
             })
 
-        # Reserve the expiration section so expected-signer controls do not
-        # jump vertically as the user enables expiry or selects a custom date.
-        contacts_top = 156
+        # Reserve the profile and expiration sections so expected-signer
+        # controls do not jump vertically as selections change.
+        contacts_top = 368
         if continuing_existing:
             info_lines = max(4, _estimated_text_lines(
                 configure_state.get("continue_info", ""), 68
@@ -519,29 +528,29 @@ def sign_wizard_page_geometry(
                 bounds["config_error"] = (14, content_bottom + 8, 592, 24)
                 content_bottom += 32
         else:
-            list_height = 92
-            manage_y = contacts_top + 94 + list_height + 10
-            policy_y = manage_y + 42
-            error_y = policy_y + 34
+            list_height = 72
+            manage_y = contacts_top + 150
+            policy_y = manage_y + 30
+            error_y = policy_y + 40
             bounds.update({
                 "contact_label": (14, contacts_top, 592, 22),
-                "contact_search_label": (14, contacts_top + 22, 592, 18),
-                "contact_search": (14, contacts_top + 40, 592, 30),
-                "available_label": (14, contacts_top + 74, 286, 18),
-                "selected_label": (320, contacts_top + 74, 286, 18),
-                "available_contacts": (14, contacts_top + 94, 286, list_height),
-                "selected_contacts": (320, contacts_top + 94, 286, list_height),
-                "contacts_empty": (18, contacts_top + 98, 278, max(1, list_height - 8)),
-                "selected_empty": (324, contacts_top + 98, 278, max(1, list_height - 8)),
-                "manage_expected": (218, manage_y, 184, 34),
-                "signer_policy_note": (14, policy_y, 592, 30),
+                "contact_search_label": (14, contacts_top + 18, 592, 18),
+                "contact_search": (14, contacts_top + 32, 592, 22),
+                "available_label": (14, contacts_top + 58, 286, 12),
+                "selected_label": (320, contacts_top + 58, 286, 12),
+                "available_contacts": (14, contacts_top + 72, 286, list_height),
+                "selected_contacts": (320, contacts_top + 72, 286, list_height),
+                "contacts_empty": (18, contacts_top + 76, 278, max(1, list_height - 8)),
+                "selected_empty": (324, contacts_top + 76, 278, max(1, list_height - 8)),
+                "manage_expected": (218, manage_y, 184, 24),
+                "signer_policy_note": (14, policy_y, 592, 34),
                 "config_error": (14, error_y, 592, 24),
             })
             content_bottom = error_y + 24
 
-        footer_y = min(512, content_bottom + (10 if error_visible else 8))
+        footer_y = content_bottom + (10 if error_visible else 8)
         return {
-            "width": 620, "height": max(430, footer_y + 38),
+            "width": 620, "height": max(640, footer_y + 38),
             "footer_y": footer_y, "content_bounds": bounds,
             "contacts_top": contacts_top,
         }
@@ -927,6 +936,8 @@ def open_sign_wizard(
         "expected_contact_ids": [],
         "selected_contact_ids": [],
         "available_contact_ids": [],
+        "signature_algorithms": list(default_profile_algorithms),
+        "signature_profile": profile_ids[0],
         "expiry_preset": "7d",
         "valid_until": None,
         "existing_sidecar_path": document_summary.get("sidecar_path"),
