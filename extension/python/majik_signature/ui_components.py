@@ -591,6 +591,16 @@ class WizardShell:
         self.parent = parent
         self.layout_scale = max(0.1, min(1.0, float(layout_scale or 1.0)))
         self._last_size = None
+        # The dialog is already peer-backed when WizardShell is created. Remember
+        # its live size so the first page render does not issue a redundant resize.
+        try:
+            current_size = dialog.getPosSize()
+            self._last_size = (
+                int(current_size.Width),
+                int(current_size.Height),
+            )
+        except Exception:
+            pass
 
     def set_page_geometry(self, width, height, control_bounds=None):
         width = max(1, int(width))
@@ -604,7 +614,16 @@ class WizardShell:
         scaled_height = max(1, int(round(height * self.layout_scale)))
         size = _appfont_size_to_pixels(self.toolkit, scaled_width, scaled_height)
         if size != self._last_size:
-            self.dialog.setPosSize(0, 0, size[0], size[1], 15)
-            _center_dialog(self.dialog, self.toolkit, self.parent)
+            # Apply the size/centering change in one native peer operation. Do
+            # not mutate the dialog model or call a second recenter operation:
+            # both can trigger VCL re-layout flashes while a wizard is open.
+            try:
+                current = self.dialog.getPosSize()
+                x = int(current.X) + (int(current.Width) - size[0]) // 2
+                y = int(current.Y) + (int(current.Height) - size[1]) // 2
+                self.dialog.setPosSize(x, y, size[0], size[1], 15)
+            except Exception:
+                # WIDTH|HEIGHT only; preserve the peer's existing position.
+                self.dialog.setPosSize(0, 0, size[0], size[1], 12)
             self._last_size = size
         return {"width": scaled_width, "height": scaled_height, "pixels": size}
