@@ -1286,6 +1286,9 @@ def _import_account(context, frame, client, force_manual=False):
 
     def finish():
         mode = state["mode"]
+        mnemonic = ""
+        passphrase = ""
+        encoded = ""
         label = dialog.getControl("label").getText().strip() or None
         if label is not None and len(label) > 256:
             show_error("Key names must be 256 characters or fewer.")
@@ -1362,6 +1365,9 @@ def _import_account(context, frame, client, force_manual=False):
         except BridgeError as error:
             show_error(error.message)
         finally:
+            mnemonic = ""
+            passphrase = ""
+            encoded = ""
             if mode == "manual":
                 try:
                     dialog.getControl("passphrase").setText("")
