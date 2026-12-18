@@ -1584,6 +1584,27 @@ def open_sign_wizard(
         listeners.append(expiry_preset_listener)
         dialog.getControl("expiry_preset").addItemListener(expiry_preset_listener)
 
+        signature_profile_listener = _live_item_listener(
+            profile_selection_changed, "signature profile preset"
+        )
+        custom_profile_listener = _live_item_listener(
+            update_profile_selection, "custom signature profile toggle"
+        )
+        classical_selection_listener = _live_item_listener(
+            refresh_expected_signers, "classical signature selection"
+        )
+        post_quantum_selection_listener = _live_item_listener(
+            refresh_expected_signers, "post-quantum signature selection"
+        )
+        listeners.extend((
+            signature_profile_listener, custom_profile_listener,
+            classical_selection_listener, post_quantum_selection_listener,
+        ))
+        dialog.getControl("signature_profile").addItemListener(signature_profile_listener)
+        dialog.getControl("custom_profile").addItemListener(custom_profile_listener)
+        dialog.getControl("classical_algorithms").addItemListener(classical_selection_listener)
+        dialog.getControl("post_quantum_algorithms").addItemListener(post_quantum_selection_listener)
+
         def available_selection_changed():
             if int(dialog.getControl("available_contacts").getSelectedItemPos()) >= 0:
                 dialog.getControl("selected_contacts").selectItemPos(-1, True)
@@ -1626,6 +1647,7 @@ def open_sign_wizard(
                 _listener(dialog, callbacks[name], context, frame, "sign wizard {}".format(name))
             )
 
+        update_profile_selection()
         refresh_expected_signers()
         update_page()
         dialog.execute()
