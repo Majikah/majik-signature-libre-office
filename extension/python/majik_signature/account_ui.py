@@ -1324,7 +1324,6 @@ def _import_account(context, frame, client, force_manual=False):
                         "account_import",
                         data_base64=encoded,
                         label=label,
-                        language=selected_language(),
                         keys=selected_keys,
                     )
                 except BridgeRemoteError as error:
@@ -1341,7 +1340,6 @@ def _import_account(context, frame, client, force_manual=False):
                         data_base64=encoded,
                         new_passphrase=passphrase,
                         label=label,
-                        language=selected_language(),
                         keys=selected_keys,
                     )
                     passphrase = ""
