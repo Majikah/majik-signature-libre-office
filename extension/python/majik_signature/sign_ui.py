@@ -488,6 +488,8 @@ def sign_wizard_page_geometry(
         expiration_enabled = bool(configure_state.get("expiration_enabled"))
         custom_expiry = expiration_enabled and bool(configure_state.get("custom_expiry"))
         continuing_existing = bool(configure_state.get("continuing_existing"))
+        custom_profile = bool(configure_state.get("custom_profile")) and not continuing_existing
+        profile_layout_offset = 16 if custom_profile else 0
         error_visible = bool(configure_state.get("error_visible"))
         bounds = {
             "profile_label": (14, 52, 286, 12),
@@ -504,19 +506,40 @@ def sign_wizard_page_geometry(
             "expiry_hint": (14, 344, 592, 14),
         }
 
+        if custom_profile:
+            # The preset selector is unnecessary in custom mode. Hide it, move
+            # the custom toggle into its row, and collapse the section upward.
+            bounds.pop("profile_label")
+            bounds.pop("signature_profile")
+            bounds["custom_profile"] = (14, 52, 286, 22)
+            for name in (
+                "profile_description",
+                "classical_algorithms_label", "post_quantum_algorithms_label",
+                "classical_algorithms", "post_quantum_algorithms",
+                "core_profile_note", "expiry_enabled", "expiry_preset", "expiry_hint",
+            ):
+                x, y, width, height = bounds[name]
+                bounds[name] = (x, y - profile_layout_offset, width, height)
+
         if custom_expiry:
-            bounds.update({
+            custom_bounds = {
                 "custom_expiry_label": (14, 300, 190, 12),
                 "custom_time_label": (230, 300, 300, 12),
                 "custom_expiry_date": (14, 315, 204, 22),
                 "custom_expiry_hour": (230, 315, 66, 22),
                 "custom_expiry_minute": (306, 315, 70, 22),
                 "custom_expiry_meridiem": (386, 315, 76, 22),
-            })
+            }
+            if custom_profile:
+                custom_bounds = {
+                    name: (x, y - profile_layout_offset, width, height)
+                    for name, (x, y, width, height) in custom_bounds.items()
+                }
+            bounds.update(custom_bounds)
 
-        # Reserve the profile and expiration sections so expected-signer
-        # controls do not jump vertically as selections change.
-        contacts_top = 368
+        # Reclaim the preset-selector row while retaining stable positioning
+        # between expiration selections within the active profile layout.
+        contacts_top = 368 - profile_layout_offset
         if continuing_existing:
             info_lines = max(4, _estimated_text_lines(
                 configure_state.get("continue_info", ""), 68
@@ -1110,9 +1133,10 @@ def open_sign_wizard(
             and int(dialog.getControl("custom_profile").getState()) == 1
         )
         profile_control = dialog.getControl("signature_profile")
-        profile_control.setVisible(state["page"] == 1 and not append_existing)
-        profile_control.setEnable(not custom and not append_existing)
-        dialog.getControl("profile_label").setVisible(state["page"] == 1 and not append_existing)
+        profile_selector_visible = state["page"] == 1 and not append_existing and not custom
+        profile_control.setVisible(profile_selector_visible)
+        profile_control.setEnable(profile_selector_visible)
+        dialog.getControl("profile_label").setVisible(profile_selector_visible)
         dialog.getControl("custom_profile").setVisible(state["page"] == 1 and not append_existing)
         profile = selected_profile_record()
         description = (
@@ -1395,6 +1419,7 @@ def open_sign_wizard(
         if page == 1:
             append_existing = continuing_existing()
             update_profile_selection()
+            custom = int(dialog.getControl("custom_profile").getState()) == 1
             profile_controls = (
                 "profile_label", "signature_profile", "custom_profile",
                 "profile_description", "classical_algorithms_label",
@@ -1402,12 +1427,18 @@ def open_sign_wizard(
                 "post_quantum_algorithms", "core_profile_note",
             )
             for name in profile_controls:
-                dialog.getControl(name).setVisible(not append_existing and (
-                    name not in (
-                        "classical_algorithms_label", "post_quantum_algorithms_label",
-                        "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
-                    ) or int(dialog.getControl("custom_profile").getState()) == 1
-                ))
+                if name in ("profile_label", "signature_profile"):
+                    visible = not append_existing and not custom
+                elif name == "custom_profile":
+                    visible = not append_existing
+                elif name in (
+                    "classical_algorithms_label", "post_quantum_algorithms_label",
+                    "classical_algorithms", "post_quantum_algorithms", "core_profile_note",
+                ):
+                    visible = not append_existing and custom
+                else:
+                    visible = not append_existing
+                dialog.getControl(name).setVisible(visible)
             contact_controls = (
                 "contact_label", "contact_search_label", "contact_search",
                 "available_label", "selected_label", "available_contacts",
@@ -1447,6 +1478,8 @@ def open_sign_wizard(
         configure_state = {
             "expiration_enabled": expiry_enabled(),
             "custom_expiry": state["expiry_preset"] == "custom",
+            "custom_profile": page == 1 and not append_existing
+            and int(dialog.getControl("custom_profile").getState()) == 1,
             "continuing_existing": append_existing,
             "continue_info": dialog.getControl("continue_info").getText(),
             "error_visible": bool(state.get("config_error_visible")),
@@ -1606,7 +1639,7 @@ def open_sign_wizard(
             profile_selection_changed, "signature profile preset"
         )
         custom_profile_listener = _live_item_listener(
-            update_profile_selection, "custom signature profile toggle"
+            lambda: update_page(), "custom signature profile toggle"
         )
         classical_selection_listener = _live_item_listener(
             refresh_expected_signers, "classical signature selection"
