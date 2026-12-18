@@ -419,6 +419,43 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(geometry["height"], 640)
         self.assertLess(geometry["height"], 700)
 
+
+    def test_custom_profile_hides_preset_selector_and_collapses_configure_layout(self):
+        preset = sign_wizard_page_geometry(
+            1,
+            configure_state={
+                "expiration_enabled": False,
+                "custom_expiry": False,
+                "custom_profile": False,
+            },
+        )
+        custom = sign_wizard_page_geometry(
+            1,
+            configure_state={
+                "expiration_enabled": False,
+                "custom_expiry": False,
+                "custom_profile": True,
+            },
+        )
+        bounds = custom["content_bounds"]
+        self.assertNotIn("profile_label", bounds)
+        self.assertNotIn("signature_profile", bounds)
+        self.assertEqual(bounds["custom_profile"], (14, 52, 286, 22))
+        self.assertEqual(bounds["profile_description"][1], 80)
+        self.assertEqual(bounds["classical_algorithms_label"][1], 112)
+        self.assertEqual(custom["contacts_top"], 352)
+        self.assertEqual(bounds["available_contacts"][1], 424)
+        self.assertLess(custom["height"], preset["height"])
+
+    def test_custom_profile_toggle_refreshes_visibility_and_dynamic_geometry(self):
+        source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "profile_selector_visible = state[\"page\"] == 1 and not append_existing and not custom",
+            source,
+        )
+        self.assertIn('lambda: update_page(), "custom signature profile toggle"', source)
+        self.assertIn('"custom_profile": page == 1 and not append_existing', source)
+
     def test_configure_step_shows_only_preset_when_expiration_is_enabled(self):
         geometry = sign_wizard_page_geometry(1, configure_state={
             "expiration_enabled": True, "custom_expiry": False,
