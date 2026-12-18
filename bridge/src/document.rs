@@ -45,6 +45,7 @@ pub(crate) fn sign_document_detached_with_options(
     key: &MajikKey,
     overwrite_sidecar: bool,
     expected_signers: &[ExpectedSignerV2],
+    signature_algorithms: &[String],
     valid_until: Option<&str>,
     existing_sidecar_path: Option<&str>,
 ) -> Result<Value, BridgeError> {
@@ -76,6 +77,7 @@ pub(crate) fn sign_document_detached_with_options(
         mode: Some(BatchSignModeV2::Separate),
         continue_on_error: false,
         expected_signers: (!expected_signers.is_empty()).then(|| expected_signers.to_vec()),
+        algorithms: Some(signature_algorithms.to_vec()),
         valid_until: validated_expiry.clone(),
         ..Default::default()
     };
