@@ -263,6 +263,27 @@ class SignWizardConfigurationTests(unittest.TestCase):
         )
 
 
+    def test_expected_signers_are_filtered_for_a_custom_profile(self):
+        contacts = [
+            {
+                "id": "alice",
+                "algorithms": ["classic:ed25519", "pq:slh-dsa-sha2-192f", "pq:ml-dsa-87"],
+            },
+            {
+                "id": "bob",
+                "algorithms": ["classic:ed25519", "pq:ml-dsa-87"],
+            },
+            {
+                "id": "carol",
+                "algorithms": ["pq:slh-dsa-sha2-192f"],
+            },
+        ]
+        required = ["classic:ed25519", "pq:slh-dsa-sha2-192f"]
+        self.assertEqual(
+            [item["id"] for item in eligible_expected_signer_contacts(contacts, required)],
+            ["alice"],
+        )
+
 
 class SignWizardListReplacementTests(unittest.TestCase):
     def test_refresh_replaces_existing_list_items_instead_of_appending(self):
@@ -380,21 +401,29 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
     def test_configure_step_reserves_expiration_area_when_disabled(self):
         geometry = sign_wizard_page_geometry(1, configure_state={"expiration_enabled": False})
         bounds = geometry["content_bounds"]
+        self.assertIn("signature_profile", bounds)
+        self.assertIn("custom_profile", bounds)
+        self.assertIn("classical_algorithms", bounds)
+        self.assertIn("post_quantum_algorithms", bounds)
         self.assertIn("expiry_preset", bounds)
         self.assertIn("expiry_hint", bounds)
         self.assertNotIn("custom_expiry_date", bounds)
         list_bottom = bounds["available_contacts"][1] + bounds["available_contacts"][3]
         manage_top = bounds["manage_expected"][1]
-        self.assertGreaterEqual(manage_top - list_bottom, 10)
-        self.assertLess(geometry["height"], 500)
+        self.assertGreaterEqual(manage_top - list_bottom, 6)
+        self.assertGreaterEqual(geometry["height"], 640)
+        self.assertLess(geometry["height"], 700)
 
     def test_configure_step_shows_only_preset_when_expiration_is_enabled(self):
         geometry = sign_wizard_page_geometry(1, configure_state={
             "expiration_enabled": True, "custom_expiry": False,
         })
+        self.assertIn("signature_profile", geometry["content_bounds"])
+        self.assertIn("profile_description", geometry["content_bounds"])
         self.assertIn("expiry_preset", geometry["content_bounds"])
         self.assertNotIn("custom_expiry_date", geometry["content_bounds"])
-        self.assertLess(geometry["height"], 500)
+        self.assertGreaterEqual(geometry["height"], 640)
+        self.assertLess(geometry["height"], 700)
 
     def test_configure_step_adds_custom_date_controls_without_empty_gaps(self):
         geometry = sign_wizard_page_geometry(1, configure_state={
@@ -405,7 +434,9 @@ class SignWizardResponsiveGeometryTests(unittest.TestCase):
         self.assertIn("custom_expiry_hour", bounds)
         self.assertIn("expiry_hint", bounds)
         self.assertEqual(bounds["contact_label"][1], bounds["expiry_hint"][1] + bounds["expiry_hint"][3] + 8)
-        self.assertLess(geometry["height"], 550)
+        self.assertEqual(bounds["custom_expiry_date"][1], 315)
+        self.assertGreaterEqual(geometry["height"], 640)
+        self.assertLess(geometry["height"], 700)
 
     def test_review_expiration_tooltip_uses_its_own_value_control(self):
         source = (PYTHON_ROOT / "majik_signature" / "sign_ui.py").read_text(encoding="utf-8")
